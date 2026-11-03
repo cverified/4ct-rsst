@@ -5,7 +5,8 @@
 set -u
 N=${1:-3}
 T=build/time.out
-for p in ${PROGRAMS:-orig reduce32 reduce64 list32 sweep32}; do
+for p in ${PROGRAMS:-orig reduce32 reduce64 straightpacked64 m/straight \
+  m/straightpacked list32 sweep32}; do
   best=
   for i in $(seq $N); do
     if [ $p = orig ]; then

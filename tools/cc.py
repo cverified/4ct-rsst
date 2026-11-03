@@ -403,6 +403,7 @@ class Func:
         self.vars = list(self.params)
         self.weight = {}
         self.calls = []           # (callee, weight)
+        self.varshift = False
         self.analyse()
 
     def analyse(self):
@@ -434,9 +435,15 @@ class Func:
                         weight[key] = weight.get(key, 0) + wt(d)
                 elif x[0] == 'call' and x[1] != '__trace':
                     self.calls.append((x[1], wt(d)))
+                if x[0] == 'bin' and x[1] in ('<<', '>>') and \
+                        x[3][0] != 'num':
+                    self.varshift = True
             walk_expr(e, g)
 
         def fs(s, d):
+            if s[0] == 'assign' and s[2] in ('<<', '>>') and \
+                    s[3][0] != 'num':
+                self.varshift = True
             if s[0] == 'decl':
                 for name, _ in s[1]:
                     if name not in self.vars:
@@ -447,23 +454,50 @@ class Func:
         self.weight = weight
 
     # register allocation, given clobber sets of the callees
-    def allocate(self, clobber):
-        conflict = {r: 0 for r in ALLOC}
+    def allocate(self, clobber, across=None, extra=0):
+        """Assign registers (or frame slots) to the variables and to the
+        hoisted constants and region addresses.  Without information on
+        what is live across calls, avoid the registers clobbered by the
+        callees in general; with it (across: key -> callee -> weight),
+        avoid them for the keys live across those calls.  Leaf functions
+        can also use the A registers, SHC and `extra` temporaries."""
+        self.temps = T[:len(T) - extra]
+        pool = list(ALLOC)
+        if not self.calls:
+            pool = list(A) + ([] if self.varshift else [SHC]) + \
+                T[len(T) - extra:] + pool
+        conflict = {r: 0 for r in pool}
         for callee, w in self.calls:
             cl = clobber.get(callee)
-            for r in ALLOC:
+            for r in pool:
                 if cl is None or r in cl:
                     conflict[r] += w
+
+        def cost(key, r):
+            if across is None:
+                return conflict[r]
+            c = 0
+            for callee, w in across.get(key, {}).items():
+                cl = clobber.get(callee)
+                if cl is None or r in cl:
+                    c += w
+            return c
         order = sorted(self.weight, key=lambda k: (-self.weight[k],
                                                    str(k)))
-        free = list(ALLOC)
+        free = list(pool)
         self.home = {}
         self.slots = 0 if not self.calls else 1
+        if not self.calls:
+            for k, p in enumerate(self.params):
+                self.home[('var', p)] = ('reg', A[k])
+                free.remove(A[k])
         for key in order:
+            if key in self.home:
+                continue
             if key[0] != 'var' and self.weight[key] < 16:
                 continue
             if free:
-                r = min(free, key=lambda r: (conflict[r], ALLOC.index(r)))
+                r = min(free, key=lambda r: (cost(key, r), pool.index(r)))
                 free.remove(r)
                 self.home[key] = ('reg', r)
             elif key[0] == 'var':
@@ -480,7 +514,7 @@ class Func:
         return '.L%d' % self.prog.nlabel
 
     def temp(self):
-        for t in T:
+        for t in self.temps:
             if t not in self.busy:
                 self.busy.add(t)
                 return t
@@ -817,20 +851,12 @@ class Func:
         cl = self.prog.clobber.get(name)
         save = sorted(r for r in self.regs if cl is None or r in cl)
         self.saves = max(self.saves, len(save))
-        for k, r in enumerate(save):
-            self.emit('store', r, SP, W * (self.savebase + k))
         if not nested:
             for k, x in enumerate(args):
                 self.gen(x, A[k])
-        ret = self.label()
-        self.emit('loc', LINK, ret)
-        self.emit('jump', 'f_' + name)
-        self.emit('label', ret)
-        if dst is not None and dst != A[0]:
-            self.emit('mov', dst, A[0])
-        for k, r in enumerate(save):
-            if r != dst:
-                self.emit('load', r, SP, W * (self.savebase + k))
+        clob = set(cl) if cl is not None else set(ALLOC) | FIXED
+        self.emit('call', name, len(args), save, clob, dst,
+                  8 ** min(len(self.loops), 6))
         self.busy, self.live = held
         for k, r in enumerate(extra):
             self.emit('load', r, SP, W * (self.tempbase + k))
@@ -868,6 +894,12 @@ class Func:
         ta = self.temp()
         b, off = self.address(lhs[1], ta)
         self.hold(b)
+        o = self.operand(rhs, 'add') if op == '=' else None
+        if o is not None and o[0] == 'reg':
+            self.emit('store', o[1], b, off)
+            self.unhold(b)
+            self.free(ta)
+            return
         tv = self.temp()
         if op == '=':
             self.gen(rhs, tv)
@@ -955,7 +987,15 @@ class Func:
             self.emit('jump', self.loops[-1][1])
         elif k == 'return':
             if s[1] is not None:
-                self.gen(fold(s[1]), A[0])
+                e = fold(s[1])
+                if e != ('reg', A[0]) and self.uses_reg(e, A[0]) and \
+                        self.operand(e, 'add') != ('reg', A[0]):
+                    t = self.temp()
+                    self.gen(e, t)
+                    self.emit('mov', A[0], t)
+                    self.free(t)
+                else:
+                    self.gen(e, A[0])
             else:
                 self.emit('const', A[0], 0)
             self.emit('jump', self.lexit)
@@ -979,7 +1019,8 @@ class Func:
         for k, p in enumerate(self.params):
             h = self.var_home(p)
             if h[0] == 'reg':
-                self.emit('mov', h[1], A[k])
+                if h[1] != A[k]:
+                    self.emit('mov', h[1], A[k])
             else:
                 self.emit('store', A[k], SP, W * h[1])
         for key, h in sorted(self.home.items(), key=str):
@@ -992,6 +1033,8 @@ class Func:
                 self.emit('add', h[1], ('reg', BASE))
         self.stmt(self.body)
         self.emit('const', A[0], 0)
+        self.emit('label', self.lexit)
+        lowered = self.lower(body)
         frame = self.savebase + self.saves
         self.frame = frame
         code = []
@@ -1004,8 +1047,7 @@ class Func:
             self.emit('jcmp', 'lo', SP, ('reg', T[0]), 'overflow')
             if not self.leaf:
                 self.emit('store', LINK, SP, 0)
-        code += body
-        self.emit('label', self.lexit)
+        code += lowered
         if self.name == 'main':
             self.emit('jump', 'halt')
         else:
@@ -1016,6 +1058,98 @@ class Func:
             self.emit('jumpreg', LINK)
         if W * frame > 4095:
             raise CompileError('%s: frame too large' % self.name)
+        return code
+
+
+    def lower(self, body):
+        """Liveness analysis on body; expand the call pseudo instructions,
+        saving only the registers that are live after the call."""
+        n = len(body)
+        where = {ins[1]: i for i, ins in enumerate(body) if ins[0] == 'label'}
+        uses, defs, succ = [], [], []
+        for i, ins in enumerate(body):
+            op = ins[0]
+            u, d, nxt = set(), set(), [i + 1]
+            if op == 'const':
+                d = {ins[1]}
+            elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
+                d = {ins[1]}
+                u = {ins[1]}
+                if ins[2][0] == 'reg':
+                    u.add(ins[2][1])
+            elif op == 'mov':
+                d, u = {ins[1]}, {ins[2]}
+            elif op == 'load':
+                d, u = {ins[1]}, {ins[2]}
+            elif op == 'store':
+                u = {ins[1], ins[2]}
+            elif op == 'jcmp':
+                u = {ins[2]}
+                if ins[3][0] == 'reg':
+                    u.add(ins[3][1])
+                if ins[4] in where:
+                    nxt = [i + 1, where[ins[4]]]
+            elif op == 'loc':
+                d = {ins[1]}
+            elif op == 'jumpreg':
+                u, nxt = {ins[1], A[0]}, []
+            elif op == 'jump':
+                if ins[1] == '__trace':
+                    u = {T[0], T[1], TLINK}
+                elif ins[1] in where:
+                    nxt = [where[ins[1]]]
+                else:
+                    u, nxt = {A[0]}, []
+            elif op == 'call':
+                name, nargs, cand, clob, dst, w = ins[1:]
+                u = set(A[:nargs])
+                d = (clob - set(cand)) | {A[0]}
+                if dst is not None:
+                    d.add(dst)
+            uses.append(u)
+            defs.append(d)
+            succ.append([j for j in nxt if j <= n])
+        livein = [set() for _ in range(n + 1)]
+        livein[n] = {A[0]}
+        changed = True
+        while changed:
+            changed = False
+            for i in range(n - 1, -1, -1):
+                out = set()
+                for j in succ[i]:
+                    out |= livein[j]
+                new = uses[i] | (out - defs[i])
+                if new != livein[i]:
+                    livein[i] = new
+                    changed = True
+        self.saves = 0
+        self.across = {}
+        owner = {h[1]: key for key, h in self.home.items() if h[0] == 'reg'}
+        code = []
+        for i, ins in enumerate(body):
+            if ins[0] != 'call':
+                code.append(ins)
+                continue
+            name, nargs, cand, clob, dst, w = ins[1:]
+            out = set()
+            for j in succ[i]:
+                out |= livein[j]
+            for r in out:
+                if r in owner and r != dst:
+                    d = self.across.setdefault(owner[r], {})
+                    d[name] = d.get(name, 0) + w
+            save = [r for r in cand if r in out and r != dst]
+            self.saves = max(self.saves, len(save))
+            for k, r in enumerate(save):
+                code.append(('store', r, SP, W * (self.savebase + k)))
+            ret = self.label()
+            code.append(('loc', LINK, ret))
+            code.append(('jump', 'f_' + name))
+            code.append(('label', ret))
+            if dst is not None and dst != A[0]:
+                code.append(('mov', dst, A[0]))
+            for k, r in enumerate(save):
+                code.append(('load', r, SP, W * (self.savebase + k)))
         return code
 
 
@@ -1051,7 +1185,16 @@ class Program:
         out = []
         for n in self.order():
             f = self.funcs[n]
-            f.allocate(self.clobber)
+            for extra in ([2, 1, 0] if not f.calls else [0]):
+                try:
+                    f.allocate(self.clobber, None, extra)
+                    f.compile()
+                    f.allocate(self.clobber, f.across, extra)
+                    code = f.compile()
+                    break
+                except CompileError as e:
+                    if 'temporaries' not in str(e) or extra == 0:
+                        raise
             cl = set(FIXED) | f.regs
             for c, _ in f.calls:
                 if c in self.clobber:
@@ -1059,8 +1202,7 @@ class Program:
                 else:
                     cl |= set(ALLOC)
             self.clobber[n] = cl
-        for n in self.order():
-            out += self.funcs[n].compile()
+            out += code
         return out
 
 

@@ -4111,6 +4111,55 @@ static unsigned a[39400000] = {
 18, 9, 10, 20, 13, 20, 5, 19, 10, 11, 21, 13, 21, 5, 20, 11, 12, 1, 13, 0
 };
 
+unsigned record(unsigned bigno)
+{
+  unsigned i, s, mn, mx, w, colno, ring;
+  ring = a[103001];
+  for (i = 1; i < 5; i++)
+    a[106150 + i] = 0;
+  for (i = 1; i <= ring; i++) {
+    s = 7 - a[105800 + a[103000 + 8 * i + 1]];
+    s -= a[105800 + a[103000 + 8 * i + 2]];
+    a[106150 + s] += a[100500 + i];
+  }
+  mn = a[106154];
+  mx = mn;
+  for (i = 1; i <= 2; i++) {
+    w = a[106150 + i];
+    if (w < mn)
+      mn = w;
+    else if (w > mx)
+      mx = w;
+  }
+  colno = bigno - 2 * mn - mx;
+  if (a[200000 + colno] != 0) {
+    a[200000 + colno] = 0;
+    return 1;
+  }
+  return 0;
+}
+
+unsigned inlive(unsigned bigno)
+{
+  unsigned i, mn, mx, w, colno, ring;
+  ring = a[103601];
+  for (i = 1; i < 5; i++)
+    a[106150 + i] = 0;
+  for (i = 1; i <= ring; i++)
+    a[106150 + a[105800 + i]] += a[100500 + i];
+  mn = a[106154];
+  mx = mn;
+  for (i = 1; i <= 2; i++) {
+    w = a[106150 + i];
+    if (w < mn)
+      mn = w;
+    else if (w > mx)
+      mx = w;
+  }
+  colno = bigno - 2 * mn - mx;
+  return a[200000 + colno];
+}
+
 unsigned readconf()
 {
   unsigned p, n, r, i, j, k, d, q, s, t;
@@ -4484,34 +4533,6 @@ unsigned findangles()
   return 28;
 }
 
-unsigned record(unsigned bigno)
-{
-  unsigned i, s, mn, mx, w, colno, ring;
-  ring = a[103001];
-  for (i = 1; i < 5; i++)
-    a[106150 + i] = 0;
-  for (i = 1; i <= ring; i++) {
-    s = 7 - a[105800 + a[103000 + 8 * i + 1]];
-    s -= a[105800 + a[103000 + 8 * i + 2]];
-    a[106150 + s] += a[100500 + i];
-  }
-  mn = a[106154];
-  mx = mn;
-  for (i = 1; i <= 2; i++) {
-    w = a[106150 + i];
-    if (w < mn)
-      mn = w;
-    else if (w > mx)
-      mx = w;
-  }
-  colno = bigno - 2 * mn - mx;
-  if (a[200000 + colno] != 0) {
-    a[200000 + colno] = 0;
-    return 1;
-  }
-  return 0;
-}
-
 unsigned findlive(unsigned ncodes)
 {
   unsigned i, j, u, ring, edges, extent, bigno, t;
@@ -4552,27 +4573,6 @@ unsigned findlive(unsigned ncodes)
       a[105900 + j] = u;
     }
   }
-}
-
-unsigned inlive(unsigned bigno)
-{
-  unsigned i, mn, mx, w, colno, ring;
-  ring = a[103601];
-  for (i = 1; i < 5; i++)
-    a[106150 + i] = 0;
-  for (i = 1; i <= ring; i++)
-    a[106150 + a[105800 + i]] += a[100500 + i];
-  mn = a[106154];
-  mx = mn;
-  for (i = 1; i <= 2; i++) {
-    w = a[106150 + i];
-    if (w < mn)
-      mn = w;
-    else if (w > mx)
-      mx = w;
-  }
-  colno = bigno - 2 * mn - mx;
-  return a[200000 + colno];
 }
 
 unsigned checkcontract(unsigned nlive)

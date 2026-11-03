@@ -18,7 +18,8 @@ B=build/check
 C=rsst/reduce/unavoidable.conf
 CC="gcc -O2"
 WARN="-std=c99 -pedantic -Wall -Wextra -Werror"
-VARIANTS=${*:-straight32 straight64 list32 sweep32 mstraight}
+VARIANTS=${*:-straight32 straight64 straightpacked64 list32 sweep32 \
+  mstraight mstraightpacked}
 mkdir -p $B
 fail=0
 
@@ -26,14 +27,17 @@ fail=0
 generate() {
   case $2 in
     m*) generate $1 ${2#m} $3 ;;
+    straightpacked*) python3 -I tools/mkport.py $1 1000000 $3 \
+                       port/src/livepacked.c port/src/common.c \
+                       port/src/straightpacked.c ;;
     straight*) python3 -I tools/mkport.py $1 1000000 $3 \
-                 port/src/common.c port/src/straight.c ;;
+                 port/src/live.c port/src/common.c port/src/straight.c ;;
     list*) python3 -I tools/mkport.py $1 10000000 $3 \
-             port/src/common.c port/src/list.c ;;
+             port/src/live.c port/src/common.c port/src/list.c ;;
     sweep*) python3 -I tools/mkport.py $1 10000000 $3 \
-              port/src/common.c port/src/sweep.c ;;
+              port/src/live.c port/src/common.c port/src/sweep.c ;;
     fast*) python3 -I tools/mkport.py $1 64400000 $3 \
-             port/src/common.c port/src/fast.c ;;
+             port/src/live.c port/src/common.c port/src/fast.c ;;
   esac
 }
 
