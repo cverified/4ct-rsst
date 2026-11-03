@@ -9,6 +9,8 @@
 # 2. on mutated inputs the ports must fail with the exit code of the
 #    original (except for a missing configuration, which the original
 #    accepts and the ports reject with exit code 1).
+# Variants whose name starts with m are machine code, compiled from the
+# C variant without the m by tools/cc.py (64 bit, AArch64).
 # The variants to check can be given as arguments (default: all).
 
 set -u
@@ -16,13 +18,14 @@ B=build/check
 C=rsst/reduce/unavoidable.conf
 CC="gcc -O2"
 WARN="-std=c99 -pedantic -Wall -Wextra -Werror"
-VARIANTS=${*:-straight32 straight64 list32 sweep32}
+VARIANTS=${*:-straight32 straight64 list32 sweep32 mstraight}
 mkdir -p $B
 fail=0
 
 # generate CONF NAME OUT: write the port NAME for configurations CONF
 generate() {
   case $2 in
+    m*) generate $1 ${2#m} $3 ;;
     straight*) python3 -I tools/mkport.py $1 1000000 $3 \
                  port/src/common.c port/src/straight.c ;;
     list*) python3 -I tools/mkport.py $1 10000000 $3 \
@@ -37,6 +40,10 @@ generate() {
 # compile NAME SRC OUT
 compile() {
   case $1 in
+    m*) python3 -I tools/cc.py $2 $3.s && as -o $3.o $3.s &&
+          as -o $B/wrapper.o machine/aarch64/wrapper.s &&
+          ld -static -T machine/aarch64/link.ld -o $3 $B/wrapper.o $3.o &&
+          rm -f $3.o $B/wrapper.o ;;
     *64) $CC $WARN '-Dunsigned=unsigned long' -o $3 $2 ;;
     *) $CC $WARN -o $3 $2 ;;
   esac
@@ -48,7 +55,7 @@ s/printf("\\n   There are %ld colour[^;]*;/printf("EXTENT %ld\\n", extent);/
 /^ *checkcontract(live, nlive, diffangle, sameangle, contract, power);/i\
 { long q, h = 0;\
 for (q = 0; q < ncodes; q++) {\
-if (live[q]) h = (h * 31 + q) % 1000003;\
+if (live[q]) h = (h * 31 + q) & 16777215;\
 }\
 printf("HASH %ld\\n", h); }
 END
@@ -62,9 +69,23 @@ printf("NLIVE %.0f\\n", (double) nlive);
 /^ *e = checkcontract(nlive);/i\
 { unsigned q, h = 0;\
 for (q = 0; q < ncodes; q++) {\
-if (a[200000 + q] != 0) h = (h * 31 + q) % 1000003;\
+if (a[200000 + q] != 0) h = (h * 31 + q) & 16777215;\
 }\
 printf("HASH %.0f\\n", (double) h); }
+END
+cat > $B/m.sed <<'END'
+/^ *n = updatelive(ncodes);/a\
+__trace(2, n);
+/^ *nlive = findlive(ncodes);/a\
+__trace(1, ncodes - nlive);
+/^ *nlive = \(countlive\|propagate\)(ncodes);/a\
+__trace(2, nlive);
+/^ *e = checkcontract(nlive);/i\
+{ unsigned q, h; h = 0;\
+for (q = 0; q < ncodes; q++) {\
+if (a[200000 + q] != 0) h = (h * 31 + q) & 16777215;\
+}\
+__trace(3, h); }
 END
 sed -f $B/orig.sed rsst/reduce/reduce.c > $B/orig_trace.c
 $CC -std=gnu89 -w -o $B/orig_trace $B/orig_trace.c || exit 1
@@ -75,20 +96,23 @@ awk '/^NLIVE/ { last = $0; next } /^HASH/ { print last } { print }' \
 
 for v in $VARIANTS; do
   generate $C $v $B/$v.c || exit 1
-  {
-    echo 'int printf(const char *, ...);'
-    sed -f $B/port.sed $B/$v.c
-  } > $B/${v}_trace.c
+  case $v in
+    m*) sed -f $B/m.sed $B/$v.c > $B/${v}_trace.c ;;
+    *) {
+         echo 'int printf(const char *, ...);'
+         sed -f $B/port.sed $B/$v.c
+       } > $B/${v}_trace.c ;;
+  esac
   compile $v $B/${v}_trace.c $B/$v || exit 1
   $B/$v | grep -E '^(NLIVE|EXTENT|HASH)' > $B/$v.trace
   r=${PIPESTATUS[0]}
-  rm -f $B/$v
+  rm -f $B/$v $B/$v.s
   if [ $r -ne 0 ]; then
     echo "FAIL: $v exits with $r"
     fail=1
   fi
   case $v in
-    sweep*|fast*) ref=$B/orig.final ;;
+    sweep*|fast*|msweep*|mfast*) ref=$B/orig.final ;;
     *) ref=$B/orig.trace ;;
   esac
   if cmp -s $ref $B/$v.trace; then
@@ -112,7 +136,7 @@ mutant() {
     compile $v $B/m.c $B/m || exit 1
     $B/m
     got="$got/$?"
-    rm -f $B/m
+    rm -f $B/m $B/m.s
     if [ "$*" = drop ]; then
       want="$want/1"
     else
