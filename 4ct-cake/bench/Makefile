@@ -12,7 +12,8 @@ CAKE = ../cake
 CAKEFFI = ../basis_ffi.c
 CAKEFLAGS = --target=arm8
 
-INTERP = $(B)/interp-poly $(B)/interp-mlton $(B)/interp-cake
+INTERP = $(B)/interp-poly $(B)/interp-mlton $(B)/interp-ocaml \
+  $(B)/interp-ocamlfast $(B)/interp-cake
 
 all: $(INTERP) $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml \
   $(B)/bench-ocamlfast $(B)/bench-cake $(B)/bench-cakeopt
@@ -77,6 +78,19 @@ $(B)/interp-mlton.sml: interp.sml $(B)/ce.sml interp-main.sml
 $(B)/interp-mlton: $(B)/interp-mlton.sml
 	mlton -output $@ $<
 
+$(B)/ce.ml: gen_ce.py $(SRC)/fourcolor-cv.sml | $(B)
+	python3 gen_ce.py $(SRC)/fourcolor-cv.sml $@
+$(B)/interp_ocaml.ml: interp_z.ml interp.ml $(B)/ce.ml interp_main.ml
+	cat $^ > $@
+$(B)/interp-ocaml: $(B)/interp_ocaml.ml
+	cd $(B) && ocamlfind ocamlopt -package zarith -linkpkg \
+	  -o interp-ocaml interp_ocaml.ml
+$(B)/interp_ocamlfast.ml: interp_zfast.ml interp.ml $(B)/ce.ml interp_main.ml
+	cat $^ > $@
+$(B)/interp-ocamlfast: $(B)/interp_ocamlfast.ml
+	cd $(B) && ocamlfind ocamlopt -package zarith -linkpkg \
+	  -o interp-ocamlfast interp_ocamlfast.ml
+
 $(B)/interp.cml: interp.cml $(B)/ce.cml interp-main.cml
 	cat $^ > $@
 $(B)/interp-cake.S: $(B)/interp.cml
@@ -86,7 +100,8 @@ $(B)/interp-cake: $(B)/interp-cake.S $(CAKEFFI)
 
 time: all
 	./time.sh $(N) poly mlton ocaml ocamlfast cake cakeopt
-	./time.sh $(NI) interp-poly interp-mlton interp-cake
+	./time.sh $(NI) interp-poly interp-mlton interp-ocaml interp-ocamlfast \
+	  interp-cake
 
 clean:
 	rm -rf $(B)
