@@ -16,6 +16,6 @@ for v in $vs; do
       best=$1; mem=$2
     fi
   done
-  printf '%-12s %8.2f s %8.3f ms/round %8d KB\n' $v $best \
+  printf '%-16s %8.2f s %8.3f ms/round %8d KB\n' $v $best \
     $(echo "1000 * $best / $n" | bc -l) $mem
 done

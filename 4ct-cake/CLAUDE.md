@@ -62,15 +62,40 @@ standalone-sml/ compare in Poly/ML, CakeML and OCaml.
 
 # Results
 
-aarch64, n = 20000 (60000 checks), user time, minimum of 3 runs:
+aarch64, user time, minimum of 3 runs, on a heavily loaded shared machine
+(the user may redo them with the rest paused: `make time`; user time was
+reproducible within 2% between two runs).  Compiled code: n = 20000
+rounds of the three checks; interpreters: n = 2000.
 
-    Poly/ML 5.9.2 (polyc)          26.98 s   36 MB
-    MLton 20241230                 32.73 s    2.6 MB
-    OCaml 4.14.0 + Zarith 1.14     61.98 s    5.6 MB
-    OCaml, small-number fast path  (pending)
-    CakeML                         (pending)
+    compiled                        total    per round    max RSS
+    Poly/ML 5.9.2 (polyc)          27.56 s    1.38 ms     47 MB
+    MLton 20241230                 33.11 s    1.66 ms    2.5 MB
+    OCaml 4.14.0 + Zarith 1.14     62.31 s    3.12 ms    5.7 MB
+    OCaml, small-number fast path  38.43 s    1.92 ms    5.5 MB
+    CakeML (Oct 2025), defaults   110.22 s    5.51 ms    1.0 GB
+    CakeML, --inline_size=200      87.29 s    4.36 ms    1.0 GB
 
+    Candle's compute interpreter
+    Poly/ML                        36.89 s   18.4 ms      27 MB
+    MLton                          43.00 s   21.5 ms     6.5 MB
+    OCaml + Zarith                 33.06 s   16.5 ms     6.3 MB
+    OCaml, small-number fast path  31.34 s   15.7 ms     6.4 MB
+    CakeML                         39.89 s   19.9 ms     1.0 GB
+
+- Compiled, CakeML is 4x (3.2x with --inline_size=200) slower than
+  Poly/ML; interpreted (Candle's exec), all are within 25% of each other
+  and CakeML is as fast as Poly/ML.  Interpreting costs 13x in Poly/ML but
+  only 3.6x in CakeML: CakeML's weakness is in the compiled direct code
+  (many small calls on cv values), not in closures, lists and pattern
+  matching.  The cause is not found (no profiler for cake's output).
+- The CakeML RSS of 1 GB is the default heap; with CML_HEAP_SIZE=16 the
+  run takes 18 MB and is as fast.
 - OCaml with plain Zarith: callgrind shows `cv_truth` 23%, `ml_z_equal`
   12%, `cv_lt` 11%, `ml_z_compare` 7%: the C calls for equality and
-  comparison.  No flambda in this switch.
+  comparison (Zarith has no inline fast path on aarch64).  No flambda in
+  this switch.  The interpreter hardly does arithmetic, so there it
+  matters little.
 - MLton has no native AArch64 code generator: it compiles via C (gcc).
+- Only 3 small configurations are exported (1.4 ms per round in Poly/ML),
+  not the 633 of the real check, so these are ratios, not the cost of the
+  whole proof.
