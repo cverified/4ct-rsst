@@ -65,19 +65,26 @@ are left, remove REMARKS.md.
 - 633 configurations, ring size at most 14 (137 have ring
   size 14), 249 D-reducible and 384 C-reducible.
 - Needs `-std=gnu89` (K&R C) to compile with gcc 14.
-- `live` has (3^14+1)/2 = 2391485 entries using 4 bits each;
-  `real` is a bit array of at most 1485003 bits.
+- `power[i]` is 3^(i-1), so `live` has at most
+  (3^13+1)/2 = 797162 entries, using 4 bits each; `real` is
+  a bit array of at most 1485003 bits.
 - Signed values occur (twisted colouring codes in
   `stillreal`, negative `matchweight` entries), but all
-  magnitudes are below (3^15-1)/2 < 2^23, so 32 bits suffice.
+  magnitudes are below 2^23 (the largest are `matchweight`
+  entries 2(3^13+3^12) = 4251528), so 32 bits suffice.
 - Nearly all time goes to `testmatch`/`augment`/
   `checkreality`/`stillreal`.
 
 # The ports
 
-- port/code.c is the hand-written code (no data);
-  tools/mkport.py prepends the static array with the
-  configurations as initializer and writes port/reduce.c.
+- port/src/ has the hand-written code (no data):
+  common.c (input checks, edge numbering, tri-colourings,
+  contract check), straight.c (the straight port of the
+  rest) and fast.c (experiment, see below).
+  tools/mkport.py writes the static array with the
+  configurations as initializer followed by code files:
+  port/reduce.c = common + straight (1000000 words),
+  port/reducefast.c = common + fast (64400000 words).
 - The initializer holds what ReadConf reads, without names
   and coordinates: per configuration `n r a b`, `k` and the
   2k contract vertices, then per vertex `i d` and the d
@@ -112,7 +119,7 @@ are left, remove REMARKS.md.
       106000  done[], 106050 max[], 106100 neighbour[]
       106150  weight[1..4] of record/inlive
       110000  real (bit array, words)
-      200000  live (2391485 entries), end 2591485 < 2600000
+      200000  live (797162 entries), end 997162 < 1000000
 
 - `make` builds everything in build/, `make check` compares
   traced versions of the ports with a traced original and
@@ -120,6 +127,33 @@ are left, remove REMARKS.md.
   original and both ports (user time, minimum of 3 runs, one
   after another: the machine is shared, which affects
   wall-clock time but hardly user time).
+- A static array with an initializer is put in .data whole,
+  so the executable is as large as the array (258 MB for
+  reducefast).  Do not keep such binaries around: `make
+  fast` compiles, runs and removes it.
+
+# Results
+
+Minimum user time of 3 runs (aarch64, gcc 14.2, -O2):
+
+    original        54.14 s   2.2 MB
+    straight 32-bit 57.31 s   4.6 MB
+    straight 64-bit 57.42 s   8.3 MB
+    fast 32-bit     55.3 s    141 MB (one run)
+
+- The straight ports agree with the original on all 10265
+  trace lines (extendable colourings, size of `live` after
+  each round) and on 12 mutated inputs.
+- fast.c replaces the rounds of testmatch/updatelive by one
+  enumeration of all signed matchings (storing their codes
+  with the mark type, plus a reverse index colouring ->
+  matchings) and a worklist: per colouring and mark type a
+  count of surviving matchings; when a colouring dies, its
+  matchings die and the counts of their other colourings
+  are decremented.  This computes the same greatest fixed
+  point.  It returns 0 but is hardly faster, so the rounds
+  are apparently not where the time goes; not yet checked
+  against the original by traces.
 
 # Workflow
 

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Write port/reduce.c: the static array with the configurations of
-unavoidable.conf as initializer, followed by the code of port/code.c.
+"""Write a port: the static array (of SIZE words) with the configurations
+of unavoidable.conf as initializer, followed by the code files.
 
-Usage: mkport.py unavoidable.conf code.c reduce.c"""
+Usage: mkport.py unavoidable.conf SIZE out.c code.c ..."""
 
 import sys
 
-SIZE = 2600000
 WIDTH = 79
 
 
@@ -42,11 +41,12 @@ def configurations(path):
 
 
 def main():
-    conf, code, out = sys.argv[1:]
+    conf, size, out = sys.argv[1:4]
+    codes = [open(c).read() for c in sys.argv[4:]]
     confs = configurations(conf)
     numbers = [x for c in confs for x in c] + [0]
     assert len(numbers) < 100000
-    text = ['static unsigned a[%d] = {' % SIZE]
+    text = ['static unsigned a[%d] = {' % int(size)]
     line = ''
     for k, x in enumerate(numbers):
         item = str(x) + (',' if k < len(numbers) - 1 else '')
@@ -57,7 +57,8 @@ def main():
     text.append(line)
     text.append('};')
     with open(out, 'w') as f:
-        f.write('\n'.join(text) + '\n\n' + open(code).read())
+        f.write('\n\n'.join(['\n'.join(text)] + [c.strip('\n') for c in codes])
+                + '\n')
 
 
 main()

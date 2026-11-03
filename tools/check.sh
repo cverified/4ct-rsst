@@ -56,7 +56,8 @@ mutant() {
   shift
   rm -f $B/m.conf $B/m.c $B/m32 $B/m64
   python3 -I tools/mutate.py $C $B/m.conf "$@" || exit 1
-  python3 -I tools/mkport.py $B/m.conf port/code.c $B/m.c || exit 1
+  python3 -I tools/mkport.py $B/m.conf 1000000 $B/m.c \
+    port/src/common.c port/src/straight.c || exit 1
   $CC $WARN -o $B/m32 $B/m.c || exit 1
   $CC $WARN -D'unsigned=unsigned long' -o $B/m64 $B/m.c || exit 1
   build/orig $B/m.conf > /dev/null
@@ -91,6 +92,7 @@ mutant 57 2 10 ' 8  6  3  2  9 10 11  1'
 mutant 14 2 3 ' 2  4  2  8 11  7'
 mutant 1 drop
 
+rm -f $B/orig_trace $B/trace32 $B/trace64 $B/m32 $B/m64
 if [ $fail -eq 0 ]; then
   echo "all checks passed"
 fi
