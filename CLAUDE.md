@@ -354,5 +354,11 @@ The proof is to be done at the level of the C subset
 what the low-level rule needs, and the theorem the rule
 produces lifted back to a statement at the C level (and
 from there to reducibility).
+The triples of the low-level rule are partial: if the
+precondition holds, the program does not go wrong (no
+access outside the allowed memory or registers, no jump
+outside the program) but may not terminate; if it
+terminates, the postcondition holds.  Termination comes
+from the run itself.
 Vetting of the machine code waits until the machine is
 quieter.
