@@ -8,7 +8,8 @@ N = 20000
 CAKE = ../cake
 CAKEFFI = ../basis_ffi.c
 
-all: $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml $(B)/bench-cake
+all: $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml \
+  $(B)/bench-ocamlfast $(B)/bench-cake
 
 $(B):
 	mkdir -p $(B)
@@ -36,6 +37,12 @@ $(B)/bench.ml: cv_runtime.ml $(B)/cv.ml main.ml
 $(B)/bench-ocaml: $(B)/bench.ml
 	cd $(B) && ocamlfind ocamlopt -package zarith -linkpkg \
 	  -o bench-ocaml bench.ml
+
+$(B)/benchfast.ml: cv_runtime_fast.ml $(B)/cv.ml main.ml
+	cat $^ > $@
+$(B)/bench-ocamlfast: $(B)/benchfast.ml
+	cd $(B) && ocamlfind ocamlopt -package zarith -linkpkg \
+	  -o bench-ocamlfast benchfast.ml
 
 $(B)/bench.cml: cv-runtime.cml $(B)/cv.cml main.cml
 	cat $^ > $@

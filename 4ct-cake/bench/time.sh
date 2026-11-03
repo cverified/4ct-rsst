@@ -4,7 +4,7 @@
 # Usage: time.sh [n [variant...]]
 n=${1:-20000}
 [ $# -gt 0 ] && shift
-vs=${*:-poly mlton ocaml cake}
+vs=${*:-poly mlton ocaml ocamlfast cake}
 for v in $vs; do
   best=
   for i in 1 2 3; do
