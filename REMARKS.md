@@ -1,7 +1,19 @@
 # Machine-code port: open questions
 
-My plan: the program is written in a subset of CakeML's abstract
-assembly language `asm` (compiler/encoders/asm/asmScript.sml), such that
+Terminology: `asm` is CakeML's own small, machine-independent assembly
+language, the last stage of the CakeML compiler before machine code
+(defined in compiler/encoders/asm/asmScript.sml).  Its instructions are
+`Const r w` (constant into register), `Arith` (Add/Sub/And/Or/Xor,
+shifts, ...), `Mem` (Load/Store of a word, or of 32/16/8 bits), `Jump`,
+`JumpCmp` (compare and branch), `Call`, `JumpReg` and `Loc` (address of
+a label).  For each target (arm8 = AArch64, x64, arm7, RISC-V, ...)
+CakeML has an encoder that turns each instruction into one or a few
+real instructions, with a proof that this is correct, and a
+configuration (`arm8_config`, `x64_config`) that says which instructions
+and immediates the target accepts (`asm_ok`).  The word size is a
+parameter: arm8 and x64 use it at 64 bits, arm7 and ag32 at 32 bits.
+
+My plan: the program is written in a subset of `asm`, such that
 every instruction satisfies `asm_ok` for both `arm8_config` and
 `x64_config`.  CakeML's encoders then map each instruction to one (or a
 few) AArch64 and x86-64 instructions, so the same program, printed in two
@@ -68,6 +80,11 @@ has my default, which I will follow unless you answer otherwise.
        encodings, but the 32-bit program differs from the C program at
        those places.
    (c) ARMv7 for 32 bits, without an x86 counterpart.
+
+   With 64-bit array elements (the 64-bit variant) the memory doubles:
+   for the C ports 4 MB against 8 MB for the straight port (same
+   speed), and it would be about 50 MB against 25 MB for sweep.  Option
+   (b) keeps 32-bit array elements with 64-bit registers.
 
    My default: (a).
 
