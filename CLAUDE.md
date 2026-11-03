@@ -338,11 +338,16 @@ function checks that the definitions of the semantics are
 present (like `compute_init` in candle/prover/compute) and
 enables the rule; soundness is proved like Candle's
 compute.  Used with the reducibility program for the 4CT.
-Idea for running the code: a reserved code region in the
-kernel's executable, filled by trusted glue (copy, flush the
-instruction cache, call) and entered as a CakeML FFI call
-whose memory is the array (a byte array); soundness then
-needs the oracle for that call to be the subset semantics,
-from encoder correctness and the fault-avoiding triple.
+Running the code: CakeML can already install code at
+runtime (Eval in the source semantics, `Install` through the
+backend down to labLang/target, a code buffer, cache flush
+via `ccache_pc` in targetSem; the verified REPL uses it).
+labLang's Install takes the next labLang program from the
+compile oracle, checks the bytes in the code buffer are its
+encoding, appends it and jumps to it.  Our programs are
+labLang, so what is missing is a source-level primitive
+"install and run this labLang program on this array" (the
+alternative is an FFI call into a reserved code region with
+trusted glue).
 Vetting of the machine code waits until the machine is
 quieter.
