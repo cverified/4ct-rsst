@@ -33,8 +33,48 @@ nicely to x86, so that modulo syntax the same program runs on
 AArch64 and x86-64 (performance on x86 does not matter; the
 point is a flexibly exploitable program).  There is no
 separate runtime stack: the stack is in the big array too.
-The open design questions are in REMARKS.md.  The user will
-install apt packages on request.
+The user will install apt packages on request.
+
+Terminology: `asm` is CakeML's machine-independent assembly
+language (compiler/encoders/asm/asmScript.sml); labLang
+(compiler/backend/labLangScript.sml) is `asm` plus labels,
+the last IR of CakeML.  `asm_ok` with `arm8_config` /
+`x64_config` says what each target accepts.
+
+Decisions (user's answers):
+- Instruction subset (a restricted labLang), "sounds good
+  for a start":
+    Const r w
+    Add/Sub/And/Or/Xor r r (Reg s | Imm i), two-register
+      form (x64 two_reg_arith); move = Or r1 r2 r2
+    Lsl/Lsr r r (Imm n | Reg 1) (x64: count in RCX = reg 1)
+    Load/Store (64-bit) or Load32/Store32 (32-bit),
+      Addr r off with off in arm8's single-instruction range
+    Jump lab
+    JumpCmp c r (Reg s | Imm i) lab, c in Equal, NotEqual,
+      Lower, NotLower, Test, NotTest
+    Loc r lab, JumpReg r   (calls and returns)
+  Immediates only where both targets accept them (add/sub/
+  cmp 0..4095, logical: contiguous bit masks).  Register
+  numbers: a parameter; for x86 only 0-15 without 4, 5.
+- Compiled from the C subset by our own compiler (first;
+  if the performance is disappointing, explore
+  alternatives).  Verification might then be done at the C
+  level.
+- Locals in registers where possible, rest in frames in the
+  big array.  Calls: `Loc link ret; Jump f; ret:`, return
+  `JumpReg link`.  The approach should extend to programs
+  with more intricate recursion than `augment`.
+- Trusted wrapper per architecture: `_start` (base and
+  frame registers, jump to main), `halt` (exit system call
+  with the result).
+- Initialized part of the array in .data, the rest in .bss
+  directly after it (linker script), small executable.
+- Programs: straight port (32 and 64 bit) first, then sweep
+  (32 and 64 bit).
+- No HOL output for now.
+- Only AArch64 for now, but keep x86-64 possible (do not
+  forget it).
 
 # Communication
 
