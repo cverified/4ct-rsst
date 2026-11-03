@@ -22,6 +22,20 @@ program itself (reduce.tex, arXiv:1401.6481) and a survey
 by Thomas (Notices AMS 1998, 26 pages).  All of this,
 the original programs and their data are in rsst/.
 
+# Next: machine code
+
+The user wants a machine-code version, to be verified later in
+the style of Dafny/Why3.  The instruction subset should be
+(a) smallish, (b) a subset of the instruction set used in
+CakeML (its `asm` language, compiler/encoders in the CakeML
+sources at ~/claude/hol-light/cakeml/cakeml-src), and (c) map
+nicely to x86, so that modulo syntax the same program runs on
+AArch64 and x86-64 (performance on x86 does not matter; the
+point is a flexibly exploitable program).  There is no
+separate runtime stack: the stack is in the big array too.
+The open design questions are in REMARKS.md.  The user will
+install apt packages on request.
+
 # Communication
 
 Open questions for the user go in REMARKS.md, each followed
