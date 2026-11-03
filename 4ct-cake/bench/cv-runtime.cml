@@ -1,0 +1,23 @@
+(* CakeML version of ../standalone-sml/cv-runtime.sml: IntInf.int is int
+   and IntInf.max is not available. *)
+datatype cv = Num of int | Pair of cv * cv;
+
+val cv_zero = Num 0;
+val cv_one = Num 1;
+fun cv_number (Num n) = n | cv_number (Pair _) = 0;
+fun cv_truth (Num n) = n <> 0 | cv_truth (Pair _) = false;
+fun cv_fst (Pair (a,_)) = a | cv_fst _ = cv_zero;
+fun cv_snd (Pair (_,b)) = b | cv_snd _ = cv_zero;
+fun cv_ispair (Pair _) = cv_one | cv_ispair _ = cv_zero;
+fun cv_add a b = Num (cv_number a + cv_number b);
+fun cv_sub a b =
+  let val d = cv_number a - cv_number b in Num (if d < 0 then 0 else d) end;
+fun cv_mul a b = Num (cv_number a * cv_number b);
+fun cv_div a b =
+  if cv_number b = 0 then cv_zero else Num (cv_number a div cv_number b);
+fun cv_mod a b =
+  if cv_number b = 0 then Num (cv_number a)
+  else Num (cv_number a mod cv_number b);
+fun cv_lt (Num a) (Num b) = if a < b then cv_one else cv_zero
+  | cv_lt _ _ = cv_zero;
+fun cv_eq (a:cv) b = if a = b then cv_one else cv_zero;
