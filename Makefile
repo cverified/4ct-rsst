@@ -74,8 +74,8 @@ list: build/list32
 check: all
 	tools/check.sh
 
-time: all build/list32
-	tools/timeit.sh; r=$$?; rm -f build/list32; exit $$r
+time: all build/list32 build/sweep32
+	tools/timeit.sh; r=$$?; rm -f build/list32 build/sweep32; exit $$r
 
 clean:
 	rm -rf build

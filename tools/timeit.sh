@@ -1,11 +1,11 @@
 #!/bin/bash
-# Times the original and the two ports: minimum user time over N runs
+# Times the original and the ports: minimum user time over N runs
 # (default 3), the runs strictly one after another.
 
 set -u
 N=${1:-3}
 T=build/time.out
-for p in ${PROGRAMS:-orig reduce32 reduce64 list32}; do
+for p in ${PROGRAMS:-orig reduce32 reduce64 list32 sweep32}; do
   best=
   for i in $(seq $N); do
     if [ $p = orig ]; then

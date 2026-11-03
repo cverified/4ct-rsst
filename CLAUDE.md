@@ -77,14 +77,17 @@ are left, remove REMARKS.md.
 
 # The ports
 
-- port/src/ has the hand-written code (no data):
-  common.c (input checks, edge numbering, tri-colourings,
-  contract check), straight.c (the straight port of the
-  rest) and fast.c (experiment, see below).
-  tools/mkport.py writes the static array with the
-  configurations as initializer followed by code files:
-  port/reduce.c = common + straight (1000000 words),
-  port/reducefast.c = common + fast (64400000 words).
+- port/src/ has the hand-written code (no data): common.c
+  (input checks, edge numbering, tri-colourings, contract
+  check) and one file per variant for the rest:
+  straight.c (the straight port, 32 and 64 bit), and the
+  32-bit experiments list.c, sweep.c, work.c and fast.c
+  (see Results).  tools/mkport.py writes the static array
+  with the configurations as initializer followed by code
+  files; port/reduce.c = common + straight, and
+  port/reduce<variant>.c = common + <variant>.  Array sizes
+  (words): straight 1000000, list 10000000, sweep 10000000,
+  work 39400000, fast 64400000.
 - The initializer holds what ReadConf reads, without names
   and coordinates: per configuration `n r a b`, `k` and the
   2k contract vertices, then per vertex `i d` and the d
@@ -121,50 +124,80 @@ are left, remove REMARKS.md.
       110000  real (bit array, words)
       200000  live (797162 entries), end 997162 < 1000000
 
-- `make` builds everything in build/, `make check` compares
-  traced versions of the ports with a traced original and
-  runs mutation tests (tools/check.sh), `make time` times the
-  original and both ports (user time, minimum of 3 runs, one
-  after another: the machine is shared, which affects
-  wall-clock time but hardly user time).
+- `make` builds the original and the straight ports in
+  build/ and generates all port/*.c.  `make check` compares
+  traced versions of straight32/64, list32 and sweep32 with
+  a traced original and runs mutation tests
+  (tools/check.sh).  `make time` times the original,
+  straight32/64, list32 and sweep32 (user time, minimum of 3
+  runs, one after another: the machine is shared, which
+  affects wall-clock time but hardly user time).  `make
+  list`, `make sweep`, `make work` and `make fast` compile,
+  run once and remove that variant.
 - A static array with an initializer is put in .data whole,
-  so the executable is as large as the array (258 MB for
-  reducefast).  Do not keep such binaries around: `make
-  fast` compiles, runs and removes it.
+  so the executable is as large as the array (40 MB for
+  list/sweep, 158 MB for work, 258 MB for fast).  Do not
+  keep such binaries around (the user asked for this): the
+  make targets and check.sh remove them after use.
+- The traces (made by sed from the generated sources and
+  from the original) print per configuration the number of
+  extendable colourings, the size of `live` after each round
+  and a hash of the final `live`; sweep (and fast) do not
+  iterate in rounds and are compared on the final values.
 
 # Results
 
-Minimum user time of 3 runs (aarch64, gcc 14.2, -O2):
+User time (aarch64, gcc 14.2, -O2), minimum of 3 runs except
+where noted, with maximum resident set size:
 
-    original        54.14 s   2.2 MB
-    straight 32-bit 57.31 s   4.6 MB
-    straight 64-bit 57.42 s   8.3 MB
-    fast 32-bit     55.3 s    141 MB (one run)
+    original          54.18 s    2.2 MB
+    straight 32-bit   57.26 s    4.6 MB
+    straight 64-bit   57.32 s    8.3 MB
+    list 32-bit       38.48 s   25 MB
+    sweep 32-bit      26.30 s   25 MB
+    work 32-bit       35.2 s    87 MB   (one run)
+    fast 32-bit       55.3 s   141 MB   (one run)
 
-- The straight ports agree with the original on all 10265
-  trace lines (extendable colourings, size of `live` after
-  each round) and on 12 mutated inputs.
-- fast.c replaces the rounds of testmatch/updatelive by one
-  enumeration of all signed matchings (storing their codes
-  with the mark type, plus a reverse index colouring ->
-  matchings) and a worklist: per colouring and mark type a
-  count of surviving matchings; when a colouring dies, its
-  matchings die and the counts of their other colourings
-  are decremented.  This computes the same greatest fixed
-  point.  It returns 0 (so for every configuration the final
-  size of `live` equals the claimed size of C' and the
-  contract checks out) but is hardly faster.
+All variants return 0.  straight32/64 and list32 agree with
+the original on all 10898 trace lines, sweep32 on the final
+values (1899 lines), and all four on 12 mutated inputs.
+
 - gprof of the original: stillreal 41%, checkreality 41%,
-  augment 9%, updatelive 6%; stillreal is called 1.38e9
-  times (all rounds together, about 4.5 full passes over
-  the matchings).  gprof of fast.c: one pass (gather,
-  collect, augment) takes 10.7 s, but propagate takes 36 s
-  and `marked` 4.9 s (1.9e9 calls): about 1.9e9 (matching,
-  colouring) pairs are stored, and most matchings die, so
-  each pair is touched several times with random access
-  into 100+ MB, against byte-sized `live` (0.8 MB, in cache)
-  and early exit on the first dead colouring in the
-  original.
+  augment 9%, updatelive 6%.  stillreal is called 1.38e9
+  times over all rounds (9632 rounds; about 4.5 full passes
+  over the matchings); 78% of the calls succeed, and 14.0e9
+  of the 15.5e9 generated codes belong to matchings that
+  survive the round: the waste is re-checking and
+  re-marking survivors.
+- list.c: the original rounds, but round 1 stores every
+  surviving signed matching as a record (header depth +
+  16*on, starting code, choices) in a list, and later rounds
+  filter that list instead of re-enumerating with augment
+  and recomputing codes and choices in checkreality.
+  Identical rounds and trace.  Packing `live` in nibbles
+  (40.1 s), Gray-code generation with a second marking pass
+  (66 s) and nested loops instead of the `sum` array (44.6 s)
+  were all slower.
+- sweep.c: the list, but instead of marks per round a count
+  per colouring and mark type of the surviving matchings
+  giving that mark; the counts (max 134, 10 bits each) and a
+  live bit share one word per colouring.  Sweeps over the
+  list only check the matchings; a dying matching's codes
+  are recomputed and their counts decremented, and a
+  colouring whose count drops to zero dies at once (so
+  deaths propagate within a sweep).  Stop when a sweep kills
+  nothing.  Same greatest fixed point; 5658 sweeps against
+  9632 rounds, 962e6 checks against 1.38e9.  Unpacked counts
+  (4 words per colouring): 29.9 s.
+- work.c: sweep's packed counts, plus a reverse index
+  colouring -> matchings and a worklist (no sweeps).  Slower
+  because of the random access into the index.
+- fast.c: one enumeration storing all codes of the
+  matchings, a reverse index and a worklist (option 1).
+  gprof: the enumeration takes 10.7 s, but propagate 36 s
+  and `marked` 4.9 s: about 1.9e9 (matching, colouring)
+  pairs, touched several times with random access into
+  100+ MB.
 
 # Workflow
 
