@@ -151,9 +151,20 @@ Minimum user time of 3 runs (aarch64, gcc 14.2, -O2):
   count of surviving matchings; when a colouring dies, its
   matchings die and the counts of their other colourings
   are decremented.  This computes the same greatest fixed
-  point.  It returns 0 but is hardly faster, so the rounds
-  are apparently not where the time goes; not yet checked
-  against the original by traces.
+  point.  It returns 0 (so for every configuration the final
+  size of `live` equals the claimed size of C' and the
+  contract checks out) but is hardly faster.
+- gprof of the original: stillreal 41%, checkreality 41%,
+  augment 9%, updatelive 6%; stillreal is called 1.38e9
+  times (all rounds together, about 4.5 full passes over
+  the matchings).  gprof of fast.c: one pass (gather,
+  collect, augment) takes 10.7 s, but propagate takes 36 s
+  and `marked` 4.9 s (1.9e9 calls): about 1.9e9 (matching,
+  colouring) pairs are stored, and most matchings die, so
+  each pair is touched several times with random access
+  into 100+ MB, against byte-sized `live` (0.8 MB, in cache)
+  and early exit on the first dead colouring in the
+  original.
 
 # Workflow
 
