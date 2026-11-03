@@ -1,16 +1,21 @@
 # Benchmark of the exported CV reducibility check in Poly/ML, MLton,
-# CakeML and OCaml.  `make` builds, `make time` times (N iterations of
-# the three checks, user time, minimum of 3 runs).
+# CakeML and OCaml, and of Candle's compute interpreter running it in
+# Poly/ML, MLton and CakeML.  `make` builds, `make time` times (N, for the
+# interpreters NI, rounds of the three checks; user time, minimum of 3
+# runs).
 
 SRC = ../standalone-sml
 B = build
 N = 20000
+NI = 2000
 CAKE = ../cake
 CAKEFFI = ../basis_ffi.c
 CAKEFLAGS = --target=arm8
 
-all: $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml \
-  $(B)/bench-ocamlfast $(B)/bench-cake
+INTERP = $(B)/interp-poly $(B)/interp-mlton $(B)/interp-cake
+
+all: $(INTERP) $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml \
+  $(B)/bench-ocamlfast $(B)/bench-cake $(B)/bench-cakeopt
 
 $(B):
 	mkdir -p $(B)
@@ -51,9 +56,37 @@ $(B)/bench-cake.S: $(B)/bench.cml
 	$(CAKE) $(CAKEFLAGS) < $< > $@
 $(B)/bench-cake: $(B)/bench-cake.S $(CAKEFFI)
 	gcc -O2 -o $@ $^ -lm
+$(B)/bench-cakeopt.S: $(B)/bench.cml
+	$(CAKE) $(CAKEFLAGS) --inline_size=200 < $< > $@
+$(B)/bench-cakeopt: $(B)/bench-cakeopt.S $(CAKEFFI)
+	gcc -O2 -o $@ $^ -lm
+
+$(B)/ce.sml: gen_ce.py $(SRC)/fourcolor-cv.sml | $(B)
+	python3 gen_ce.py $(SRC)/fourcolor-cv.sml $@
+$(B)/ce.cml: gen_ce.py $(SRC)/fourcolor-cv.sml | $(B)
+	python3 gen_ce.py $(SRC)/fourcolor-cv.sml $@
+
+$(B)/interp-poly.sml: interp.sml $(B)/ce.sml interp-main.sml
+	cat $^ > $@
+$(B)/interp-poly: $(B)/interp-poly.sml
+	polyc -o $@ $<
+
+$(B)/interp-mlton.sml: interp.sml $(B)/ce.sml interp-main.sml
+	cat $^ > $@
+	echo 'val _ = main ();' >> $@
+$(B)/interp-mlton: $(B)/interp-mlton.sml
+	mlton -output $@ $<
+
+$(B)/interp.cml: interp.cml $(B)/ce.cml interp-main.cml
+	cat $^ > $@
+$(B)/interp-cake.S: $(B)/interp.cml
+	$(CAKE) $(CAKEFLAGS) < $< > $@
+$(B)/interp-cake: $(B)/interp-cake.S $(CAKEFFI)
+	gcc -O2 -o $@ $^ -lm
 
 time: all
-	./time.sh $(N)
+	./time.sh $(N) poly mlton ocaml ocamlfast cake cakeopt
+	./time.sh $(NI) interp-poly interp-mlton interp-cake
 
 clean:
 	rm -rf $(B)
