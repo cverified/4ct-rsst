@@ -1,8 +1,11 @@
 #!/bin/bash
 # Checks the ports against the original reduce.c:
-# 1. traced versions of the original and of the ports must compute the
-#    same number of extendable colourings and the same sequence of sizes
-#    of `live' for every configuration;
+# 1. traced versions of the original and of the ports must compute, for
+#    every configuration, the same number of extendable colourings, the
+#    same sequence of sizes of `live' after each round, and the same
+#    final `live' (by a hash); for the variants that do not iterate in
+#    rounds like the original (sweep, fast) only the final size of
+#    `live' and its hash are compared;
 # 2. on mutated inputs the ports must fail with the exit code of the
 #    original (except for a missing configuration, which the original
 #    accepts and the ports reject with exit code 1).
@@ -13,7 +16,7 @@ B=build/check
 C=rsst/reduce/unavoidable.conf
 CC="gcc -O2"
 WARN="-std=c99 -pedantic -Wall -Wextra -Werror"
-VARIANTS=${*:-straight32 straight64 list32}
+VARIANTS=${*:-straight32 straight64 list32 sweep32}
 mkdir -p $B
 fail=0
 
@@ -24,6 +27,10 @@ generate() {
                  port/src/common.c port/src/straight.c ;;
     list*) python3 -I tools/mkport.py $1 10000000 $3 \
              port/src/common.c port/src/list.c ;;
+    sweep*) python3 -I tools/mkport.py $1 10000000 $3 \
+              port/src/common.c port/src/sweep.c ;;
+    fast*) python3 -I tools/mkport.py $1 64400000 $3 \
+             port/src/common.c port/src/fast.c ;;
   esac
 }
 
@@ -38,17 +45,33 @@ compile() {
 cat > $B/orig.sed <<'END'
 s/printf("            %9ld", newnlive)/printf("NLIVE %ld\\n", newnlive)/
 s/printf("\\n   There are %ld colour[^;]*;/printf("EXTENT %ld\\n", extent);/
+/^ *checkcontract(live, nlive, diffangle, sameangle, contract, power);/i\
+{ long q, h = 0;\
+for (q = 0; q < ncodes; q++) {\
+if (live[q]) h = (h * 31 + q) % 1000003;\
+}\
+printf("HASH %ld\\n", h); }
 END
 cat > $B/port.sed <<'END'
 /^ *n = updatelive(ncodes);/a\
 printf("NLIVE %.0f\\n", (double) n);
 /^ *nlive = findlive(ncodes);/a\
 printf("EXTENT %.0f\\n", (double) ncodes - nlive);
+/^ *nlive = \(countlive\|propagate\)(ncodes);/a\
+printf("NLIVE %.0f\\n", (double) nlive);
+/^ *e = checkcontract(nlive);/i\
+{ unsigned q, h = 0;\
+for (q = 0; q < ncodes; q++) {\
+if (a[200000 + q] != 0) h = (h * 31 + q) % 1000003;\
+}\
+printf("HASH %.0f\\n", (double) h); }
 END
 sed -f $B/orig.sed rsst/reduce/reduce.c > $B/orig_trace.c
 $CC -std=gnu89 -w -o $B/orig_trace $B/orig_trace.c || exit 1
-$B/orig_trace $C | grep -E '^(NLIVE|EXTENT)' > $B/orig.trace
+$B/orig_trace $C | grep -E '^(NLIVE|EXTENT|HASH)' > $B/orig.trace
 rm -f $B/orig_trace
+awk '/^NLIVE/ { last = $0; next } /^HASH/ { print last } { print }' \
+  $B/orig.trace > $B/orig.final
 
 for v in $VARIANTS; do
   generate $C $v $B/$v.c || exit 1
@@ -57,15 +80,19 @@ for v in $VARIANTS; do
     sed -f $B/port.sed $B/$v.c
   } > $B/${v}_trace.c
   compile $v $B/${v}_trace.c $B/$v || exit 1
-  $B/$v | grep -E '^(NLIVE|EXTENT)' > $B/$v.trace
+  $B/$v | grep -E '^(NLIVE|EXTENT|HASH)' > $B/$v.trace
   r=${PIPESTATUS[0]}
   rm -f $B/$v
   if [ $r -ne 0 ]; then
     echo "FAIL: $v exits with $r"
     fail=1
   fi
-  if cmp -s $B/orig.trace $B/$v.trace; then
-    echo "ok: $v trace equals original ($(wc -l < $B/orig.trace) lines)"
+  case $v in
+    sweep*|fast*) ref=$B/orig.final ;;
+    *) ref=$B/orig.trace ;;
+  esac
+  if cmp -s $ref $B/$v.trace; then
+    echo "ok: $v trace equals original ($(wc -l < $ref) lines)"
   else
     echo "FAIL: $v trace differs from original"
     fail=1
