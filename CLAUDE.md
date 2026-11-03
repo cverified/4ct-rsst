@@ -138,15 +138,17 @@ are left, remove REMARKS.md.
 
 - port/src/ has the hand-written code (no data): common.c
   (input checks, edge numbering, tri-colourings, contract
-  check) and one file per variant for the rest:
-  straight.c (the straight port, 32 and 64 bit), and the
-  32-bit experiments list.c, sweep.c, work.c and fast.c
-  (see Results).  tools/mkport.py writes the static array
-  with the configurations as initializer followed by code
-  files; port/reduce.c = common + straight, and
-  port/reduce<variant>.c = common + <variant>.  Array sizes
-  (words): straight 1000000, list 10000000, sweep 10000000,
-  work 39400000, fast 64400000.
+  check), one file per layout of `live` with record/inlive
+  (live.c one entry per word, livepacked.c nibbles, live32.c
+  32-bit slots) and one file per variant for the rest:
+  straight.c (the straight port, 32 and 64 bit),
+  straightpacked.c and sweeppacked.c (64 bit only, packed
+  layouts), and the experiments list.c, sweep.c, work.c and
+  fast.c (see Results).  tools/mkport.py writes the static
+  array with the configurations as initializer followed by
+  code files; port/reduce<variant>.c = live* + common +
+  <variant>.  Array sizes (words): straight 1000000, list
+  10000000, sweep 10000000, work 39400000, fast 64400000.
 - The initializer holds what ReadConf reads, without names
   and coordinates: per configuration `n r a b`, `k` and the
   2k contract vertices, then per vertex `i d` and the d
@@ -272,7 +274,37 @@ values (1899 lines), and all four on 12 mutated inputs.
 
 - Commit before and after each interaction with the user.
 
-# Machine code: compiler or subset?
+# Machine code
+
+- tools/cc.py compiles a C-subset program to the instruction
+  subset (abstract listing and AArch64 assembly); every
+  instruction is checked against the subset.  Registers:
+  arguments 0, 2, 3, 4, shift count 1, temporaries 5-8, base
+  of `a` 9, frame pointer 10, link 30; the rest for locals
+  (callee-first allocation, caller saves only live
+  registers).  Frames are in `a`, after the C array (65536
+  words), with an overflow check (exit code 98).
+- machine/aarch64/wrapper.s (`_start`, `halt`, `overflow`,
+  `__trace` for check.sh) and link.ld (.data then .bss,
+  contiguous).  `make` builds build/m/straight,
+  straightpacked, sweep and sweeppacked.
+- User time, one run each, loaded machine (large = one value
+  per word, packed = nibbles for straight, 32-bit slots and
+  packed records for sweep):
+
+                      gcc -O2 64-bit   cc.py
+    straight large    57-64 s  8.3 MB  72-79 s  7.3 MB
+    straight packed   57.5 s   2.4 MB  76.0 s   1.4 MB
+    sweep large       31.2 s    48 MB  44.3 s    47 MB
+    sweep packed      35.3 s    27 MB  47.5 s    29 MB
+
+  All return 0.  The machine-code packed sweep (47.5 s) is
+  faster than the original reduce.c (54.2 s): the user calls
+  this a success.  The machine-code variants and the 64-bit
+  packed/sweep C variants have not yet been through `make
+  check` (the last run was killed for lack of memory).
+
+## Compiler or subset?
 
 Experiment (machine/aarch64/experiment/, spliced into the
 output of tools/cc.py for reducestraight.c with
