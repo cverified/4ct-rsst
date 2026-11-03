@@ -8,9 +8,14 @@ WRAP = machine/aarch64
 
 # generated single-file C ports: live accessors + common part + variant
 GEN = port/reducestraight.c port/reducestraightpacked.c \
-  port/reducelist.c port/reducesweep.c port/reducework.c port/reducefast.c
+  port/reducelist.c port/reducesweep.c port/reducesweeppacked.c \
+  port/reducework.c port/reducefast.c
 # machine code (AArch64), compiled from the C ports by tools/cc.py
-MACHINE = build/m/straight build/m/straightpacked
+MACHINE = build/m/straight build/m/straightpacked build/m/sweep \
+  build/m/sweeppacked
+# C programs with a big initialized array (large executables): built for
+# timing only and removed afterwards
+BIG = build/list32 build/sweep32 build/sweep64 build/sweeppacked64
 
 all: build/orig build/reduce32 build/reduce64 build/straightpacked64 \
   $(GEN) $(MACHINE)
@@ -37,6 +42,11 @@ port/reducelist.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
 port/reducesweep.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
   $(SRC)/sweep.c $(CONF)
 	$(MKPORT) 10000000 $@ $(SRC)/live.c $(SRC)/common.c $(SRC)/sweep.c
+
+port/reducesweeppacked.c: tools/mkport.py $(SRC)/live32.c $(SRC)/common.c \
+  $(SRC)/sweeppacked.c $(CONF)
+	$(MKPORT) 10000000 $@ $(SRC)/live32.c $(SRC)/common.c \
+	  $(SRC)/sweeppacked.c
 
 port/reducework.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
   $(SRC)/work.c $(CONF)
@@ -86,6 +96,12 @@ sweep: build/sweep32
 	/usr/bin/time -f '%U s user, %M KB' build/sweep32; \
 	  r=$$?; rm -f build/sweep32; echo "exit $$r"; exit $$r
 
+build/sweep64: port/reducesweep.c | build
+	$(CC) $(OPT) $(WARN) -D'unsigned=unsigned long' -o $@ $<
+
+build/sweeppacked64: port/reducesweeppacked.c | build
+	$(CC) $(OPT) $(WARN) -D'unsigned=unsigned long' -o $@ $<
+
 build/list32: port/reducelist.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<
 
@@ -96,8 +112,8 @@ list: build/list32
 check: all
 	tools/check.sh
 
-time: all build/list32 build/sweep32
-	tools/timeit.sh; r=$$?; rm -f build/list32 build/sweep32; exit $$r
+time: all $(BIG)
+	tools/timeit.sh; r=$$?; rm -f $(BIG); exit $$r
 
 clean:
 	rm -rf build

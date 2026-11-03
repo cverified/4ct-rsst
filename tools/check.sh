@@ -19,9 +19,12 @@ C=rsst/reduce/unavoidable.conf
 CC="gcc -O2"
 WARN="-std=c99 -pedantic -Wall -Wextra -Werror"
 VARIANTS=${*:-straight32 straight64 straightpacked64 list32 sweep32 \
-  mstraight mstraightpacked}
+  sweep64 sweeppacked64 mstraight mstraightpacked msweep msweeppacked}
 mkdir -p $B
 fail=0
+HLIVE='s/a\[200000 + q\] != 0/'
+HNIBBLE='((a[200000 + (q >> 4)] >> ((q \& 15) << 2)) \& 15) != 0/'
+HSLOT='((a[200000 + (q >> 1)] >> ((q \& 1) << 5)) \& 4294967295) != 0/'
 
 # generate CONF NAME OUT: write the port NAME for configurations CONF
 generate() {
@@ -34,6 +37,9 @@ generate() {
                  port/src/live.c port/src/common.c port/src/straight.c ;;
     list*) python3 -I tools/mkport.py $1 10000000 $3 \
              port/src/live.c port/src/common.c port/src/list.c ;;
+    sweeppacked*) python3 -I tools/mkport.py $1 10000000 $3 \
+                    port/src/live32.c port/src/common.c \
+                    port/src/sweeppacked.c ;;
     sweep*) python3 -I tools/mkport.py $1 10000000 $3 \
               port/src/live.c port/src/common.c port/src/sweep.c ;;
     fast*) python3 -I tools/mkport.py $1 64400000 $3 \
@@ -106,6 +112,11 @@ for v in $VARIANTS; do
          echo 'int printf(const char *, ...);'
          sed -f $B/port.sed $B/$v.c
        } > $B/${v}_trace.c ;;
+  esac
+  # the hash reads `live' in the layout of the variant
+  case $v in
+    *straightpacked*) sed -i "$HLIVE$HNIBBLE" $B/${v}_trace.c ;;
+    *sweeppacked*) sed -i "$HLIVE$HSLOT" $B/${v}_trace.c ;;
   esac
   compile $v $B/${v}_trace.c $B/$v || exit 1
   $B/$v | grep -E '^(NLIVE|EXTENT|HASH)' > $B/$v.trace
