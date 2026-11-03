@@ -21,7 +21,10 @@ has my default, which I will follow unless you answer otherwise.
      C code has a few variable shifts, which can become table lookups).
    - `Mem Load/Store` (64-bit variant) or `Mem Load32/Store32` (32-bit
      variant) with `Addr r offset`, offset small enough for one arm8
-     instruction.
+     instruction.  `Addr` is register plus constant only, while gcc's
+     code for the C port indexes with a scaled register
+     (`ldr w9, [x2, w4, uxtw 2]`), so each array access `a[e]` costs
+     an extra shift and add here.
    - `Jump`, `JumpCmp c r ri` for c in Equal, NotEqual, Lower, NotLower,
      Test, NotTest (only unsigned comparisons are needed).
    - `Loc r label` and `JumpReg r`, for calls and returns: CakeML has no
@@ -37,16 +40,36 @@ has my default, which I will follow unless you answer otherwise.
 
 2. What do the 32- and 64-bit variants mean here?  CakeML's arm8 and x64
    targets are both 64-bit, and there is no 32-bit x86 target (only
-   ARMv7, MIPS, RISC-V, Ag32).  My default: both variants run on the
-   64-bit machines.  The 64-bit variant has an array of 64-bit words
-   (Load/Store), and the registers hold exactly the values of the C
-   program compiled with `unsigned long`.  The 32-bit variant has an
-   array of 32-bit words (Load32/Store32, zero-extending on both
-   targets), and the program masks with `And r r 0xFFFFFFFF` where the
-   C program relies on 32-bit wraparound (the negated codes in
-   `stillreal`, the bit that shifts out of a word of `real`, `~` in
-   `checkcontract`).  The alternative would be ARMv7 for 32 bits,
-   without an x86 counterpart.
+   ARMv7, MIPS, RISC-V, Ag32).  The 64-bit variant is clear: `asm` at
+   word size 64, the array of 64-bit words (Load/Store), registers
+   holding exactly the values of the C program compiled with `unsigned
+   long`, and exactly CakeML's arm8/x64 encodings.  For 32 bits there
+   are three options:
+
+   (a) `asm` at word size 32 (CakeML's `asm` is parametric in the word
+       size; arm7 and ag32 use it at 32), encoded on the 64-bit machines
+       with the 32-bit forms of the instructions: W registers on AArch64
+       (`add w0, w0, w1`), 32-bit operand size on x86-64 (`add eax,
+       ecx`).  Both zero the upper 32 bits of the destination, so the
+       registers always hold a 32-bit value, exactly as in the C
+       program.  This is what gcc does for our 32-bit C port: in
+       port/reduce.c compiled for AArch64, 1087 of the 1333 ALU
+       instructions use W registers, and all 390 loads/stores of array
+       elements are 32-bit (`ldr w9, [x2, w4, uxtw 2]`).  Addresses are
+       then 32-bit values, so the array must lie below 4 GB (true for
+       static data in a non-PIE executable).  Semantically this is
+       CakeML's `asm`, but these encodings are not the ones CakeML's
+       arm8/x64 encoders produce (apart from Load32/Store32).
+   (b) `asm` at word size 64 for both variants, the 32-bit variant
+       storing 32-bit words (Load32/Store32) and masking with `And r r
+       0xFFFFFFFF` where the C program relies on 32-bit wraparound (the
+       negated codes in `stillreal`, the bit that shifts out of a word
+       of `real`, `~` in `checkcontract`).  Literally CakeML's
+       encodings, but the 32-bit program differs from the C program at
+       those places.
+   (c) ARMv7 for 32 bits, without an x86 counterpart.
+
+   My default: (a).
 
    Answer:
 
