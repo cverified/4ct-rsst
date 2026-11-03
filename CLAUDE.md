@@ -338,5 +338,11 @@ function checks that the definitions of the semantics are
 present (like `compute_init` in candle/prover/compute) and
 enables the rule; soundness is proved like Candle's
 compute.  Used with the reducibility program for the 4CT.
+Idea for running the code: a reserved code region in the
+kernel's executable, filled by trusted glue (copy, flush the
+instruction cache, call) and entered as a CakeML FFI call
+whose memory is the array (a byte array); soundness then
+needs the oracle for that call to be the subset semantics,
+from encoder correctness and the fault-avoiding triple.
 Vetting of the machine code waits until the machine is
 quieter.
