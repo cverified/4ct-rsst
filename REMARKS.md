@@ -50,6 +50,10 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+How many instructions are this?  I'd like to see a list.
+
+But it sounds good for a start.
+
 2. What do the 32- and 64-bit variants mean here?  CakeML's arm8 and x64
    targets are both 64-bit, and there is no 32-bit x86 target (only
    ARMv7, MIPS, RISC-V, Ag32).  The 64-bit variant is clear: `asm` at
@@ -90,6 +94,9 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+Can you pack more bits in a word at 64 bits?  If so, why would the
+memory double if you make that optimization?
+
 3. Hand-written assembly, or compiled from the C subset?  The C ports
    are already in a tiny language (only `unsigned`, scalar locals, one
    array, if/while/for/break/continue/return, calls, recursion).  My
@@ -102,6 +109,10 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+Do compiled first.  The verification then might also be Dafny/Why3
+style on the C level?  But if the performance is disappointing,
+let's explore alternatives.
+
 4. Locals and the stack.  There is no machine stack, so frames live in
    the big array, addressed by a frame register.  My default: the most
    used locals of each function in registers, the rest in the frame,
@@ -113,12 +124,17 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+Faster is better, so the suggestion sounds good.
+
 5. Calling convention: a call is `Loc link ret; Jump f; ret:`, a return
    is `JumpReg link`; arguments and result in fixed registers; the
    callee saves the return address in its frame if it calls further
    (only `augment` is recursive).  OK?
 
    Answer:
+
+Yes.  It would be nice if the approach extended to programs
+that have more intricate recursion.
 
 6. Entry and exit.  The subset cannot make system calls, so each
    architecture gets a tiny trusted wrapper: `_start` puts the array
@@ -129,6 +145,8 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+OK
+
 7. Unlike C, assembly can put the initialized part of the array in
    `.data` and the zero part in `.bss` directly after it (with a small
    linker script to guarantee they are contiguous), so the executable
@@ -137,11 +155,15 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+Yes!
+
 8. Which programs?  Default: first the straight port (32 and 64 bit),
    whose traces can be compared with the original line by line, then
    the sweep variant (also 32 and 64 bit).
 
    Answer:
+
+OK
 
 9. Output format.  Default: one source in my own textual form of `asm`
    (with labels), printed as GNU assembly for AArch64 and x86-64, plus
@@ -153,6 +175,8 @@ has my default, which I will follow unless you answer otherwise.
 
    Answer:
 
+Ignore HOL for now.
+
 10. Testing.  AArch64 runs natively here, x86-64 under `qemu-x86_64`
     (installed).  Assembling and linking x86-64 on this ARM machine needs
     `binutils-x86-64-linux-gnu`.  Could you install it (`sudo apt
@@ -162,3 +186,6 @@ has my default, which I will follow unless you answer otherwise.
     into a wrapper routine that prints a register), outside the subset.
 
     Answer:
+
+If the architecture is flexible enough to support x86, then ignore
+x86, and just make it work with ARM.  But don't forget about this!
