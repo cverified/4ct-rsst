@@ -7,6 +7,7 @@ B = build
 N = 20000
 CAKE = ../cake
 CAKEFFI = ../basis_ffi.c
+CAKEFLAGS = --target=arm8
 
 all: $(B)/bench-poly $(B)/bench-mlton $(B)/bench-ocaml \
   $(B)/bench-ocamlfast $(B)/bench-cake
@@ -47,7 +48,7 @@ $(B)/bench-ocamlfast: $(B)/benchfast.ml
 $(B)/bench.cml: cv-runtime.cml $(B)/cv.cml main.cml
 	cat $^ > $@
 $(B)/bench-cake.S: $(B)/bench.cml
-	$(CAKE) < $< > $@
+	$(CAKE) $(CAKEFLAGS) < $< > $@
 $(B)/bench-cake: $(B)/bench-cake.S $(CAKEFFI)
 	gcc -O2 -o $@ $^ -lm
 

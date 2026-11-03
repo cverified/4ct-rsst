@@ -9,8 +9,36 @@ text = open(src).read()
 def sml(t):
   return t
 
+def curry_pairs(t):
+  # Pair (x, y) -> Pair (x) (y), with x and y split at the top-level comma
+  out, i = [], 0
+  while True:
+    j = t.find('Pair (', i)
+    if j < 0:
+      out.append(t[i:])
+      return ''.join(out)
+    out.append(t[i:j])
+    k, depth, comma = j + 5, 0, None
+    while True:
+      c = t[k]
+      if c == '(':
+        depth += 1
+      elif c == ')':
+        depth -= 1
+        if depth == 0:
+          break
+      elif c == ',' and depth == 1:
+        assert comma is None
+        comma = k
+      k += 1
+    assert comma is not None
+    x = curry_pairs(t[j + 6:comma].strip())
+    y = curry_pairs(t[comma + 1:k].strip())
+    out.append('Pair (%s) (%s)' % (x, y))
+    i = k + 1
+
 def cakeml(t):
-  return t.replace(':IntInf.int', ':int')
+  return curry_pairs(t.replace(':IntInf.int', ':int'))
 
 def ocaml(t):
   t = re.sub(r'\(Num \((\d+):IntInf\.int\)\)', r'(Num (Z.of_int \1))', t)
