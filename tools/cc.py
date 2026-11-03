@@ -1,0 +1,1217 @@
+#!/usr/bin/env python3
+"""Compile the C subset of the ports to a subset of CakeML's asm language
+(64-bit words), and print it as AArch64 assembly.
+
+Usage: cc.py [--stack N] in.c out.s [out.asm]
+
+The C subset: one static array `a` of `unsigned` with an initializer,
+functions with `unsigned` parameters and scalar `unsigned` locals,
+statements =, op=, ++, --, if/else, while, for, break, continue,
+return, blocks, and expressions with + - * / (by constants) & | ^ ~
+<< >> comparisons && ||.  All values are 64-bit words.  The builtin
+`__trace(k, e)` (test builds only) calls the wrapper routine __trace.
+
+The output instructions (labLang style: asm plus labels):
+  const r, w
+  add/sub/and/or/xor r, r, s|#i     (two-register form)
+  mov r, s                          (Or r s s)
+  lsl/lsr r, r, #n|SHC              (shift count in register 1)
+  load r, [b, #off]  store r, [b, #off]
+  jump L   jcmp c, r, s|#i, L   loc r, L   jumpreg r
+with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.
+"""
+
+import re
+import sys
+
+# --- registers (AArch64 numbers; roles are fixed, see CLAUDE.md) ---
+
+A = [0, 2, 3, 4]           # arguments, A[0] also the result
+SHC = 1                    # shift count (RCX on x86)
+T = [5, 6, 7, 8]           # temporaries for expressions
+BASE = 9                   # address of a[0]
+SP = 10                    # our stack pointer (into the array)
+LINK = 30                  # return address
+TLINK = 16                 # return address of __trace
+ALLOC = [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29]
+FIXED = set(A) | {SHC} | set(T) | {LINK}
+
+W = 8                      # bytes per word
+MASK = (1 << 64) - 1
+
+# --- tokenizer and parser ---
+
+TOKEN = re.compile(r'\s*(?:(\d+)|([A-Za-z_]\w*)|(<<=|>>=|<=|>=|==|!=|&&|'
+                   r'\|\||\+\+|--|\+=|-=|\|=|\^=|&=|<<|>>|[-+*/&|^~<>=!(){}'
+                   r'\[\];,]))')
+
+
+def tokenize(text):
+    text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
+    toks = []
+    pos = 0
+    text = text.rstrip()
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m:
+            raise SyntaxError('bad character at %r' % text[pos:pos + 20])
+        if m.group(1):
+            toks.append(('num', int(m.group(1))))
+        elif m.group(2):
+            toks.append(('id', m.group(2)))
+        else:
+            toks.append(('op', m.group(3)))
+        pos = m.end()
+    return toks
+
+
+class Parser:
+    def __init__(self, toks):
+        self.toks = toks
+        self.i = 0
+
+    def peek(self, k=0):
+        if self.i + k < len(self.toks):
+            return self.toks[self.i + k]
+        return ('eof', None)
+
+    def next(self):
+        t = self.peek()
+        self.i += 1
+        return t
+
+    def expect(self, v):
+        t = self.next()
+        if t[1] != v:
+            raise SyntaxError('expected %r, got %r' % (v, t))
+
+    def accept(self, v):
+        if self.peek()[1] == v and self.peek()[0] != 'num':
+            self.i += 1
+            return True
+        return False
+
+    def program(self):
+        data = None
+        size = None
+        funcs = []
+        while self.peek()[0] != 'eof':
+            if self.accept('static'):
+                self.expect('unsigned')
+                self.expect('a')
+                self.expect('[')
+                size = self.next()[1]
+                self.expect(']')
+                self.expect('=')
+                self.expect('{')
+                data = []
+                while True:
+                    data.append(self.next()[1])
+                    if not self.accept(','):
+                        break
+                self.expect('}')
+                self.expect(';')
+            else:
+                funcs.append(self.function())
+        return size, data, funcs
+
+    def function(self):
+        t = self.next()[1]
+        assert t in ('unsigned', 'int'), t
+        name = self.next()[1]
+        self.expect('(')
+        params = []
+        if not self.accept(')'):
+            while True:
+                self.expect('unsigned')
+                params.append(self.next()[1])
+                if self.accept(')'):
+                    break
+                self.expect(',')
+        body = self.block()
+        return {'name': name, 'params': params, 'body': body}
+
+    def block(self):
+        self.expect('{')
+        stmts = []
+        while not self.accept('}'):
+            stmts.append(self.statement())
+        return ('block', stmts)
+
+    def statement(self):
+        t = self.peek()
+        if t == ('op', '{'):
+            return self.block()
+        if t == ('id', 'unsigned'):
+            self.next()
+            names = []
+            while True:
+                name = self.next()[1]
+                init = None
+                if self.accept('='):
+                    init = self.expr()
+                names.append((name, init))
+                if not self.accept(','):
+                    break
+            self.expect(';')
+            return ('decl', names)
+        if t == ('id', 'if'):
+            self.next()
+            self.expect('(')
+            c = self.expr()
+            self.expect(')')
+            s1 = self.statement()
+            s2 = None
+            if self.accept('else'):
+                s2 = self.statement()
+            return ('if', c, s1, s2)
+        if t == ('id', 'while'):
+            self.next()
+            self.expect('(')
+            c = self.expr()
+            self.expect(')')
+            return ('while', c, self.statement())
+        if t == ('id', 'for'):
+            self.next()
+            self.expect('(')
+            init = None if self.peek()[1] == ';' else self.simple()
+            self.expect(';')
+            c = None if self.peek()[1] == ';' else self.expr()
+            self.expect(';')
+            step = None if self.peek()[1] == ')' else self.simple()
+            self.expect(')')
+            return ('for', init, c, step, self.statement())
+        if t == ('id', 'break'):
+            self.next()
+            self.expect(';')
+            return ('break',)
+        if t == ('id', 'continue'):
+            self.next()
+            self.expect(';')
+            return ('continue',)
+        if t == ('id', 'return'):
+            self.next()
+            e = None if self.peek()[1] == ';' else self.expr()
+            self.expect(';')
+            return ('return', e)
+        if t == ('op', ';'):
+            self.next()
+            return ('block', [])
+        s = self.simple()
+        self.expect(';')
+        return s
+
+    def simple(self):
+        lhs = self.unary()
+        t = self.peek()
+        if t[1] in ('=', '+=', '-=', '|=', '^=', '&=', '<<=', '>>='):
+            self.next()
+            op = t[1][:-1] if t[1] != '=' else '='
+            return ('assign', lhs, op, self.expr())
+        if t[1] in ('++', '--'):
+            self.next()
+            return ('assign', lhs, '+' if t[1] == '++' else '-', ('num', 1))
+        if lhs[0] == 'call':
+            return ('call', lhs)
+        raise SyntaxError('bad statement at %r' % (t,))
+
+    LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='],
+              ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'], ['*', '/']]
+
+    def expr(self, level=0):
+        if level == len(self.LEVELS):
+            return self.unary()
+        e = self.expr(level + 1)
+        while self.peek()[0] == 'op' and self.peek()[1] in self.LEVELS[level]:
+            op = self.next()[1]
+            e = ('bin', op, e, self.expr(level + 1))
+        return e
+
+    def unary(self):
+        t = self.next()
+        if t == ('op', '~'):
+            return ('bin', '^', self.unary(), ('num', MASK))
+        if t == ('op', '('):
+            e = self.expr()
+            self.expect(')')
+            return e
+        if t[0] == 'num':
+            return ('num', t[1])
+        if t[0] == 'id':
+            if self.accept('('):
+                args = []
+                if not self.accept(')'):
+                    while True:
+                        args.append(self.expr())
+                        if self.accept(')'):
+                            break
+                        self.expect(',')
+                return ('call', t[1], args)
+            if t[1] == 'a' and self.accept('['):
+                e = self.expr()
+                self.expect(']')
+                return ('idx', e)
+            return ('var', t[1])
+        raise SyntaxError('unexpected %r' % (t,))
+
+
+def fold(e):
+    """Constant folding (mod 2^64)."""
+    if e[0] == 'bin':
+        l, r = fold(e[2]), fold(e[3])
+        if l[0] == 'num' and r[0] == 'num' and e[1] in ('+', '-', '*', '&',
+                                                         '|', '^'):
+            x, y = l[1], r[1]
+            v = {'+': x + y, '-': x - y, '*': x * y, '&': x & y,
+                 '|': x | y, '^': x ^ y}[e[1]]
+            return ('num', v & MASK)
+        return ('bin', e[1], l, r)
+    if e[0] == 'idx':
+        return ('idx', fold(e[1]))
+    if e[0] == 'call':
+        return ('call', e[1], [fold(x) for x in e[2]])
+    return e
+
+
+# --- immediates accepted by both arm8 and x64 (CakeML asm_ok) ---
+
+def imm_arith(c):
+    return 0 <= c <= 4095 or (c & 0xFFF == 0 and c < (1 << 24))
+
+
+def bitmask(c):
+    if c == 0 or c == MASK:
+        return False
+    for size in (2, 4, 8, 16, 32, 64):
+        p = c & ((1 << size) - 1)
+        rep = 0
+        for k in range(64 // size):
+            rep |= p << (k * size)
+        if rep != c:
+            continue
+        m = (1 << size) - 1
+        for rot in range(size):
+            q = ((p >> rot) | (p << (size - rot))) & m
+            if q != 0 and q != m and q & (q + 1) == 0:
+                return True
+        return False
+    return False
+
+
+def imm_logic(c):
+    x64 = c < (1 << 31) or c >= (1 << 64) - (1 << 31)
+    return bitmask(c) and x64
+
+
+def imm_ok(op, c):
+    if op in ('add', 'sub', 'eq', 'ne', 'lo', 'hs'):
+        return imm_arith(c)
+    return imm_logic(c)
+
+
+# --- analysis: variables, uses, constants, calls ---
+
+def walk_expr(e, f):
+    f(e)
+    if e[0] == 'bin':
+        walk_expr(e[2], f)
+        walk_expr(e[3], f)
+    elif e[0] == 'idx':
+        walk_expr(e[1], f)
+    elif e[0] == 'call':
+        for x in e[2]:
+            walk_expr(x, f)
+
+
+def walk_stmt(s, fs, fe, depth=0):
+    """fs(stmt, depth) for statements, fe(expr, depth) for expressions."""
+    fs(s, depth)
+    k = s[0]
+    if k == 'block':
+        for x in s[1]:
+            walk_stmt(x, fs, fe, depth)
+    elif k == 'decl':
+        for _, init in s[1]:
+            if init is not None:
+                fe(init, depth)
+    elif k == 'if':
+        fe(s[1], depth)
+        walk_stmt(s[2], fs, fe, depth)
+        if s[3] is not None:
+            walk_stmt(s[3], fs, fe, depth)
+    elif k == 'while':
+        fe(s[1], depth + 1)
+        walk_stmt(s[2], fs, fe, depth + 1)
+    elif k == 'for':
+        if s[1] is not None:
+            walk_stmt(s[1], fs, fe, depth)
+        if s[2] is not None:
+            fe(s[2], depth + 1)
+        if s[3] is not None:
+            walk_stmt(s[3], fs, fe, depth + 1)
+        walk_stmt(s[4], fs, fe, depth + 1)
+    elif k == 'assign':
+        fe(s[1], depth)
+        fe(s[3], depth)
+    elif k == 'call':
+        fe(s[1], depth)
+    elif k == 'return':
+        if s[1] is not None:
+            fe(s[1], depth)
+
+
+def split_index(e):
+    """Split an index expression into (constant, [(sign, expr)])."""
+    c = 0
+    terms = []
+
+    def go(x, sign):
+        nonlocal c
+        if x[0] == 'num':
+            c += sign * x[1]
+        elif x[0] == 'bin' and x[1] == '+':
+            go(x[2], sign)
+            go(x[3], sign)
+        elif x[0] == 'bin' and x[1] == '-':
+            go(x[2], sign)
+            go(x[3], -sign)
+        else:
+            terms.append((sign, x))
+    go(e, 1)
+    return c, terms
+
+
+REGION = 4096              # words per region (offsets up to 32760 bytes)
+
+
+def region_of(c):
+    return (c // REGION) * REGION
+
+
+# --- code generation ---
+
+class CompileError(Exception):
+    pass
+
+
+class Func:
+    def __init__(self, f, prog):
+        self.name = f['name']
+        self.params = f['params']
+        self.body = f['body']
+        self.prog = prog
+        self.vars = list(self.params)
+        self.weight = {}
+        self.calls = []           # (callee, weight)
+        self.analyse()
+
+    def analyse(self):
+        weight = {}
+
+        def wt(d):
+            return 8 ** min(d, 6)
+
+        def fe(e, d):
+            def g(x):
+                if x[0] == 'var':
+                    key = ('var', x[1])
+                    weight[key] = weight.get(key, 0) + wt(d)
+                elif x[0] == 'idx':
+                    c, terms = split_index(x[1])
+                    if terms and c != 0 and region_of(c) != 0:
+                        key = ('region', region_of(c))
+                        weight[key] = weight.get(key, 0) + wt(d)
+                elif x[0] == 'bin' and x[3][0] == 'num':
+                    v = x[3][1]
+                    op = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or',
+                          '^': 'xor', '==': 'eq', '!=': 'ne', '<': 'lo',
+                          '>=': 'hs', '<=': 'lo', '>': 'hs'}.get(x[1])
+                    if x[1] in ('<=', '>'):
+                        v = v + 1
+                    if op is not None and not imm_ok(op, v) and \
+                            not (x[1] in ('==', '!=') and v == 0):
+                        key = ('const', v & MASK)
+                        weight[key] = weight.get(key, 0) + wt(d)
+                elif x[0] == 'call' and x[1] != '__trace':
+                    self.calls.append((x[1], wt(d)))
+            walk_expr(e, g)
+
+        def fs(s, d):
+            if s[0] == 'decl':
+                for name, _ in s[1]:
+                    if name not in self.vars:
+                        self.vars.append(name)
+        walk_stmt(self.body, fs, fe)
+        for v in self.vars:
+            weight.setdefault(('var', v), 0)
+        self.weight = weight
+
+    # register allocation, given clobber sets of the callees
+    def allocate(self, clobber):
+        conflict = {r: 0 for r in ALLOC}
+        for callee, w in self.calls:
+            cl = clobber.get(callee)
+            for r in ALLOC:
+                if cl is None or r in cl:
+                    conflict[r] += w
+        order = sorted(self.weight, key=lambda k: (-self.weight[k],
+                                                   str(k)))
+        free = list(ALLOC)
+        self.home = {}
+        self.slots = 0 if not self.calls else 1
+        for key in order:
+            if key[0] != 'var' and self.weight[key] < 16:
+                continue
+            if free:
+                r = min(free, key=lambda r: (conflict[r], ALLOC.index(r)))
+                free.remove(r)
+                self.home[key] = ('reg', r)
+            elif key[0] == 'var':
+                self.home[key] = ('slot', self.slots)
+                self.slots += 1
+        self.regs = set(h[1] for h in self.home.values() if h[0] == 'reg')
+
+    # --- emission helpers ---
+    def emit(self, *ins):
+        self.code.append(ins)
+
+    def label(self):
+        self.prog.nlabel += 1
+        return '.L%d' % self.prog.nlabel
+
+    def temp(self):
+        for t in T:
+            if t not in self.busy:
+                self.busy.add(t)
+                return t
+        raise CompileError('%s: out of temporaries' % self.name)
+
+    def free(self, t):
+        self.busy.discard(t)
+
+    def const(self, r, v):
+        v &= MASK
+        h = self.home.get(('const', v))
+        if h is not None and h[0] == 'reg':
+            self.emit('mov', r, h[1])
+        else:
+            self.emit('const', r, v)
+
+    def var_home(self, name):
+        h = self.home.get(('var', name))
+        if h is None:
+            raise CompileError('%s: unknown variable %s' % (self.name, name))
+        return h
+
+    def operand(self, e, op):
+        """Right operand for op: ('imm', v), ('reg', r) or None."""
+        if e[0] == 'num':
+            v = e[1] & MASK
+            if imm_ok(op, v):
+                return ('imm', v)
+            h = self.home.get(('const', v))
+            if h is not None and h[0] == 'reg':
+                return ('reg', h[1])
+            return None
+        if e[0] == 'var':
+            h = self.var_home(e[1])
+            if h[0] == 'reg':
+                return ('reg', h[1])
+        if e[0] == 'reg':
+            return e
+        return None
+
+    def uses_reg(self, e, r):
+        found = [False]
+
+        def g(x):
+            if x[0] == 'var':
+                h = self.var_home(x[1])
+                if h == ('reg', r):
+                    found[0] = True
+            elif x[0] == 'reg' and x[1] == r:
+                found[0] = True
+            elif x[0] == 'call':
+                found[0] = True
+        walk_expr(e, g)
+        return found[0]
+
+    def apply(self, op, dst, e):
+        """dst = dst op e, for op in + - & | ^."""
+        name = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or',
+                '^': 'xor'}[op]
+        o = self.operand(e, name)
+        if o is not None and not (o[0] == 'reg' and o[1] == dst):
+            self.emit(name, dst, o)
+            return
+        t = self.temp()
+        self.gen(e, t)
+        self.emit(name, dst, ('reg', t))
+        self.free(t)
+
+    def mul_const(self, dst, c):
+        c &= MASK
+        if c == 0:
+            self.emit('const', dst, 0)
+            return
+        if c & (c - 1) == 0:
+            n = c.bit_length() - 1
+            if n:
+                self.emit('lsl', dst, ('imm', n))
+            return
+        bits = [k for k in range(64) if c >> k & 1]
+        t = self.temp()
+        self.emit('mov', t, dst)
+        if bits[0]:
+            self.emit('lsl', dst, ('imm', bits[0]))
+        prev = 0
+        for k in bits[1:]:
+            self.emit('lsl', t, ('imm', k - prev))
+            prev = k
+            self.emit('add', dst, ('reg', t))
+        if bits[0]:
+            pass
+        self.free(t)
+
+    def gen(self, e, dst):
+        """Compute e into register dst."""
+        k = e[0]
+        if k == 'reg':
+            if e[1] != dst:
+                self.emit('mov', dst, e[1])
+        elif k == 'num':
+            self.const(dst, e[1])
+        elif k == 'var':
+            h = self.var_home(e[1])
+            if h[0] == 'reg':
+                if h[1] != dst:
+                    self.emit('mov', dst, h[1])
+            else:
+                self.emit('load', dst, SP, W * h[1])
+        elif k == 'idx':
+            b, off = self.address(e[1], dst)
+            self.emit('load', dst, b, off)
+        elif k == 'call':
+            self.call(e, dst)
+        elif k == 'bin':
+            op, l, r = e[1], e[2], e[3]
+            if op in ('+', '-', '&', '|', '^'):
+                if op != '-' and l[0] == 'num' and r[0] != 'num':
+                    l, r = r, l
+                self.gen(l, dst)
+                self.hold(dst)
+                self.apply(op, dst, r)
+                self.unhold(dst)
+            elif op == '*':
+                if l[0] == 'num':
+                    l, r = r, l
+                if r[0] != 'num':
+                    raise CompileError('%s: multiplication by a '
+                                       'non-constant' % self.name)
+                self.gen(l, dst)
+                self.mul_const(dst, r[1])
+            elif op == '/':
+                if r[0] != 'num' or r[1] & (r[1] - 1) != 0:
+                    raise CompileError('%s: division by %r' % (self.name, r))
+                self.gen(l, dst)
+                n = r[1].bit_length() - 1
+                if n:
+                    self.emit('lsr', dst, ('imm', n))
+            elif op in ('<<', '>>'):
+                name = 'lsl' if op == '<<' else 'lsr'
+                self.gen(l, dst)
+                if r[0] == 'num':
+                    if r[1] & 63:
+                        self.emit(name, dst, ('imm', r[1] & 63))
+                else:
+                    if SHC in self.busy:
+                        raise CompileError('%s: nested variable shift'
+                                           % self.name)
+                    self.busy.add(SHC)
+                    self.gen(r, SHC)
+                    self.emit(name, dst, ('reg', SHC))
+                    self.busy.discard(SHC)
+            else:
+                lfalse = self.label()
+                lend = self.label()
+                self.cond(e, lfalse, False)
+                self.emit('const', dst, 1)
+                self.emit('jump', lend)
+                self.emit('label', lfalse)
+                self.emit('const', dst, 0)
+                self.emit('label', lend)
+        else:
+            raise CompileError('bad expression %r' % (e,))
+
+    def address(self, idx, scratch):
+        """Address of a[idx]: returns (base register, byte offset); may
+        use the register scratch."""
+        c, terms = split_index(idx)
+        if not terms:
+            key = ('region', region_of(c))
+            h = self.home.get(key)
+            if 0 <= c * W <= 32760:
+                return BASE, c * W
+            if h is not None and h[0] == 'reg':
+                return h[1], W * (c - region_of(c))
+            self.emit('const', scratch, (W * region_of(c)) & MASK)
+            self.emit('add', scratch, ('reg', BASE))
+            return scratch, W * (c - region_of(c))
+        pos = [t for s, t in terms if s > 0]
+        neg = [t for s, t in terms if s < 0]
+        if pos:
+            self.gen(pos[0], scratch)
+            self.hold(scratch)
+            for t in pos[1:]:
+                self.apply('+', scratch, t)
+            for t in neg:
+                self.apply('-', scratch, t)
+            sign = 1
+        else:
+            self.gen(neg[0], scratch)
+            self.hold(scratch)
+            for t in neg[1:]:
+                self.apply('+', scratch, t)
+            sign = -1
+        self.unhold(scratch)
+        self.emit('lsl', scratch, ('imm', 3))
+        if -32 <= c < 0:
+            rk = 0
+            off = W * c
+        else:
+            rk = region_of(c)
+            off = W * (c - rk)
+        if rk == 0:
+            rb = BASE
+        else:
+            h = self.home.get(('region', rk))
+            rb = h[1] if h is not None and h[0] == 'reg' else None
+        if sign > 0:
+            if rb is None:
+                t = self.temp()
+                self.emit('const', t, (W * rk) & MASK)
+                self.emit('add', t, ('reg', BASE))
+                self.emit('add', scratch, ('reg', t))
+                self.free(t)
+            else:
+                self.emit('add', scratch, ('reg', rb))
+            return scratch, off
+        t = self.temp()
+        if rb is None:
+            self.emit('const', t, (W * rk) & MASK)
+            self.emit('add', t, ('reg', BASE))
+        else:
+            self.emit('mov', t, rb)
+        self.emit('sub', t, ('reg', scratch))
+        self.emit('mov', scratch, t)
+        self.free(t)
+        return scratch, off
+
+    def cond(self, e, target, sense):
+        """Jump to target if e is true (sense) or false (not sense)."""
+        if e[0] == 'bin' and e[1] in ('&&', '||'):
+            if (e[1] == '&&') == sense:
+                skip = self.label()
+                self.cond(e[2], skip, not sense)
+                self.cond(e[3], target, sense)
+                self.emit('label', skip)
+            else:
+                self.cond(e[2], target, sense)
+                self.cond(e[3], target, sense)
+            return
+        if e[0] == 'num':
+            if bool(e[1]) == sense:
+                self.emit('jump', target)
+            return
+        if e[0] == 'bin' and e[1] in ('==', '!=', '<', '<=', '>', '>='):
+            op, l, r = e[1], e[2], e[3]
+        else:
+            op, l, r = '!=', e, ('num', 0)
+        if op in ('==', '!=') and r == ('num', 0) and l[0] == 'bin' and \
+                l[1] == '&':
+            c = 'ntst' if op == '!=' else 'tst'
+            if not sense:
+                c = {'tst': 'ntst', 'ntst': 'tst'}[c]
+            self.compare(c, l[2], l[3], target, 'and')
+            return
+        if op in ('>', '<='):
+            if r[0] == 'num' and r[1] < MASK:
+                r = ('num', r[1] + 1)
+                op = {'>': '>=', '<=': '<'}[op]
+            else:
+                l, r = r, l
+                op = {'>': '<', '<=': '>='}[op]
+        c = {'==': 'eq', '!=': 'ne', '<': 'lo', '>=': 'hs'}[op]
+        if not sense:
+            c = {'eq': 'ne', 'ne': 'eq', 'lo': 'hs', 'hs': 'lo'}[c]
+        self.compare(c, l, r, target, c)
+
+    def compare(self, c, l, r, target, immop):
+        h = self.var_home(l[1]) if l[0] == 'var' else None
+        if l[0] == 'call':
+            self.call(l)
+            h = ('reg', A[0])
+        if h is not None and h[0] == 'reg':
+            rl = h[1]
+            tl = None
+        else:
+            tl = self.temp()
+            self.gen(l, tl)
+            rl = tl
+        o = self.operand(r, immop)
+        tr = None
+        if o is None:
+            self.hold(rl)
+            tr = self.temp()
+            self.gen(r, tr)
+            o = ('reg', tr)
+            self.unhold(rl)
+        self.emit('jcmp', c, rl, o, target)
+        if tl is not None:
+            self.free(tl)
+        if tr is not None:
+            self.free(tr)
+
+    def hold(self, r):
+        if r not in self.regs and r not in (BASE, SP):
+            self.live.add(r)
+
+    def unhold(self, r):
+        self.live.discard(r)
+
+    def call(self, e, dst=None):
+        """Call; the result ends up in dst (or stays in A[0])."""
+        name, args = e[1], e[2]
+        if name == '__trace':
+            self.gen(args[1], T[0])
+            self.emit('const', T[1], args[0][1])
+            ret = self.label()
+            self.emit('loc', TLINK, ret)
+            self.emit('jump', '__trace')
+            self.emit('label', ret)
+            return
+        callee = self.prog.funcs.get(name)
+        if callee is None or len(callee.params) != len(args):
+            raise CompileError('%s: bad call to %s' % (self.name, name))
+        nested = []
+        for x in args:
+            def g(y):
+                if y[0] == 'call':
+                    nested.append(y)
+            walk_expr(x, g)
+        if len(args) > len(A):
+            raise CompileError('%s: too many arguments' % self.name)
+        # registers holding partial results are saved around the call
+        extra = sorted((self.busy | self.live) - {dst})
+        for k, r in enumerate(extra):
+            self.emit('store', r, SP, W * (self.tempbase + k))
+        held = (self.busy, self.live)
+        self.busy, self.live = set(), set()
+        if nested:
+            # arguments containing calls: evaluate all into slots first
+            for k, x in enumerate(args):
+                self.gen(x, A[0])
+                self.emit('store', A[0], SP, W * (self.argbase + k))
+            for k in range(len(args)):
+                self.emit('load', A[k], SP, W * (self.argbase + k))
+        cl = self.prog.clobber.get(name)
+        save = sorted(r for r in self.regs if cl is None or r in cl)
+        self.saves = max(self.saves, len(save))
+        for k, r in enumerate(save):
+            self.emit('store', r, SP, W * (self.savebase + k))
+        if not nested:
+            for k, x in enumerate(args):
+                self.gen(x, A[k])
+        ret = self.label()
+        self.emit('loc', LINK, ret)
+        self.emit('jump', 'f_' + name)
+        self.emit('label', ret)
+        if dst is not None and dst != A[0]:
+            self.emit('mov', dst, A[0])
+        for k, r in enumerate(save):
+            if r != dst:
+                self.emit('load', r, SP, W * (self.savebase + k))
+        self.busy, self.live = held
+        for k, r in enumerate(extra):
+            self.emit('load', r, SP, W * (self.tempbase + k))
+
+    def assign(self, lhs, op, rhs):
+        if rhs[0] == 'call':
+            self.call(rhs)
+            rhs = ('reg', A[0])
+        if lhs[0] == 'var':
+            h = self.var_home(lhs[1])
+            if h[0] == 'reg':
+                r = h[1]
+                if op == '=':
+                    if not self.uses_reg(rhs, r):
+                        self.gen(rhs, r)
+                    else:
+                        t = self.temp()
+                        self.gen(rhs, t)
+                        self.emit('mov', r, t)
+                        self.free(t)
+                else:
+                    self.update(r, op, rhs)
+                return
+            t = self.temp()
+            if op == '=':
+                self.gen(rhs, t)
+            else:
+                self.emit('load', t, SP, W * h[1])
+                self.update(t, op, rhs)
+            self.emit('store', t, SP, W * h[1])
+            self.free(t)
+            return
+        if lhs[0] != 'idx':
+            raise CompileError('bad assignment')
+        ta = self.temp()
+        b, off = self.address(lhs[1], ta)
+        self.hold(b)
+        tv = self.temp()
+        if op == '=':
+            self.gen(rhs, tv)
+        else:
+            self.emit('load', tv, b, off)
+            self.update(tv, op, rhs)
+        self.emit('store', tv, b, off)
+        self.unhold(b)
+        self.free(tv)
+        self.free(ta)
+
+    def update(self, r, op, rhs):
+        """r = r op rhs."""
+        if op in ('+', '-', '&', '|', '^'):
+            self.apply(op, r, rhs)
+        elif op in ('<<', '>>'):
+            name = 'lsl' if op == '<<' else 'lsr'
+            if rhs[0] == 'num':
+                if rhs[1] & 63:
+                    self.emit(name, r, ('imm', rhs[1] & 63))
+            else:
+                self.busy.add(SHC)
+                self.gen(rhs, SHC)
+                self.emit(name, r, ('reg', SHC))
+                self.busy.discard(SHC)
+        else:
+            raise CompileError('bad operator %s=' % op)
+
+    def stmt(self, s):
+        k = s[0]
+        if k == 'block':
+            for x in s[1]:
+                self.stmt(x)
+        elif k == 'decl':
+            for name, init in s[1]:
+                if init is not None:
+                    self.assign(('var', name), '=', init)
+        elif k == 'assign':
+            self.assign(s[1], s[2], fold(s[3]))
+        elif k == 'call':
+            self.call(fold(s[1]))
+        elif k == 'if':
+            lelse = self.label()
+            self.cond(fold(s[1]), lelse, False)
+            self.stmt(s[2])
+            if s[3] is not None:
+                lend = self.label()
+                self.emit('jump', lend)
+                self.emit('label', lelse)
+                self.stmt(s[3])
+                self.emit('label', lend)
+            else:
+                self.emit('label', lelse)
+        elif k in ('while', 'for'):
+            if k == 'for' and s[1] is not None:
+                self.stmt(s[1])
+            c = fold(s[1] if k == 'while' else s[2]) \
+                if (s[1] if k == 'while' else s[2]) is not None \
+                else ('num', 1)
+            body = s[2] if k == 'while' else s[4]
+            step = s[3] if k == 'for' else None
+            ltest = self.label()
+            lbody = self.label()
+            lstep = self.label()
+            lend = self.label()
+            infinite = c[0] == 'num' and c[1] != 0
+            if not infinite:
+                self.emit('jump', ltest)
+            self.emit('label', lbody)
+            self.loops.append((lend, lstep))
+            self.stmt(body)
+            self.loops.pop()
+            self.emit('label', lstep)
+            if step is not None:
+                self.stmt(step)
+            self.emit('label', ltest)
+            if infinite:
+                self.emit('jump', lbody)
+            else:
+                self.cond(c, lbody, True)
+            self.emit('label', lend)
+        elif k == 'break':
+            self.emit('jump', self.loops[-1][0])
+        elif k == 'continue':
+            self.emit('jump', self.loops[-1][1])
+        elif k == 'return':
+            if s[1] is not None:
+                self.gen(fold(s[1]), A[0])
+            else:
+                self.emit('const', A[0], 0)
+            self.emit('jump', self.lexit)
+        else:
+            raise CompileError('bad statement %r' % (s,))
+
+    def compile(self):
+        self.code = []
+        self.busy = set()
+        self.loops = []
+        self.saves = 0
+        self.leaf = not self.calls
+        self.live = set()
+        self.tempbase = self.slots
+        self.argbase = self.tempbase + (0 if self.leaf else 9)
+        self.savebase = self.argbase + (0 if self.leaf else 4)
+        self.lexit = self.label()
+        body = []
+        self.code = body
+        # parameters arrive in A registers
+        for k, p in enumerate(self.params):
+            h = self.var_home(p)
+            if h[0] == 'reg':
+                self.emit('mov', h[1], A[k])
+            else:
+                self.emit('store', A[k], SP, W * h[1])
+        for key, h in sorted(self.home.items(), key=str):
+            if h[0] != 'reg':
+                continue
+            if key[0] == 'const':
+                self.emit('const', h[1], key[1])
+            elif key[0] == 'region':
+                self.emit('const', h[1], (W * key[1]) & MASK)
+                self.emit('add', h[1], ('reg', BASE))
+        self.stmt(self.body)
+        self.emit('const', A[0], 0)
+        frame = self.savebase + self.saves
+        self.frame = frame
+        code = []
+        self.code = code
+        self.emit('label', 'f_' + self.name)
+        if frame:
+            self.emit('sub', SP, ('imm', W * frame))
+            self.emit('const', T[0], W * self.prog.size)
+            self.emit('add', T[0], ('reg', BASE))
+            self.emit('jcmp', 'lo', SP, ('reg', T[0]), 'overflow')
+            if not self.leaf:
+                self.emit('store', LINK, SP, 0)
+        code += body
+        self.emit('label', self.lexit)
+        if self.name == 'main':
+            self.emit('jump', 'halt')
+        else:
+            if not self.leaf:
+                self.emit('load', LINK, SP, 0)
+            if frame:
+                self.emit('add', SP, ('imm', W * frame))
+            self.emit('jumpreg', LINK)
+        if W * frame > 4095:
+            raise CompileError('%s: frame too large' % self.name)
+        return code
+
+
+class Program:
+    def __init__(self, size, data, funcs):
+        self.size = size
+        self.data = data
+        self.nlabel = 0
+        self.funcs = {}
+        for f in funcs:
+            self.funcs[f['name']] = Func(f, self)
+        self.clobber = {}
+
+    def order(self):
+        """Functions callees first (DFS post-order from main)."""
+        seen = []
+        state = {}
+
+        def dfs(n):
+            state[n] = 1
+            for c, _ in self.funcs[n].calls:
+                if c not in state:
+                    dfs(c)
+            state[n] = 2
+            seen.append(n)
+        dfs('main')
+        for n in self.funcs:
+            if n not in state:
+                dfs(n)
+        return seen
+
+    def compile(self):
+        out = []
+        for n in self.order():
+            f = self.funcs[n]
+            f.allocate(self.clobber)
+            cl = set(FIXED) | f.regs
+            for c, _ in f.calls:
+                if c in self.clobber:
+                    cl |= self.clobber[c]
+                else:
+                    cl |= set(ALLOC)
+            self.clobber[n] = cl
+        for n in self.order():
+            out += self.funcs[n].compile()
+        return out
+
+
+# --- checker: every instruction in the subset ---
+
+def check(code):
+    regs = set(range(31)) - {18, 26}
+    for ins in code:
+        op = ins[0]
+        if op == 'label':
+            continue
+        if op == 'const':
+            assert ins[1] in regs and 0 <= ins[2] <= MASK, ins
+        elif op in ('add', 'sub', 'and', 'or', 'xor'):
+            assert ins[1] in regs, ins
+            if ins[2][0] == 'imm':
+                assert imm_ok(op, ins[2][1]), ins
+            else:
+                assert ins[2][1] in regs, ins
+        elif op == 'mov':
+            assert ins[1] in regs and ins[2] in regs, ins
+        elif op in ('lsl', 'lsr'):
+            if ins[2][0] == 'imm':
+                assert 0 < ins[2][1] < 64, ins
+            else:
+                assert ins[2][1] == SHC, ins
+        elif op in ('load', 'store'):
+            off = ins[3]
+            assert ins[1] in regs and ins[2] in regs, ins
+            assert -256 <= off <= 255 or \
+                (0 <= off <= 32760 and off % 8 == 0), ins
+        elif op == 'jcmp':
+            assert ins[1] in ('eq', 'ne', 'lo', 'hs', 'tst', 'ntst'), ins
+            if ins[3][0] == 'imm':
+                assert imm_ok('and' if ins[1] in ('tst', 'ntst') else ins[1],
+                              ins[3][1]), ins
+        elif op in ('jump', 'loc', 'jumpreg'):
+            pass
+        else:
+            raise AssertionError(ins)
+
+
+# --- printers ---
+
+def print_asm(code):
+    def o(x):
+        return ('#%d' % x[1]) if x[0] == 'imm' else 'r%d' % x[1]
+    out = []
+    for ins in code:
+        op = ins[0]
+        if op == 'label':
+            out.append(ins[1] + ':')
+        elif op == 'const':
+            out.append('  const r%d, %d' % (ins[1], ins[2]))
+        elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
+            out.append('  %s r%d, r%d, %s' % (op, ins[1], ins[1], o(ins[2])))
+        elif op == 'mov':
+            out.append('  mov r%d, r%d' % (ins[1], ins[2]))
+        elif op in ('load', 'store'):
+            out.append('  %s r%d, [r%d, #%d]' % (op, ins[1], ins[2], ins[3]))
+        elif op == 'jcmp':
+            out.append('  jcmp %s, r%d, %s, %s' % (ins[1], ins[2], o(ins[3]),
+                                                  ins[4]))
+        elif op == 'loc':
+            out.append('  loc r%d, %s' % (ins[1], ins[2]))
+        elif op == 'jumpreg':
+            out.append('  jumpreg r%d' % ins[1])
+        elif op == 'jump':
+            out.append('  jump %s' % ins[1])
+    return '\n'.join(out) + '\n'
+
+
+def arm_const(r, v):
+    out = ['  movz x%d, #%d' % (r, v & 0xFFFF)]
+    for k in (1, 2, 3):
+        p = (v >> (16 * k)) & 0xFFFF
+        if p:
+            out.append('  movk x%d, #%d, lsl %d' % (r, p, 16 * k))
+    return out
+
+
+def print_arm(code):
+    out = []
+    cc = {'eq': 'eq', 'ne': 'ne', 'lo': 'lo', 'hs': 'hs', 'tst': 'eq',
+          'ntst': 'ne'}
+    for ins in code:
+        op = ins[0]
+        if op == 'label':
+            out.append(ins[1] + ':')
+        elif op == 'const':
+            out += arm_const(ins[1], ins[2])
+        elif op in ('add', 'sub', 'and', 'or', 'xor'):
+            name = {'or': 'orr', 'xor': 'eor'}.get(op, op)
+            s = ins[2]
+            o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
+            out.append('  %s x%d, x%d, %s' % (name, ins[1], ins[1], o))
+        elif op == 'mov':
+            out.append('  mov x%d, x%d' % (ins[1], ins[2]))
+        elif op in ('lsl', 'lsr'):
+            s = ins[2]
+            o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
+            out.append('  %s x%d, x%d, %s' % (op, ins[1], ins[1], o))
+        elif op == 'load':
+            out.append('  ldr x%d, [x%d, #%d]' % (ins[1], ins[2], ins[3]))
+        elif op == 'store':
+            out.append('  str x%d, [x%d, #%d]' % (ins[1], ins[2], ins[3]))
+        elif op == 'jump':
+            out.append('  b %s' % ins[1])
+        elif op == 'jcmp':
+            s = ins[3]
+            o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
+            name = 'tst' if ins[1] in ('tst', 'ntst') else 'cmp'
+            out.append('  %s x%d, %s' % (name, ins[2], o))
+            out.append('  b.%s %s' % (cc[ins[1]], ins[4]))
+        elif op == 'loc':
+            out.append('  adr x%d, %s' % (ins[1], ins[2]))
+        elif op == 'jumpreg':
+            out.append('  br x%d' % ins[1])
+        else:
+            raise AssertionError(ins)
+    return out
+
+
+def main():
+    args = sys.argv[1:]
+    stack = 65536
+    if args[0] == '--stack':
+        stack = int(args[1])
+        args = args[2:]
+    src, out = args[0], args[1]
+    size, data, funcs = Parser(tokenize(open(src).read())).program()
+    prog = Program(size + stack, data, funcs)
+    prog.size = size
+    code = prog.compile()
+    check(code)
+    if len(args) > 2:
+        open(args[2], 'w').write(print_asm(code))
+    lines = ['  .text', '  .global main_entry', 'main_entry:',
+             '  b f_main']
+    lines += print_arm(code)
+    if len(data) % 2:
+        data = data + [0]
+    lines += ['', '  .data', '  .balign 16', '  .global a', 'a:']
+    for k in range(0, len(data), 8):
+        lines.append('  .quad ' + ', '.join(str(x) for x in data[k:k + 8]))
+    lines += ['  .global a_datasize',
+              '  .set a_datasize, %d' % (W * len(data)),
+              '', '  .bss', '  .balign 16', '  .global a_rest', 'a_rest:',
+              '  .zero %d' % (W * (size + stack - len(data))),
+              '  .global a_end', 'a_end:']
+    open(out, 'w').write('\n'.join(lines) + '\n')
+
+
+main()
