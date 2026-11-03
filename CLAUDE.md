@@ -349,5 +349,10 @@ labLang, so what is missing is a source-level primitive
 "install and run this labLang program on this array" (the
 alternative is an FFI call into a reserved code region with
 trusted glue).
+The proof is to be done at the level of the C subset
+(Dafny/Why3 style), compiled down by the infrastructure to
+what the low-level rule needs, and the theorem the rule
+produces lifted back to a statement at the C level (and
+from there to reducibility).
 Vetting of the machine code waits until the machine is
 quieter.
