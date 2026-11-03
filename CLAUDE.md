@@ -48,8 +48,8 @@ Decisions (user's answers):
     Add/Sub/And/Or/Xor r r (Reg s | Imm i), two-register
       form (x64 two_reg_arith); move = Or r1 r2 r2
     Lsl/Lsr r r (Imm n | Reg 1) (x64: count in RCX = reg 1)
-    Load/Store (64-bit) or Load32/Store32 (32-bit),
-      Addr r off with off in arm8's single-instruction range
+    Load/Store (64-bit words), Addr r off with off in
+      arm8's single-instruction range
     Jump lab
     JumpCmp c r (Reg s | Imm i) lab, c in Equal, NotEqual,
       Lower, NotLower, Test, NotTest
@@ -70,8 +70,13 @@ Decisions (user's answers):
   with the result).
 - Initialized part of the array in .data, the rest in .bss
   directly after it (linker script), small executable.
-- Programs: straight port (32 and 64 bit) first, then sweep
-  (32 and 64 bit).
+- Only 64-bit words and registers (simulating 32-bit words
+  on a 64-bit machine makes no sense to the user).  Instead
+  compare memory layouts: large memory with one value per
+  word (no overhead to get data out of a word) against small
+  memory with packed values (shifts and masks).
+- Programs: straight port first, then sweep, each in both
+  layouts.
 - No HOL output for now.
 - Only AArch64 for now, but keep x86-64 possible (do not
   forget it).
