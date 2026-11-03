@@ -267,4 +267,7 @@ values (1899 lines), and all four on 12 mutated inputs.
 
 # Workflow
 
+- Ignore the subdirectory 4ct-cake/ (a different experiment of the
+  user): it is in .gitignore, do not look at it or touch it.
+
 - Commit before and after each interaction with the user.
