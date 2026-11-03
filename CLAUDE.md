@@ -158,6 +158,9 @@ where noted, with maximum resident set size:
     work 32-bit       35.2 s    87 MB   (one run)
     fast 32-bit       55.3 s   141 MB   (one run)
 
+With -O3 (one run each): original 49.3 s, straight32 51.5 s,
+list32 35.0 s, sweep32 25.2 s; -mcpu=native adds nothing.
+
 All variants return 0.  straight32/64 and list32 agree with
 the original on all 10898 trace lines, sweep32 on the final
 values (1899 lines), and all four on 12 mutated inputs.
@@ -188,7 +191,11 @@ values (1899 lines), and all four on 12 mutated inputs.
   deaths propagate within a sweep).  Stop when a sweep kills
   nothing.  Same greatest fixed point; 5658 sweeps against
   9632 rounds, 962e6 checks against 1.38e9.  Unpacked counts
-  (4 words per colouring): 29.9 s.
+  (4 words per colouring): 29.9 s.  Sweep 1 checks 159e6
+  matchings and kills 53e6, later sweeps check 25-35% fewer
+  each; the final sweeps (which kill nothing) are only 2% of
+  the checks.  Alternating the sweep direction (records with
+  a trailer word) was slower: 29.3 s.
 - work.c: sweep's packed counts, plus a reverse index
   colouring -> matchings and a worklist (no sweeps).  Slower
   because of the random access into the index.
