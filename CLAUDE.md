@@ -325,3 +325,18 @@ So most of the gap is the compiler (no strength reduction,
 redundant moves), and the subset costs about 5%: the loop is
 limited by loads and mispredicted sign branches, not by the
 instruction count.
+
+# Long-term plan (user)
+
+A Candle kernel rule "compute on machine code": given a
+program in the instruction subset and a theorem (a Hoare
+triple about array and registers, fault-avoiding, so it
+also says that only the allowed memory is touched) the
+kernel runs the code natively, without a sandboxing
+runtime, and returns a theorem about the result.  A kernel
+function checks that the definitions of the semantics are
+present (like `compute_init` in candle/prover/compute) and
+enables the rule; soundness is proved like Candle's
+compute.  Used with the reducibility program for the 4CT.
+Vetting of the machine code waits until the machine is
+quieter.
