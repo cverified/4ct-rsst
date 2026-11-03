@@ -5,7 +5,7 @@
 set -u
 N=${1:-3}
 T=build/time.out
-for p in orig reduce32 reduce64; do
+for p in ${PROGRAMS:-orig reduce32 reduce64 list32}; do
   best=
   for i in $(seq $N); do
     if [ $p = orig ]; then

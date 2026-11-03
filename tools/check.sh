@@ -1,19 +1,39 @@
 #!/bin/bash
 # Checks the ports against the original reduce.c:
-# 1. traced versions of the original and of both ports must compute the
+# 1. traced versions of the original and of the ports must compute the
 #    same number of extendable colourings and the same sequence of sizes
 #    of `live' for every configuration;
 # 2. on mutated inputs the ports must fail with the exit code of the
 #    original (except for a missing configuration, which the original
 #    accepts and the ports reject with exit code 1).
+# The variants to check can be given as arguments (default: all).
 
 set -u
 B=build/check
 C=rsst/reduce/unavoidable.conf
 CC="gcc -O2"
 WARN="-std=c99 -pedantic -Wall -Wextra -Werror"
+VARIANTS=${*:-straight32 straight64 list32}
 mkdir -p $B
 fail=0
+
+# generate CONF NAME OUT: write the port NAME for configurations CONF
+generate() {
+  case $2 in
+    straight*) python3 -I tools/mkport.py $1 1000000 $3 \
+                 port/src/common.c port/src/straight.c ;;
+    list*) python3 -I tools/mkport.py $1 10000000 $3 \
+             port/src/common.c port/src/list.c ;;
+  esac
+}
+
+# compile NAME SRC OUT
+compile() {
+  case $1 in
+    *64) $CC $WARN '-Dunsigned=unsigned long' -o $3 $2 ;;
+    *) $CC $WARN -o $3 $2 ;;
+  esac
+}
 
 cat > $B/orig.sed <<'END'
 s/printf("            %9ld", newnlive)/printf("NLIVE %ld\\n", newnlive)/
@@ -26,27 +46,28 @@ printf("NLIVE %.0f\\n", (double) n);
 printf("EXTENT %.0f\\n", (double) ncodes - nlive);
 END
 sed -f $B/orig.sed rsst/reduce/reduce.c > $B/orig_trace.c
-{
-  echo 'int printf(const char *, ...);'
-  sed -f $B/port.sed port/reduce.c
-} > $B/port_trace.c
-grep -c -E 'NLIVE|EXTENT' $B/orig_trace.c $B/port_trace.c
 $CC -std=gnu89 -w -o $B/orig_trace $B/orig_trace.c || exit 1
-$CC $WARN -o $B/trace32 $B/port_trace.c || exit 1
-$CC $WARN -D'unsigned=unsigned long' -o $B/trace64 $B/port_trace.c || exit 1
-
 $B/orig_trace $C | grep -E '^(NLIVE|EXTENT)' > $B/orig.trace
-for p in trace32 trace64; do
-  $B/$p | grep -E '^(NLIVE|EXTENT)' > $B/$p.trace
+rm -f $B/orig_trace
+
+for v in $VARIANTS; do
+  generate $C $v $B/$v.c || exit 1
+  {
+    echo 'int printf(const char *, ...);'
+    sed -f $B/port.sed $B/$v.c
+  } > $B/${v}_trace.c
+  compile $v $B/${v}_trace.c $B/$v || exit 1
+  $B/$v | grep -E '^(NLIVE|EXTENT)' > $B/$v.trace
   r=${PIPESTATUS[0]}
+  rm -f $B/$v
   if [ $r -ne 0 ]; then
-    echo "FAIL: $p exits with $r"
+    echo "FAIL: $v exits with $r"
     fail=1
   fi
-  if cmp -s $B/orig.trace $B/$p.trace; then
-    echo "ok: $p trace equals original ($(wc -l < $B/orig.trace) lines)"
+  if cmp -s $B/orig.trace $B/$v.trace; then
+    echo "ok: $v trace equals original ($(wc -l < $B/orig.trace) lines)"
   else
-    echo "FAIL: $p trace differs from original"
+    echo "FAIL: $v trace differs from original"
     fail=1
   fi
 done
@@ -54,27 +75,30 @@ done
 mutant() {
   expect=$1
   shift
-  rm -f $B/m.conf $B/m.c $B/m32 $B/m64
+  rm -f $B/m.conf
   python3 -I tools/mutate.py $C $B/m.conf "$@" || exit 1
-  python3 -I tools/mkport.py $B/m.conf 1000000 $B/m.c \
-    port/src/common.c port/src/straight.c || exit 1
-  $CC $WARN -o $B/m32 $B/m.c || exit 1
-  $CC $WARN -D'unsigned=unsigned long' -o $B/m64 $B/m.c || exit 1
   build/orig $B/m.conf > /dev/null
-  ro=$?
-  $B/m32
-  r32=$?
-  $B/m64
-  r64=$?
+  got=$?
+  want=$expect
+  for v in $VARIANTS; do
+    generate $B/m.conf $v $B/m.c || exit 1
+    compile $v $B/m.c $B/m || exit 1
+    $B/m
+    got="$got/$?"
+    rm -f $B/m
+    if [ "$*" = drop ]; then
+      want="$want/1"
+    else
+      want="$want/$expect"
+    fi
+  done
   if [ "$*" = drop ]; then
-    want="0 1 1"
-  else
-    want="$expect $expect $expect"
+    want="0${want#$expect}"
   fi
-  if [ "$ro $r32 $r64" = "$want" ]; then
-    echo "ok: mutation '$*': original/32/64 exit with $ro/$r32/$r64"
+  if [ "$got" = "$want" ]; then
+    echo "ok: mutation '$*': exit codes $got"
   else
-    echo "FAIL: mutation '$*': original/32/64 exit with $ro/$r32/$r64"
+    echo "FAIL: mutation '$*': exit codes $got, expected $want"
     fail=1
   fi
 }
@@ -92,8 +116,7 @@ mutant 57 2 10 ' 8  6  3  2  9 10 11  1'
 mutant 14 2 3 ' 2  4  2  8 11  7'
 mutant 1 drop
 
-rm -f $B/orig_trace $B/trace32 $B/trace64 $B/m32 $B/m64
 if [ $fail -eq 0 ]; then
-  echo "all checks passed"
+  echo "all checks passed (original/$(echo $VARIANTS | tr ' ' /))"
 fi
 exit $fail

@@ -4,8 +4,10 @@ WARN = -std=c99 -pedantic -Wall -Wextra -Werror
 CONF = rsst/reduce/unavoidable.conf
 SIZE = 1000000
 FASTSIZE = 64400000
+LISTSIZE = 10000000
 
-all: build/orig build/reduce32 build/reduce64 port/reducefast.c
+all: build/orig build/reduce32 build/reduce64 port/reducefast.c \
+  port/reducelist.c
 
 build:
 	mkdir -p build
@@ -21,6 +23,10 @@ port/reducefast.c: tools/mkport.py port/src/common.c port/src/fast.c $(CONF)
 	python3 -I tools/mkport.py $(CONF) $(FASTSIZE) $@ \
 	  port/src/common.c port/src/fast.c
 
+port/reducelist.c: tools/mkport.py port/src/common.c port/src/list.c $(CONF)
+	python3 -I tools/mkport.py $(CONF) $(LISTSIZE) $@ \
+	  port/src/common.c port/src/list.c
+
 build/reduce32: port/reduce.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<
 
@@ -32,13 +38,20 @@ fast: port/reducefast.c | build
 	/usr/bin/time -f '%U s user, %M KB' build/fast32; \
 	  r=$$?; rm -f build/fast32; echo "exit $$r"; exit $$r
 
+build/list32: port/reducelist.c | build
+	$(CC) $(OPT) $(WARN) -o $@ $<
+
+list: build/list32
+	/usr/bin/time -f '%U s user, %M KB' build/list32; \
+	  r=$$?; rm -f build/list32; echo "exit $$r"; exit $$r
+
 check: all
 	tools/check.sh
 
-time: all
-	tools/timeit.sh
+time: all build/list32
+	tools/timeit.sh; r=$$?; rm -f build/list32; exit $$r
 
 clean:
 	rm -rf build
 
-.PHONY: all check time fast clean
+.PHONY: all check time fast list clean
