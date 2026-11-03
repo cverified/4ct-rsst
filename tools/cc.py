@@ -1042,7 +1042,7 @@ class Func:
         self.emit('label', 'f_' + self.name)
         if frame:
             self.emit('sub', SP, ('imm', W * frame))
-            self.emit('const', T[0], W * self.prog.size)
+            self.emit('const', T[0], W * (self.prog.size + 1))
             self.emit('add', T[0], ('reg', BASE))
             self.emit('jcmp', 'lo', SP, ('reg', T[0]), 'overflow')
             if not self.leaf:
@@ -1203,6 +1203,11 @@ class Program:
                     cl |= set(ALLOC)
             self.clobber[n] = cl
             out += code
+        # stack overflow: set the flag a[size] (below the stack) and halt
+        out += [('label', 'overflow'), ('const', T[0], W * self.size),
+                ('add', T[0], ('reg', BASE)), ('const', T[1], 1),
+                ('store', T[1], T[0], 0), ('const', A[0], 98),
+                ('jump', 'halt')]
         return out
 
 

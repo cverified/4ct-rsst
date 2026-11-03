@@ -1,7 +1,9 @@
 // Trusted wrapper for the generated code (AArch64 Linux).
 // _start: x9 = address of the array, x10 = end of the array (the
 // stack grows down from there), then the generated code.
-// halt: exit with the result in x0.  overflow: exit with code 98.
+// halt: exit with the result in x0.  (Stack overflow is handled by the
+// generated code: it sets the flag a[size], the word below the stack,
+// and halts with 98.)
 // __trace (test builds only): print "NAME value\n" for kind x6 and
 // value x5, preserving all registers, return via x16.
 
@@ -16,11 +18,6 @@ _start:
 halt:
   mov x8, #93
   svc #0
-
-  .global overflow
-overflow:
-  mov x0, #98
-  b halt
 
   .global __trace
 __trace:

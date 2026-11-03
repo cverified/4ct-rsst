@@ -283,8 +283,14 @@ values (1899 lines), and all four on 12 mutated inputs.
   of `a` 9, frame pointer 10, link 30; the rest for locals
   (callee-first allocation, caller saves only live
   registers).  Frames are in `a`, after the C array (65536
-  words), with an overflow check (exit code 98).
-- machine/aarch64/wrapper.s (`_start`, `halt`, `overflow`,
+  words), with an overflow check in each prologue.  On
+  overflow the generated code sets the flag a[size] (the
+  word between the C array and the stack, never written
+  otherwise) to 1 and halts with 98; "halted normally" is
+  halt with flag 0.  The C level then needs no reasoning
+  about stack use (the user chose this over stack bounds in
+  the C proofs).
+- machine/aarch64/wrapper.s (`_start`, `halt`,
   `__trace` for check.sh) and link.ld (.data then .bss,
   contiguous).  `make` builds build/m/straight,
   straightpacked, sweep and sweeppacked.
