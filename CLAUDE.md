@@ -271,3 +271,25 @@ values (1899 lines), and all four on 12 mutated inputs.
   user): it is in .gitignore, do not look at it or touch it.
 
 - Commit before and after each interaction with the user.
+
+# Machine code: compiler or subset?
+
+Experiment (machine/aarch64/experiment/, spliced into the
+output of tools/cc.py for reducestraight.c with
+tools/splice.py in place of f_stillreal): stillreal (70% of
+the instructions) written by hand, once in the subset
+(pointers instead of indices: 17 instructions in the inner
+loop against 26 from cc.py and 19 from gcc) and once in full
+AArch64 (scaled-register addressing, post-increment, cbz,
+neg: 10 instructions).  Both return 0.  User time, one run
+each (load 3.5):
+
+    cc.py                    79.2 s
+    stillreal subset, hand   68.3 s
+    stillreal full, hand     64.7 s
+    gcc -O2 (all of it)      63.5 s
+
+So most of the gap is the compiler (no strength reduction,
+redundant moves), and the subset costs about 5%: the loop is
+limited by loads and mispredicted sign branches, not by the
+instruction count.
