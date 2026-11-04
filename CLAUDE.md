@@ -310,6 +310,15 @@ values (1899 lines), and all four on 12 mutated inputs.
   packed/sweep C variants have not yet been through `make
   check` (the last run was killed for lack of memory).
 
+Register count (cc.py --x86-registers: only the numbers 0-3,
+6-15 that x86-64 has too; arguments 0 2 3 6, shift count 1,
+temporaries 7-10, base 11, frame 12, link 13, locals only 14
+and 15 because the roles are fixed): sweeppacked 4037 against
+3280 instructions, user time 53.1 s against 46.4 s (one run
+each, load 1.4-2.7, both return 0): about 15% slower, mostly
+from spilling locals to frames; a better allocator (temporaries
+and argument registers shared with locals) would recover part.
+
 ## Compiler or subset?
 
 Experiment (machine/aarch64/experiment/, spliced into the

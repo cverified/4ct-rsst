@@ -1357,11 +1357,29 @@ def print_hol(code, size, flag, data):
     return '\n'.join(out) + '\n'
 
 
+def x86_registers():
+    """Only the register numbers that exist on x86-64 too (0-15 without
+    4 = rsp and 5 = rbp)."""
+    global A, T, BASE, SP, LINK, TLINK, ALLOC, FIXED
+    A = [0, 2, 3, 6]
+    T = [7, 8, 9, 10]
+    BASE = 11
+    SP = 12
+    LINK = 13
+    TLINK = 15
+    ALLOC = [14, 15]
+    FIXED = set(A) | {SHC} | set(T) | {LINK}
+
+
 def main():
     args = sys.argv[1:]
     stack = 65536
     hol = None
-    while args[0] in ('--stack', '--hol'):
+    while args[0] in ('--stack', '--hol', '--x86-registers'):
+        if args[0] == '--x86-registers':
+            x86_registers()
+            args = args[1:]
+            continue
         if args[0] == '--stack':
             stack = int(args[1])
         else:
