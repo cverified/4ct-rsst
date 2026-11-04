@@ -1332,7 +1332,7 @@ def print_arm(code):
 
 
 def print_hol(code, size, flag, data):
-    """The program for the HOL Light rule ARM_COMPUTE (hol/arm.ml): the
+    """The program for the HOL Light rule ARM_COMPUTE (hol/arm_rule.ml): the
     memory size in words, the index of the overflow flag, the number of
     instructions and the instructions (labels resolved to indices, halt
     is the end), the number of data words and the data, one per line."""

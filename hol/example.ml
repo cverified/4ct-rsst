@@ -6,9 +6,7 @@
 (* itself on the safety theorem, which must give the same conclusion.        *)
 (* ========================================================================= *)
 
-needs "arm.ml";;
-
-machine_activate machine_thms;;
+needs "arm_machine.ml";;
 
 let HALF_LEMMA = prove
  (`!n. 2 * HALF n + (if ODD n then 1 else 0) = n`,
@@ -44,7 +42,8 @@ let SUC_ARG_CONV tm =
 
 let eval_thms =
   filter (fun th -> not (mem th (CONJUNCTS HALF_DEF)))
-    (funpow 22 tl machine_thms) @ [HALF_DIV; LENGTH; EL; HD; TL];;
+    (flat (map CONJUNCTS machine_defs)) @
+  [HALF_DIV; LENGTH; EL; HD; TL];;
 
 let EVAL_CONV =
   REPEATC (CHANGED_CONV (ONCE_DEPTH_CONV SUC_ARG_CONV THENC

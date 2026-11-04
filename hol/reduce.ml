@@ -11,9 +11,10 @@
 (*   let th,r,m,t = cc_compute "../build/m/sweeppacked.hol" in r,m,t;;       *)
 (* ========================================================================= *)
 
-needs "arm.ml";;
+needs "arm_machine.ml";;
 
-machine_activate machine_thms;;
+let cc_mk_list ty tms =
+  List.fold_left (fun t h -> mk_cons h t) (mk_list([],ty)) (List.rev tms);;
 
 let cc_load file base =
   let c = open_in file in
@@ -30,13 +31,13 @@ let cc_load file base =
   let regs = Array.init 11 (fun i ->
     mk_numeral (if i = 9 then base_n else if i = 10 then top else num 0)) in
   let base_tm = mk_numeral base_n and size_tm = mk_small_numeral size in
-  let p_tm = arm_mk_list `:minstr` (Array.to_list code) in
+  let p_tm = cc_mk_list `:minstr` (Array.to_list code) in
   let s_tm = mk_comb(`SOME:num#(num->num)#(num->num)->
                            (num#(num->num)#(num->num))option`,
     mk_pair(`0`, mk_pair(
-      mk_comb(`INIT 0 1`, arm_mk_list `:num` (Array.to_list regs)),
+      mk_comb(`INIT 0 1`, cc_mk_list `:num` (Array.to_list regs)),
       list_mk_comb(`INIT`, [base_tm; `8`;
-                            arm_mk_list `:num` (Array.to_list data)])))) in
+                            cc_mk_list `:num` (Array.to_list data)])))) in
   let safe = mk_forall(`n:num`, mk_neg(mk_eq(
     list_mk_comb(`RUN`, [p_tm; base_tm; size_tm; `n:num`; s_tm]),
     `NONE:(num#(num->num)#(num->num))option`))) in

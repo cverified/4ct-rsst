@@ -372,20 +372,43 @@ waitpid 0.06-0.08 ms (posix_spawn: independent of the
 parent's heap size, same with 96 MB), Sys.command (via sh)
 0.35-0.44 ms, writing the binary first adds 0.03-0.06 ms,
 running as + ld each time 3.3 ms in total.
-hol/machine.ml (HOL Light): the semantics of the subset and
-the specification of the rule.  Types marg (Reg/Imm), mcmp,
-minstr (15 instructions, two-register form, pc = index,
-halted at pc = LENGTH P); state (pc, regs, mem) with regs and
-mem num->num; constants ARG WADD WSUB HALF BITS SHL SHR CMP
-VALID INIT READ EXEC STEP RUN (defined by `define` from the
-spec strings) and ARM_COMPUTATION <=> F.  machine_spec: 22
-theorems about standard num/list constants (phrased with
-_0, proved any way) and the 42 defining equations;
-machine_activate checks a theorem list against it.  Words
-are nums < 2^64 (the rule rejects larger constants); faults:
-access outside the aligned words of [base, base + 8 * size),
-shift count >= 64, pc > LENGTH P.  Recursive calls must not
-occur in both branches of an `if` (rewriting then blows up).
+Two files (the user's design): hol/arm_rule.ml is the rule
+and the activation check, loaded early, right after parser.ml
+(in Candle it would be part of the kernel); hol/arm_machine.ml
+implements what the activation wants to see, loaded much
+later.  arm_rule.ml uses only fusion.ml and the syntax
+functions up to parser.ml (not even bool.ml) and parses only
+when activating or running.  It is a module (Arm_rule, with
+a signature) so the activation state cannot be set from
+outside.  It fixes the meaning: arm_types (bool fun num prod
+list option marg mcmp minstr with arities), arm_constants
+(names and types: the logical constants = T F ~ /\ \/ ==> ! ?,
+COND, the num and list constants, the constructors and the
+machine constants ARG WADD WSUB HALF BITS SHL SHR CMP VALID
+INIT READ EXEC STEP RUN), and the 74 statements of arm_spec:
+arm_spec_logic (bool.ml's eight definitions and the two COND
+clauses; COND comes from class.ml with select), arm_spec_num
+(22, phrased with _0) and arm_spec_defs (42 equations).
+arm_activate checks types, constants (up to renaming of type
+variables), that the statements are closed, and the theorems
+(no hypotheses, aconv, in order).  ARM_COMPUTATION is defined
+with the primitives as (\p. p) = (\p. (\x. x) = (\x. x)),
+i.e. F unfolded (arm_machine.ml proves ARM_COMPUTATION <=> F);
+the result A, ARM_COMPUTATION |- tm is derived with ASSUME,
+EQ_MP, MK_COMB, BETA, TRANS, INST only.  arm_machine.ml:
+define_type for marg/mcmp/minstr, `define` on arm_spec_defs,
+the other statements from bool.ml's definitions or by
+tactics, then arm_activate; it loads arm_rule.ml itself if
+the rule is not there yet (normal HOL Light).
+tools/holarm.sh starts a HOL Light with arm_rule.ml inserted
+after parser.ml (modified copies of hol.ml and hol_lib.ml in
+build/hol/, the installation is untouched), reading phrases
+from stdin in hol/.  arm_rule.ml loads unix.cma (not loaded
+that early otherwise).  Words are nums < 2^64 (the rule
+rejects larger constants); faults: access outside the
+aligned words of [base, base + 8 * size), shift count >= 64,
+pc > LENGTH P.  Recursive calls must not occur in both
+branches of an `if` (rewriting then blows up).
 
 Interface of the rule (decided with the user):
 
@@ -406,7 +429,7 @@ return value.  Decisions of the user:
 - the rule takes the safety theorem (formal sandboxing, no
   run-time checks); a fault-checking variant is not wanted.
 
-hol/arm.ml: the rule (prototype).  It reads P, regs, data,
+The rule's implementation (prototype).  It reads P, regs, data,
 base, size from the safety theorem, writes AArch64 assembly
 (register i = xi, memory at base, code after it, Loc gives
 the index, JumpReg goes through a table of branches,
@@ -414,11 +437,11 @@ unencodable immediates via a scratch register: one that P
 does not mention, else one saved on the native stack), runs
 as + ld and the binary (Sys.command), which writes the
 registers and the requested words to stdout, and builds the
-theorem with CONTR from ARM_COMPUTATION |- F (no kernel
-change).  It rejects words >= 2^64, registers > 30, more
-than 31 initial registers, data longer than memory, a base
+theorem from ARM_COMPUTATION (no kernel change).  It
+rejects words >= 2^64, registers > 30, more than 31 initial
+registers, data longer than memory, a base
 not a multiple of 4096 or below 65536, memory beyond 2^40,
-an unaligned or outside requested part.  arm_times: wall
+an unaligned or outside requested part.  arm_times (): wall
 times of the last run (write files, as + ld, run).
 hol/example.ml: a 6-instruction program with initial
 registers; the theorem the rule gives is proved by rewriting
@@ -429,7 +452,9 @@ theorem gives the same conclusion (EXAMPLE_AGREES).
 hol/test.ml: every instruction and immediate/offset path
 (74 steps), rule (with assumed safety) against step-by-step
 evaluation in the logic, with and without a free scratch
-register (test_ok).
+register (test_ok).  example, test and reduce (sweeppacked:
+r0 = 0, flag 0) all pass both with the rule loaded after
+parser.ml (tools/holarm.sh) and loaded late (repl session).
 hol/reduce.ml: cc_compute on the output of cc.py --hol
 (make builds build/m/NAME.hol: memory size, flag index,
 instructions with labels resolved, data), safety theorem
