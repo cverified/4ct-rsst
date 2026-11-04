@@ -5,7 +5,7 @@
 (* induction.                                                                *)
 (* ========================================================================= *)
 
-loadt "machine.ml";;
+needs "machine.ml";;
 
 machine_activate machine_thms;;
 
@@ -20,14 +20,14 @@ let SUC_ARG_CONV tm =
   match strip_comb tm with
     Const(("RUN"),_),[_;_;_;_;_] -> PATH_CONV "lr" NUM_SUC_CONV tm
   | Const(("EL"|"SHL"|"SHR"),_),[_;_] -> PATH_CONV "lr" NUM_SUC_CONV tm
-  | Const("BITS",_),[_;_;_;_] -> PATH_CONV "lllr" NUM_SUC_CONV tm
+  | Const("BITS",_),[_;_;_;_] -> PATH_CONV "llr" NUM_SUC_CONV tm
   | Const("HALF",_),[_] -> PATH_CONV "r" NUM_SUC_CONV tm
   | _ -> failwith "SUC_ARG_CONV";;
 
-(* the specified theorems, without those for the numerals (numeral         *)
-(* arithmetic is done by NUM_REDUCE_CONV)                                   *)
+(* the specified theorems for the machine; numeral arithmetic by           *)
+(* NUM_REDUCE_CONV, lists by the standard theorems (with 0 instead of _0)   *)
 
-let eval_thms = funpow 18 tl machine_thms;;
+let eval_thms = funpow 22 tl machine_thms @ [LENGTH; EL; HD; TL];;
 
 let EVAL_CONV =
   REPEATC (CHANGED_CONV (ONCE_DEPTH_CONV SUC_ARG_CONV THENC
@@ -39,7 +39,7 @@ let prog =
  `[Const 9 64; Load 0 9 0; Load 1 9 8; Add 0 (Reg 1); Store 0 9 16;
    JumpCmp Lower 0 (Imm 10) 7; Sub 0 (Imm 1)]`;;
 
-let start = `SOME (0,(\x. 0),INITMEM 64 [3; 4])`;;
+let start = `SOME (0,(\x:num. 0),INITMEM 64 [3; 4])`;;
 
 let run n =
   EVAL_CONV (list_mk_comb (`RUN`, [prog; `64`; `88`; mk_small_numeral n;
@@ -66,7 +66,7 @@ let EXAMPLE_HALTED = prove
      mk_eq(`RUN P 64 88 (k + 6) s`, rand (concl RUN_6)))),
   INDUCT_TAC THENL
    [REWRITE_TAC[ADD_CLAUSES; RUN_6];
-    ASM_REWRITE_TAC[ADD_CLAUSES; RUN] THEN CONV_TAC EVAL_CONV]);;
+    ASM_REWRITE_TAC[ADD_CLAUSES; RUN_DEF] THEN CONV_TAC EVAL_CONV]);;
 
 let NOT_SOME_NONE = prove
  (`!x:A. ~(SOME x = NONE)`,

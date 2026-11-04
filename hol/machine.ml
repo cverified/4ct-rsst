@@ -47,24 +47,24 @@ let machine_spec_num =
  ["!n. NUMERAL n = n";
   "!n. BIT0 n = n + n";
   "!n. BIT1 n = SUC (n + n)";
-  "!n. 0 + n = n";
+  "!n. _0 + n = n";
   "!m n. SUC m + n = SUC (m + n)";
-  "!n. 0 - n = 0";
-  "!m. m - 0 = m";
+  "!n. _0 - n = _0";
+  "!m. m - _0 = m";
   "!m n. SUC m - SUC n = m - n";
-  "!n. 0 * n = 0";
+  "!n. _0 * n = _0";
   "!m n. SUC m * n = n + m * n";
-  "!m. m < 0 <=> F";
-  "!n. 0 < SUC n <=> T";
+  "!m. m < _0 <=> F";
+  "!n. _0 < SUC n <=> T";
   "!m n. SUC m < SUC n <=> m < n";
-  "!n. 0 = SUC n <=> F";
-  "!m. SUC m = 0 <=> F";
+  "!n. _0 = SUC n <=> F";
+  "!m. SUC m = _0 <=> F";
   "!m n. SUC m = SUC n <=> m = n";
-  "ODD 0 <=> F";
+  "ODD _0 <=> F";
   "!n. ODD (SUC n) <=> ~ODD n";
-  "LENGTH ([]:A list) = 0";
+  "LENGTH ([]:A list) = _0";
   "!h:A t. LENGTH (CONS h t) = SUC (LENGTH t)";
-  "!h:A t. EL 0 (CONS h t) = h";
+  "!h:A t. EL _0 (CONS h t) = h";
   "!n h:A t. EL (SUC n) (CONS h t) = EL n t"];;
 
 let machine_spec_defs =
@@ -76,11 +76,11 @@ let machine_spec_defs =
   {|!x y. WSUB x y =
      if x < y then (x + 18446744073709551616) - y else x - y|};
   {|HALF 0 = 0 /\
-   (!n. HALF (SUC n) = if ODD n then SUC (HALF n) else HALF n)|};
+   (!n. HALF (SUC n) = HALF n + (if ODD n then 1 else 0))|};
   {|(!f x y. BITS f 0 x y = 0) /\
    (!f k x y. BITS f (SUC k) x y =
-      if f (ODD x) (ODD y) then SUC (2 * BITS f k (HALF x) (HALF y))
-      else 2 * BITS f k (HALF x) (HALF y))|};
+      2 * BITS f k (HALF x) (HALF y) +
+      (if f (ODD x) (ODD y) then 1 else 0))|};
   {|(!x. SHL 0 x = x) /\
    (!n x. SHL (SUC n) x = SHL n (WADD x x))|};
   {|(!x. SHR 0 x = x) /\
@@ -93,9 +93,9 @@ let machine_spec_defs =
    (!x y. CMP NotTest x y <=> ~(BITS (/\) 64 x y = 0))|};
   {|!lo hi a. VALID lo hi a <=>
      ~(a < lo) /\ ~(hi < a + 8) /\ BITS (\p q. p) 3 a 0 = 0|};
-  {|(!a. INITMEM a [] = (\x. 0)) /\
-   (!a w l. INITMEM a (CONS w l) =
-      (\x. if x = a then w else INITMEM (a + 8) l x))|};
+  {|(!a x. INITMEM a [] x = 0) /\
+   (!a w l x. INITMEM a (CONS w l) x =
+      if x = a then w else INITMEM (a + 8) l x)|};
   {|(!lo hi d w pc r m. EXEC lo hi (Const d w) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then w else r x),m)) /\
    (!lo hi d s pc r m. EXEC lo hi (Mov d s) (pc,r,m) =
@@ -154,6 +154,12 @@ let machine_spec_defs =
 
 let machine_defs = map (fun s -> define (parse_term s)) machine_spec_defs;;
 
+let ARG_DEF,WADD_DEF,WSUB_DEF,HALF_DEF,BITS_DEF,SHL_DEF,SHR_DEF,CMP_DEF,
+    VALID_DEF,INITMEM_DEF,EXEC_DEF,STEP_DEF,RUN_DEF =
+  match machine_defs with
+    [a;b;c;d;e;f;g;h;i;j;k;l;m] -> a,b,c,d,e,f,g,h,i,j,k,l,m
+  | _ -> failwith "machine_defs";;
+
 let MACHINE_ORACLE = new_definition `MACHINE_ORACLE <=> F`;;
 
 (* ------------------------------------------------------------------------- *)
@@ -165,9 +171,15 @@ let machine_spec () =
   flat (map (conjuncts o parse_term) machine_spec_defs);;
 
 let machine_thms =
+  let tac = FIRST (map (fun tac -> tac THEN NO_TAC)
+    [REWRITE_TAC[NUMERAL];
+     REWRITE_TAC[REWRITE_RULE[NUMERAL] BIT0_THM];
+     REWRITE_TAC[REWRITE_RULE[NUMERAL] BIT1_THM];
+     REWRITE_TAC[LENGTH; EL; HD; TL; ODD];
+     ARITH_TAC]) in
   let num_thm t =
-    prove(t, REWRITE_TAC[NUMERAL; BIT0_THM; BIT1_THM; LENGTH; EL; HD; TL;
-                         ODD; NOT_SUC; SUC_INJ] THEN ARITH_TAC) in
+    try prove(t, tac) with Failure _ ->
+    PURE_REWRITE_RULE[NUMERAL] (prove(subst [`0`,`_0`] t, tac)) in
   map (num_thm o parse_term) machine_spec_num @
   flat (map CONJUNCTS machine_defs);;
 

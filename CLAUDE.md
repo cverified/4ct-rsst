@@ -372,5 +372,24 @@ waitpid 0.06-0.08 ms (posix_spawn: independent of the
 parent's heap size, same with 96 MB), Sys.command (via sh)
 0.35-0.44 ms, writing the binary first adds 0.03-0.06 ms,
 running as + ld each time 3.3 ms in total.
+hol/machine.ml (HOL Light): the semantics of the subset and
+the specification of the rule.  Types marg (Reg/Imm), mcmp,
+minstr (15 instructions, two-register form, pc = index,
+halted at pc = LENGTH P); state (pc, regs, mem) with regs and
+mem num->num; constants ARG WADD WSUB HALF BITS SHL SHR CMP
+VALID INITMEM EXEC STEP RUN (defined by `define` from the
+spec strings) and MACHINE_ORACLE <=> F.  machine_spec: 22
+theorems about standard num/list constants (phrased with
+_0, proved any way) and the 40 defining equations;
+machine_activate checks a theorem list against it.  Words
+are nums < 2^64 (the rule must reject larger constants);
+faults: access outside the aligned words of [lo, hi), shift
+count >= 64, pc > LENGTH P.  Recursive calls must not occur
+in both branches of an `if` (rewriting then blows up).
+hol/example.ml: a 7-instruction program; the theorem the rule
+would return is proved by rewriting with the spec and
+NUM_REDUCE_CONV (2 s), its safety needs induction.  HOL Light
+sessions: ~/claude/hol-light/bin repl-* scripts (repl-new-
+template 4ct in hol/); the sessions cannot see /tmp files.
 Vetting of the machine code waits until the machine is
 quieter.
