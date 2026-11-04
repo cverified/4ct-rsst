@@ -29,7 +29,7 @@ let cc_load file =
   close_in c;
   let size_tm = mk_small_numeral size in
   let regs = cc_mk_list `:num#num`
-    [`9,b`; mk_pair(`10`,mk_binop `(+)` `b:num`
+    [`9,(b:num)`; mk_pair(`10`,mk_binop `(+)` `b:num`
                            (mk_binop `( * )` `8` size_tm))] in
   let safe = subst
     [cc_mk_list `:num` (Array.to_list code),`code:num list`;

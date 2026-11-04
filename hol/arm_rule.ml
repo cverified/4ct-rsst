@@ -660,16 +660,19 @@ let arm_asm regs code data size lo len =
 
 let arm_script base c ndata ncode =
   String.concat "\n"
-   ["ENTRY(_start)"; "SECTIONS"; "{";
+   ["ENTRY(_start)";
+    "PHDRS { data PT_LOAD FLAGS(6); save PT_LOAD FLAGS(6);";
+    "        text PT_LOAD FLAGS(5); }";
+    "SECTIONS"; "{";
     Printf.sprintf "  . = 0x%Lx;" base;
-    "  .data : { *(.data) }";
-    "  .bss : { *(.bss) }";
+    "  .data : { *(.data) } :data";
+    "  .bss : { *(.bss) } :data";
     Printf.sprintf "  . = 0x%Lx;" (Int64.sub c 8192L);
-    "  .save (NOLOAD) : { *(.save) }";
+    "  .save (NOLOAD) : { *(.save) } :save";
     Printf.sprintf "  . = 0x%Lx;" (Int64.sub c 4096L);
-    "  .glue : { *(.glue) }";
+    "  .glue : { *(.glue) } :text";
     Printf.sprintf "  . = 0x%Lx;" c;
-    "  .code : { *(.code) }";
+    "  .code : { *(.code) } :text";
     "  /DISCARD/ : { *(.text) *(.note*) }";
     Printf.sprintf "  ASSERT(mem == 0x%Lx, \"data not at b\")" base;
     Printf.sprintf "  ASSERT(rest == mem + %d, \"data not contiguous\")"

@@ -36,7 +36,15 @@ let astate_INDUCT,astate_RECURSION = define_type
 (* The machine constants, from the specification.                            *)
 (* ------------------------------------------------------------------------- *)
 
-let machine_defs = map (fun s -> define (parse_term s)) arm_spec_defs;;
+(* ARM_RUN by primitive recursion over ainstr: define takes minutes on it *)
+
+let machine_defs =
+  map (fun s ->
+         let t = parse_term s in
+         if fst (dest_var (fst (strip_comb (lhs (snd (strip_forall
+              (hd (conjuncts t)))))))) = "ARM_RUN"
+         then new_recursive_definition ainstr_RECURSION t
+         else define t) arm_spec_defs;;
 
 let arm_def name =
   let head th = fst (dest_const (fst (strip_comb
