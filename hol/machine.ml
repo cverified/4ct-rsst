@@ -1,27 +1,29 @@
 (* ========================================================================= *)
-(* Semantics of the machine-code subset, for a low-level compute rule.      *)
+(* Semantics of the machine-code subset, for a low-level compute rule.       *)
 (*                                                                           *)
-(* A program is a list of instructions; the pc is an index in that list and *)
-(* pc = LENGTH P means halted.  Registers and memory are functions from     *)
-(* num to num (words are numbers below 2^64); memory is in bytes, only the  *)
-(* aligned words in [lo, hi) may be accessed.  STEP gives NONE (fault) on   *)
-(* an access outside that range, a shift by 64 or more, and a pc beyond the *)
-(* end; a halted state steps to itself.                                     *)
+(* A program is a list of instructions; the pc is an index in that list and  *)
+(* pc = LENGTH P means halted.  Registers and memory are functions from      *)
+(* num to num (words are numbers below 2^64); memory is in bytes, only the   *)
+(* aligned words in [base, base + 8 * size) may be accessed.  STEP gives     *)
+(* NONE (fault) on an access outside that range, a shift by 64 or more, and  *)
+(* a pc beyond the end; a halted state steps to itself.  INIT a d l is the   *)
+(* function with the values l at a, a + d, ... and 0 elsewhere; READ f a d   *)
+(* n is the list of the n values of f at a, a + d, ...                       *)
 (*                                                                           *)
-(* The rule (not in this file) would be                                     *)
+(* The rule (hol/arm.ml) is                                                  *)
 (*                                                                           *)
-(*   MACHINE_RUN : thm -> term list -> thm                                  *)
+(*   ARM_COMPUTE : thm -> term -> term -> thm                                *)
 (*                                                                           *)
-(*   |- !n. ~(RUN P lo hi n (SOME (0,(\x. 0),INITMEM lo data)) = NONE)       *)
-(*   ---------------------------------------------------------------------- *)
-(*   ARM_COMPUTATION |- ?n r m.                                             *)
-(*     RUN P lo hi n (SOME (0,(\x. 0),INITMEM lo data)) =                   *)
-(*     SOME (LENGTH P,r,m) /\ r k1 = v1 /\ ... /\ m a1 = w1 /\ ...           *)
+(*   A |- !n. ~(RUN P base size n s = NONE)                                  *)
+(*   ------------------------------------------------- ARM_COMPUTE lo len    *)
+(*   A, ARM_COMPUTATION |- ?n r m.                                           *)
+(*     RUN P base size n s = SOME (LENGTH P,r,m) /\                          *)
+(*     READ r 0 1 k = [v0; ...] /\ READ m lo 8 len = [w1; ...]               *)
 (*                                                                           *)
-(* where the term list gives the observed registers and addresses.  It is   *)
-(* only available after machine_activate has been given theorems with      *)
-(* exactly the conclusions in machine_spec: from those (and the logic) the *)
-(* result can in principle be proved by unfolding the run.                 *)
+(* where s = SOME (0,INIT 0 1 regs,INIT base 8 data) and k = LENGTH regs.    *)
+(* It is only available after machine_activate has been given theorems       *)
+(* with exactly the conclusions in machine_spec: from those (and the logic)  *)
+(* the result can in principle be proved by unfolding the run.               *)
 (* ========================================================================= *)
 
 let marg_INDUCT,marg_RECURSION = define_type
@@ -39,8 +41,8 @@ let minstr_INDUCT,minstr_RECURSION = define_type
           | Loc num num | JumpReg num";;
 
 (* ------------------------------------------------------------------------- *)
-(* The specification: what must hold for the rule to be meaningful.         *)
-(* The machine part is also used as the definition of the constants.        *)
+(* The specification: what must hold for the rule to be meaningful.          *)
+(* The machine part is also used as the definition of the constants.         *)
 (* ------------------------------------------------------------------------- *)
 
 let machine_spec_num =
@@ -91,79 +93,84 @@ let machine_spec_defs =
    (!x y. CMP NotLower x y <=> ~(x < y)) /\
    (!x y. CMP Test x y <=> BITS (/\) 64 x y = 0) /\
    (!x y. CMP NotTest x y <=> ~(BITS (/\) 64 x y = 0))|};
-  {|!lo hi a. VALID lo hi a <=>
-     ~(a < lo) /\ ~(hi < a + 8) /\ BITS (\p q. p) 3 a 0 = 0|};
-  {|(!a x. INITMEM a [] x = 0) /\
-   (!a w l x. INITMEM a (CONS w l) x =
-      if x = a then w else INITMEM (a + 8) l x)|};
-  {|(!lo hi d w pc r m. EXEC lo hi (Const d w) (pc,r,m) =
+  {|!base size a. VALID base size a <=>
+     ~(a < base) /\ ~(base + 8 * size < a + 8) /\
+     BITS (\p q. p) 3 a 0 = 0|};
+  {|(!a d x. INIT a d [] x = 0) /\
+   (!a d w l x. INIT a d (CONS w l) x =
+      if x = a then w else INIT (a + d) d l x)|};
+  {|(!f:num->num a d. READ f a d 0 = []) /\
+   (!f:num->num a d n. READ f a d (SUC n) =
+      CONS (f a) (READ f (a + d) d n))|};
+  {|(!base size d w pc r m. EXEC base size (Const d w) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then w else r x),m)) /\
-   (!lo hi d s pc r m. EXEC lo hi (Mov d s) (pc,r,m) =
+   (!base size d s pc r m. EXEC base size (Mov d s) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then r s else r x),m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (Add d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Add d a) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then WADD (r d) (ARG a r) else r x),
             m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (Sub d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Sub d a) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then WSUB (r d) (ARG a r) else r x),
             m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (And d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (And d a) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then BITS (/\) 64 (r d) (ARG a r)
                          else r x),m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (Or d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Or d a) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then BITS (\/) 64 (r d) (ARG a r)
                          else r x),m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (Xor d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Xor d a) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then BITS (\p q. ~(p <=> q)) 64
                                          (r d) (ARG a r)
                          else r x),m)) /\
-   (!lo hi d a pc r m. EXEC lo hi (Lsl d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Lsl d a) (pc,r,m) =
       if ARG a r < 64
       then SOME (SUC pc,(\x. if x = d then SHL (ARG a r) (r d)
                               else r x),m)
       else NONE) /\
-   (!lo hi d a pc r m. EXEC lo hi (Lsr d a) (pc,r,m) =
+   (!base size d a pc r m. EXEC base size (Lsr d a) (pc,r,m) =
       if ARG a r < 64
       then SOME (SUC pc,(\x. if x = d then SHR (ARG a r) (r d)
                               else r x),m)
       else NONE) /\
-   (!lo hi d b k pc r m. EXEC lo hi (Load d b k) (pc,r,m) =
-      if VALID lo hi (WADD (r b) k)
+   (!base size d b k pc r m. EXEC base size (Load d b k) (pc,r,m) =
+      if VALID base size (WADD (r b) k)
       then SOME (SUC pc,(\x. if x = d then m (WADD (r b) k) else r x),m)
       else NONE) /\
-   (!lo hi s b k pc r m. EXEC lo hi (Store s b k) (pc,r,m) =
-      if VALID lo hi (WADD (r b) k)
+   (!base size s b k pc r m. EXEC base size (Store s b k) (pc,r,m) =
+      if VALID base size (WADD (r b) k)
       then SOME (SUC pc,r,(\x. if x = WADD (r b) k then r s else m x))
       else NONE) /\
-   (!lo hi t pc r m. EXEC lo hi (Jump t) (pc,r,m) = SOME (t,r,m)) /\
-   (!lo hi c s a t pc r m. EXEC lo hi (JumpCmp c s a t) (pc,r,m) =
+   (!base size t pc r m. EXEC base size (Jump t) (pc,r,m) = SOME (t,r,m)) /\
+   (!base size c s a t pc r m. EXEC base size (JumpCmp c s a t) (pc,r,m) =
       SOME ((if CMP c (r s) (ARG a r) then t else SUC pc),r,m)) /\
-   (!lo hi d t pc r m. EXEC lo hi (Loc d t) (pc,r,m) =
+   (!base size d t pc r m. EXEC base size (Loc d t) (pc,r,m) =
       SOME (SUC pc,(\x. if x = d then t else r x),m)) /\
-   (!lo hi s pc r m. EXEC lo hi (JumpReg s) (pc,r,m) =
+   (!base size s pc r m. EXEC base size (JumpReg s) (pc,r,m) =
       SOME (r s,r,m))|};
-  {|(!P lo hi. STEP P lo hi NONE = NONE) /\
-   (!P lo hi pc r m. STEP P lo hi (SOME (pc,r,m)) =
-      if pc < LENGTH P then EXEC lo hi (EL pc P) (pc,r,m)
+  {|(!P base size. STEP P base size NONE = NONE) /\
+   (!P base size pc r m. STEP P base size (SOME (pc,r,m)) =
+      if pc < LENGTH P then EXEC base size (EL pc P) (pc,r,m)
       else if pc = LENGTH P then SOME (pc,r,m) else NONE)|};
-  {|(!P lo hi s. RUN P lo hi 0 s = s) /\
-   (!P lo hi n s. RUN P lo hi (SUC n) s = STEP P lo hi (RUN P lo hi n s))|}];;
+  {|(!P base size s. RUN P base size 0 s = s) /\
+   (!P base size n s.
+      RUN P base size (SUC n) s = STEP P base size (RUN P base size n s))|}];;
 
 (* ------------------------------------------------------------------------- *)
-(* Definitions of the machine constants, from the specification.            *)
+(* Definitions of the machine constants, from the specification.             *)
 (* ------------------------------------------------------------------------- *)
 
 let machine_defs = map (fun s -> define (parse_term s)) machine_spec_defs;;
 
 let ARG_DEF,WADD_DEF,WSUB_DEF,HALF_DEF,BITS_DEF,SHL_DEF,SHR_DEF,CMP_DEF,
-    VALID_DEF,INITMEM_DEF,EXEC_DEF,STEP_DEF,RUN_DEF =
+    VALID_DEF,INIT_DEF,READ_DEF,EXEC_DEF,STEP_DEF,RUN_DEF =
   match machine_defs with
-    [a;b;c;d;e;f;g;h;i;j;k;l;m] -> a,b,c,d,e,f,g,h,i,j,k,l,m
+    [a;b;c;d;e;f;g;h;i;j;k;l;m;n] -> a,b,c,d,e,f,g,h,i,j,k,l,m,n
   | _ -> failwith "machine_defs";;
 
 let ARM_COMPUTATION = new_definition `ARM_COMPUTATION <=> F`;;
 
 (* ------------------------------------------------------------------------- *)
-(* The theorems for the activation, and the activation itself.              *)
+(* The theorems for the activation, and the activation itself.               *)
 (* ------------------------------------------------------------------------- *)
 
 let machine_spec () =

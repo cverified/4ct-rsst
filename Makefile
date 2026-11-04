@@ -10,7 +10,8 @@ WRAP = machine/aarch64
 GEN = port/reducestraight.c port/reducestraightpacked.c \
   port/reducelist.c port/reducesweep.c port/reducesweeppacked.c \
   port/reducework.c port/reducefast.c
-# machine code (AArch64), compiled from the C ports by tools/cc.py
+# machine code (AArch64), compiled from the C ports by tools/cc.py (also
+# the program for the HOL Light rule ARM_COMPUTE in build/m/*.hol)
 MACHINE = build/m/straight build/m/straightpacked build/m/sweep \
   build/m/sweeppacked
 # C programs with a big initialized array (large executables): built for
@@ -70,7 +71,7 @@ build/m/wrapper.o: $(WRAP)/wrapper.s | build/m
 
 build/m/%: port/reduce%.c tools/cc.py build/m/wrapper.o $(WRAP)/link.ld \
   | build/m
-	python3 -I tools/cc.py $< $@.s $@.asm
+	python3 -I tools/cc.py --hol $@.hol $< $@.s $@.asm
 	as -o $@.o $@.s
 	ld -static -T $(WRAP)/link.ld -o $@ build/m/wrapper.o $@.o
 	rm -f $@.o

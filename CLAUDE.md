@@ -377,19 +377,72 @@ the specification of the rule.  Types marg (Reg/Imm), mcmp,
 minstr (15 instructions, two-register form, pc = index,
 halted at pc = LENGTH P); state (pc, regs, mem) with regs and
 mem num->num; constants ARG WADD WSUB HALF BITS SHL SHR CMP
-VALID INITMEM EXEC STEP RUN (defined by `define` from the
+VALID INIT READ EXEC STEP RUN (defined by `define` from the
 spec strings) and ARM_COMPUTATION <=> F.  machine_spec: 22
 theorems about standard num/list constants (phrased with
-_0, proved any way) and the 40 defining equations;
+_0, proved any way) and the 42 defining equations;
 machine_activate checks a theorem list against it.  Words
-are nums < 2^64 (the rule must reject larger constants);
-faults: access outside the aligned words of [lo, hi), shift
-count >= 64, pc > LENGTH P.  Recursive calls must not occur
-in both branches of an `if` (rewriting then blows up).
-hol/example.ml: a 7-instruction program; the theorem the rule
-would return is proved by rewriting with the spec and
-NUM_REDUCE_CONV (2 s), its safety needs induction.  HOL Light
-sessions: ~/claude/hol-light/bin repl-* scripts (repl-new-
-template 4ct in hol/); the sessions cannot see /tmp files.
+are nums < 2^64 (the rule rejects larger constants); faults:
+access outside the aligned words of [base, base + 8 * size),
+shift count >= 64, pc > LENGTH P.  Recursive calls must not
+occur in both branches of an `if` (rewriting then blows up).
+
+Interface of the rule (decided with the user):
+
+    A |- !n. ~(RUN P base size n s = NONE)
+    ------------------------------------------ ARM_COMPUTE lo len
+    A, ARM_COMPUTATION |- ?n r m.
+      RUN P base size n s = SOME (LENGTH P,r,m) /\
+      READ r 0 1 k = [v0; ...] /\ READ m lo 8 len = [w1; ...]
+
+with s = SOME (0,INIT 0 1 regs,INIT base 8 data), k = LENGTH
+regs: a program, initial registers and memory data, the size
+of memory, the part of memory asked for; the result gives
+all initial registers' final values and that part, no
+return value.  Decisions of the user:
+- memory starts at a base address that is an argument and
+  appears in the theorem (addresses natively and in the
+  semantics are the same, no extra add per access);
+- the rule takes the safety theorem (formal sandboxing, no
+  run-time checks); a fault-checking variant is not wanted.
+
+hol/arm.ml: the rule (prototype).  It reads P, regs, data,
+base, size from the safety theorem, writes AArch64 assembly
+(register i = xi, memory at base, code after it, Loc gives
+the index, JumpReg goes through a table of branches,
+unencodable immediates via a scratch register: one that P
+does not mention, else one saved on the native stack), runs
+as + ld and the binary (Sys.command), which writes the
+registers and the requested words to stdout, and builds the
+theorem with CONTR from ARM_COMPUTATION |- F (no kernel
+change).  It rejects words >= 2^64, registers > 30, more
+than 31 initial registers, data longer than memory, a base
+not a multiple of 4096 or below 65536, memory beyond 2^40,
+an unaligned or outside requested part.  arm_times: wall
+times of the last run (write files, as + ld, run).
+hol/example.ml: a 6-instruction program with initial
+registers; the theorem the rule gives is proved by rewriting
+with the spec, HALF n = n DIV 2 (proved, so that addresses
+near 65536 can be evaluated) and NUM_REDUCE_CONV (0.2 s);
+its safety needs induction; ARM_COMPUTE on that safety
+theorem gives the same conclusion (EXAMPLE_AGREES).
+hol/test.ml: every instruction and immediate/offset path
+(74 steps), rule (with assumed safety) against step-by-step
+evaluation in the logic, with and without a free scratch
+register (test_ok).
+hol/reduce.ml: cc_compute on the output of cc.py --hol
+(make builds build/m/NAME.hol: memory size, flag index,
+instructions with labels resolved, data), safety theorem
+assumed, x9 = base, x10 = end of the array.  Results (base
+4194304): sweeppacked r0 = 0, flag 0; native run 47.4 s
+(standalone binary 46.8 s), writing files 0.05 s, as + ld
+0.03 s, the rest of the rule 0.26 s, loading the .hol file
+(parsing 2934 instructions, 93k data words) 2.1 s; straight
+r0 = 0, flag 0, native 71.9 s.  Without a free scratch
+register (push/pop on every JumpReg) the sweep took 53.2 s.
+HOL Light sessions: ~/claude/hol-light/bin repl-* scripts
+(repl-new-template 4ct in hol/); the sessions cannot see
+/tmp files.  `o` is a keyword in HOL Light's OCaml, and
+num_of_int is shadowed (use Num.num_of_int).
 Vetting of the machine code waits until the machine is
 quieter.

@@ -2,7 +2,7 @@
 """Compile the C subset of the ports to a subset of CakeML's asm language
 (64-bit words), and print it as AArch64 assembly.
 
-Usage: cc.py [--stack N] in.c out.s [out.asm]
+Usage: cc.py [--stack N] [--hol out.hol] in.c out.s [out.asm]
 
 The C subset: one static array `a` of `unsigned` with an initializer,
 functions with `unsigned` parameters and scalar `unsigned` locals,
@@ -1331,11 +1331,64 @@ def print_arm(code):
     return out
 
 
+def print_hol(code, size, flag, data):
+    """The program for the HOL Light rule ARM_COMPUTE (hol/arm.ml): the
+    memory size in words, the index of the overflow flag, the number of
+    instructions and the instructions (labels resolved to indices, halt
+    is the end), the number of data words and the data, one per line."""
+    code = [('jump', 'f_main')] + code
+    where, n = {}, 0
+    for ins in code:
+        if ins[0] == 'label':
+            where[ins[1]] = n
+        else:
+            n += 1
+    where['halt'] = n
+    cond = {'eq': 'Equal', 'ne': 'NotEqual', 'lo': 'Lower',
+            'hs': 'NotLower', 'tst': 'Test', 'ntst': 'NotTest'}
+
+    def o(x):
+        assert x[0] == 'reg' or 0 <= x[1] <= MASK, x
+        return '(%s %d)' % ('Reg' if x[0] == 'reg' else 'Imm', x[1])
+    out = [str(size), str(flag), str(n)]
+    for ins in code:
+        op = ins[0]
+        if op == 'label':
+            continue
+        if op == 'const':
+            out.append('Const %d %d' % ins[1:])
+        elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
+            out.append('%s %d %s' % (op.capitalize(), ins[1], o(ins[2])))
+        elif op == 'mov':
+            out.append('Mov %d %d' % ins[1:])
+        elif op in ('load', 'store'):
+            out.append('%s %d %d %d' % (op.capitalize(), ins[1], ins[2],
+                                         ins[3] & MASK))
+        elif op == 'jump':
+            out.append('Jump %d' % where[ins[1]])
+        elif op == 'jcmp':
+            out.append('JumpCmp %s %d %s %d' % (cond[ins[1]], ins[2],
+                                                o(ins[3]), where[ins[4]]))
+        elif op == 'loc':
+            out.append('Loc %d %d' % (ins[1], where[ins[2]]))
+        elif op == 'jumpreg':
+            out.append('JumpReg %d' % ins[1])
+        else:
+            raise AssertionError(ins)
+    out.append(str(len(data)))
+    out += [str(x) for x in data]
+    return '\n'.join(out) + '\n'
+
+
 def main():
     args = sys.argv[1:]
     stack = 65536
-    if args[0] == '--stack':
-        stack = int(args[1])
+    hol = None
+    while args[0] in ('--stack', '--hol'):
+        if args[0] == '--stack':
+            stack = int(args[1])
+        else:
+            hol = args[1]
         args = args[2:]
     src, out = args[0], args[1]
     size, data, funcs = Parser(tokenize(open(src).read())).program()
@@ -1343,6 +1396,8 @@ def main():
     prog.size = size
     code = prog.compile()
     check(code)
+    if hol is not None:
+        open(hol, 'w').write(print_hol(code, size + stack, size, data))
     if len(args) > 2:
         open(args[2], 'w').write(print_asm(code))
     lines = ['  .text', '  .global main_entry', 'main_entry:',
