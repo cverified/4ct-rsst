@@ -434,6 +434,14 @@ Redesign decided with the user (after the prototype below):
   end"; compositional).
 - The addresses of code and data are numbers in the theorem
   (chosen by the rule).
+- Proposed by the user after the first attempt got
+  complicated: two layers, a simple semantics for the rule
+  (nums, our instruction words only) and a faithful HOL Light
+  version of the HOL4 L3 semantics related to it by a proved
+  theorem.  The L3 arm8 model builds in 16 s from a copy in
+  the scratchpad (common/Import only, no INCLUDES); hol
+  < dump.sml prints its definitions; HOL4 can evaluate it, so
+  it can serve as an oracle for testing the transliteration.
 - Consequences: the rule needs no assembler (it runs the
   code bytes; the assembler, cc.py + as, is untrusted), the
   state has X0-X30, pc, flags, byte memory with an allowed
