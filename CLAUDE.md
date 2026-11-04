@@ -366,5 +366,11 @@ access outside the allowed memory or registers, no jump
 outside the program) but may not terminate; if it
 terminates, the postcondition holds.  Termination comes
 from the run itself.
+Prototype in HOL Light with a separate process (OCaml 4.14,
+measured, static 130 KB binary): Unix.create_process +
+waitpid 0.06-0.08 ms (posix_spawn: independent of the
+parent's heap size, same with 96 MB), Sys.command (via sh)
+0.35-0.44 ms, writing the binary first adds 0.03-0.06 ms,
+running as + ld each time 3.3 ms in total.
 Vetting of the machine code waits until the machine is
 quieter.
