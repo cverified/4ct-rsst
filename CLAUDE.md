@@ -424,6 +424,16 @@ Redesign decided with the user (after the prototype below):
   properties (memory part, registers) that reaches a halted
   state with given properties; which final registers are
   reported is a parameter, like the part of memory.
+- The ISA model to transliterate (cut down to the subset) is
+  HOL4's L3 arm8 model (/usr/local/git/HOL, examples/
+  l3-machine-code/arm8/model/arm8Script.sml, step/
+  arm8_stepScript.sml; checkout 2025-10, the model itself only
+  changed syntactically since 2024; the user offered to pull
+  a newer HOL4 if needed).
+- Halted: pc = the address just after the code ("jump to the
+  end"; compositional).
+- The addresses of code and data are numbers in the theorem
+  (chosen by the rule).
 - Consequences: the rule needs no assembler (it runs the
   code bytes; the assembler, cc.py + as, is untrusted), the
   state has X0-X30, pc, flags, byte memory with an allowed
