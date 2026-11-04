@@ -1,7 +1,7 @@
 (* ========================================================================= *)
 (* Tools for the simple ARM semantics (untrusted): evaluation with HOL       *)
-(* Light's computeLib (call by value, lazy conditionals), and assembling    *)
-(* AArch64 code with GNU as to a list of instruction words.                 *)
+(* Light's computeLib (call by value, lazy conditionals), and assembling     *)
+(* AArch64 code with GNU as to a list of instruction words.                  *)
 (* ========================================================================= *)
 
 needs "arm_machine.ml";;
@@ -42,7 +42,7 @@ let arm_cs =
 
 let ARM_EVAL_CONV = Compute.CBV_CONV arm_cs;;
 
-(* the instruction words of AArch64 assembly text (through as and objcopy) *)
+(* the instruction words of AArch64 assembly text (through as and objcopy)   *)
 
 let arm_assemble text =
   let p = Filename.temp_file "asm" "" in

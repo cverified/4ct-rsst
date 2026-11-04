@@ -6,7 +6,7 @@
 (* otherwise here).  The machine constants are defined by `define` from the  *)
 (* specified equations themselves, ARM_STEPS inductively; the logical        *)
 (* constants are those of bool.ml (their definitions are part of the         *)
-(* specification), the other standard facts are proved by any means.        *)
+(* specification), the other standard facts are proved by any means.         *)
 (* ========================================================================= *)
 
 if not (can get_const_type "ARM_COMPUTATION") then loadt "arm_rule.ml";;
@@ -82,7 +82,7 @@ let machine_thms =
   flat (map CONJUNCTS machine_defs) @
   map (thm o parse_term) arm_spec_steps;;
 
-(* ARM_COMPUTATION, defined in arm_rule.ml with the primitives only, is F *)
+(* ARM_COMPUTATION, defined in arm_rule.ml with the primitives only, is F    *)
 
 let ARM_COMPUTATION_F = prove
  (`ARM_COMPUTATION <=> F`,

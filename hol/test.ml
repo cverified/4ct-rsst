@@ -1,8 +1,8 @@
 (* ========================================================================= *)
-(* Test of ARM_COMPUTE: a program with every instruction form of the subset *)
-(* (assembled by GNU as), run by the rule with the safety theorem assumed   *)
-(* and evaluated in the logic step by step from an initial state that       *)
-(* satisfies ARM_INITIAL; the registers and the memory must agree.          *)
+(* Test of ARM_COMPUTE: a program with every instruction form of the subset  *)
+(* (assembled by GNU as), run by the rule with the safety theorem assumed    *)
+(* and evaluated in the logic step by step from an initial state that        *)
+(* satisfies ARM_INITIAL; the registers and the memory must agree.           *)
 (* ========================================================================= *)
 
 needs "arm_tools.ml";;
@@ -142,11 +142,11 @@ let test_safe = subst
   [code_tm,`code:num list`;
    mk_list(map mk_pair test_regs,`:num#num`),`regs:(num#num)list`;
    num_list test_data,`data:num list`; size_tm,`size:num`]
-  `!c b. ARM_PLACE code size c b ==>
-         !s s'. ARM_INITIAL code c regs data b size s /\
-                ARM_STEPS code c b size s s'
-                ==> ARM_HALTED code c s' \/
-                    ?s''. ARM_STEP code c b size s' s''`;;
+  `ARM_PLACE code size c b ==>
+   !s s'. ARM_INITIAL code c regs data b size s /\
+          ARM_STEPS code c b size s s'
+          ==> ARM_HALTED code c s' \/ ?s''. ARM_STEP code c b size s' s''`
+  |> fun t -> list_mk_forall([`c:num`; `b:num`],t);;
 
 let TEST_COMPUTED =
   ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) `b:num` size_tm;;
@@ -165,8 +165,8 @@ let test_c,test_b,test_rule =
 
 let c_tm = mk_small_numeral test_c and b_tm = mk_small_numeral test_b;;
 
-(* evaluation in the logic, one step at a time, from an initial state that *)
-(* satisfies ARM_INITIAL (unlisted registers, sp and the flags 0 or false) *)
+(* evaluation in the logic, one step at a time, from an initial state that   *)
+(* satisfies ARM_INITIAL (unlisted registers, sp and the flags 0 or false)   *)
 
 let test_logic =
   let regs = itlist (fun (i,v) f ->
