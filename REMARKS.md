@@ -31,6 +31,8 @@ result:
 
 Answer:
 
+Yes, (b)
+
 2. Your description has no safety theorem as input.  Without one the
    rule is not sound unless the native code checks everything that is
    a fault in the semantics: every load and store (2 extra
@@ -43,3 +45,5 @@ Answer:
    (c) Both, as two rules.
 
 Answer:
+
+You are right, there need to be a safety theorem.  Yes, (a)
