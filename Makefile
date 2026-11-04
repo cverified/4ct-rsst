@@ -76,6 +76,15 @@ build/m/%: port/reduce%.c tools/cc.py build/m/wrapper.o $(WRAP)/link.ld \
 	ld -static -T $(WRAP)/link.ld -o $@ build/m/wrapper.o $@.o
 	rm -f $@.o
 
+# human-readable activation conditions of the HOL Light rule ARM_COMPUTE
+doc: doc/armspec.pdf
+
+doc/armspec.pdf: tools/armspec.py hol/arm_rule.ml hol/arm_machine.ml
+	python3 -I tools/armspec.py hol/arm_rule.ml hol/arm_machine.ml \
+	  doc/armspec.tex
+	cd doc && pdflatex -interaction=nonstopmode armspec.tex > /dev/null && \
+	  pdflatex -interaction=nonstopmode armspec.tex > /dev/null
+
 build/fast32: port/reducefast.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<
 
@@ -119,4 +128,4 @@ time: all $(BIG)
 clean:
 	rm -rf build
 
-.PHONY: all check time fast work sweep list clean
+.PHONY: all check time fast work sweep list clean doc

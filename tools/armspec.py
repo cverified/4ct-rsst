@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Write doc/armspec.tex: the activation conditions of ARM_COMPUTE (the
+signature and the theorems that arm_activate checks) in the HOL Light
+syntax a user types, taken from the lists in hol/arm_rule.ml (so the
+document shows exactly what is checked) and the datatype declarations
+in hol/arm_machine.ml.
+
+Usage: armspec.py hol/arm_rule.ml hol/arm_machine.ml doc/armspec.tex
+"""
+
+import re
+import sys
+
+STRING = re.compile(r'"((?:[^"\\]|\\.)*)"|\{\|(.*?)\|\}|(\d+)', re.S)
+
+ORIGIN = {
+    'bool': 'fusion.ml', 'fun': 'fusion.ml', '=': 'fusion.ml',
+    'num': 'nums.ml', 'prod': 'pair.ml', 'list': 'ind_types.ml',
+    'option': 'ind_types.ml',
+    'T': 'bool.ml', 'F': 'bool.ml', '~': 'bool.ml', '/\\': 'bool.ml',
+    '\\/': 'bool.ml', '==>': 'bool.ml', '!': 'bool.ml', '?': 'bool.ml',
+    'COND': 'class.ml', 'NUMERAL': 'nums.ml', 'BIT0': 'nums.ml',
+    'BIT1': 'nums.ml', '_0': 'nums.ml', 'SUC': 'nums.ml',
+    '+': 'arith.ml', '-': 'arith.ml', '*': 'arith.ml', '<': 'arith.ml',
+    'ODD': 'arith.ml', ',': 'pair.ml', 'SOME': 'ind_types.ml',
+    'NONE': 'ind_types.ml', 'CONS': 'ind_types.ml', 'NIL': 'ind_types.ml',
+    'LENGTH': 'lists.ml', 'EL': 'lists.ml'}
+
+GROUPS = [
+    ('Logic', ['=', 'T', 'F', '~', '/\\', '\\/', '==>', '!', '?',
+               'COND']),
+    ('Numbers', ['NUMERAL', 'BIT0', 'BIT1', '_0', 'SUC', '+', '-', '*',
+                 '<', 'ODD']),
+    ('Pairs, options, lists', [',', 'SOME', 'NONE', 'CONS', 'NIL',
+                               'LENGTH', 'EL']),
+    ('Constructors of the instruction types', None),
+    ('Machine constants', ['ARG', 'WADD', 'WSUB', 'HALF', 'BITS', 'SHL',
+                           'SHR', 'CMP', 'VALID', 'INIT', 'READ', 'EXEC',
+                           'STEP', 'RUN'])]
+
+
+def unescape(s):
+    return re.sub(r'\\(.)', r'\1', s)
+
+
+def ocaml_list(src, name, cols=False):
+    """The literals (strings and integers) of the list `let name = ...`,
+    up to the next blank line; with cols, strings come with the column
+    where their text starts in the source."""
+    i = src.index('let %s =' % name)
+    j = src.index('\n\n', i)
+    # join string literals concatenated with ^
+    src = src[:i] + re.sub(r'"\s*\^\s*"', '', src[i:j]) + src[j:]
+    j = src.index('\n\n', i)
+    out = []
+    for m in STRING.finditer(src, i + len('let %s =' % name), j):
+        if m.group(3) is not None:
+            out.append(int(m.group(3)))
+            continue
+        g = 1 if m.group(1) is not None else 2
+        text = unescape(m.group(1)) if g == 1 else m.group(2)
+        col = m.start(g) - (src.rfind('\n', 0, m.start(g)) + 1)
+        out.append((text, col) if cols else text)
+    return out
+
+
+def conjuncts(s):
+    """Number of top-level conjuncts of a statement (a statement that
+    starts with a quantifier is one conjunct: its body extends to the
+    end)."""
+    if s.lstrip().startswith('!'):
+        return 1
+    depth, n = 0, 1
+    for k, c in enumerate(s):
+        if c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        elif depth == 0 and s.startswith('/\\', k):
+            n += 1
+    return n
+
+
+def tex(s):
+    rep = {'\\': r'\textbackslash{}', '_': r'\_', '#': r'\#',
+           '~': r'\textasciitilde{}', '^': r'\textasciicircum{}',
+           '&': r'\&', '%': r'\%', '$': r'\$', '{': r'\{', '}': r'\}'}
+    return ''.join(rep.get(c, c) for c in s)
+
+
+def theorem(label, s, col=0, width=0):
+    """A statement as a theorem, keeping the layout of the source (where
+    its text starts in column col; continuation lines in the source are
+    one column to the left of the text they align with, because of the
+    opening {|)."""
+    lines = s.split('\n')
+    width = max(width, len(label) + 1)
+    out = [label.ljust(width) + '|- ' + lines[0].strip()]
+    for line in lines[1:]:
+        stripped = line.lstrip()
+        ind = len(line) - len(stripped)
+        out.append(' ' * (width + 3 + max(ind - col + 1, 0)) + stripped)
+    return '\n'.join(out)
+
+
+def verbatim(text):
+    return ['\\begin{Verbatim}', text, '\\end{Verbatim}']
+
+
+def main():
+    rule_file, machine_file, out_file = sys.argv[1:4]
+    rule = open(rule_file).read()
+    machine = open(machine_file).read()
+    types = ocaml_list(rule, 'arm_types')
+    types = list(zip(types[0::2], types[1::2]))
+    consts = ocaml_list(rule, 'arm_constants')
+    consts = list(zip(consts[0::2], consts[1::2]))
+    logic = ocaml_list(rule, 'arm_spec_logic')
+    nums = ocaml_list(rule, 'arm_spec_num')
+    defs = ocaml_list(rule, 'arm_spec_defs', True)
+    datatypes = re.findall(r'define_type\s*"(.*?)";;', machine, re.S)
+    ndefs = sum(conjuncts(d) for d, _ in defs)
+    total = len(logic) + len(nums) + ndefs
+    known = {c for _, cs in GROUPS if cs for c in cs}
+    ctor = [c for c, _ in consts if c not in known]
+    tydict = dict(consts)
+    assert set(tydict) == known | set(ctor)
+
+    o = []
+    o += [r'\documentclass[11pt]{article}',
+          r'\usepackage[T1]{fontenc}',
+          r'\usepackage{lmodern}',
+          r'\usepackage[a4paper,margin=2.5cm]{geometry}',
+          r'\usepackage{fancyvrb}',
+          r'\usepackage{longtable}',
+          r'\usepackage{booktabs}',
+          r'\fvset{fontsize=\small}',
+          r'\title{The activation conditions of \texttt{ARM\_COMPUTE}}',
+          r'\author{Generated from \texttt{hol/arm\_rule.ml} by'
+          r' \texttt{tools/armspec.py}}',
+          r'\date{}',
+          r'\begin{document}',
+          r'\maketitle',
+          '']
+    o += [r'\section{The rule}',
+          '',
+          r'The rule \texttt{ARM\_COMPUTE} (in \texttt{hol/arm\_rule.ml},'
+          r' loaded right after \texttt{parser.ml}) runs a machine-code'
+          r' program natively and gives',
+          '']
+    o += verbatim('''   A |- !n. ~(RUN P base size n s = NONE)
+   ------------------------------------------------- ARM_COMPUTE lo len
+   A, ARM_COMPUTATION |- ?n r m.
+     RUN P base size n s = SOME (LENGTH P,r,m) /\\
+     READ r 0 1 k = [v0; ...] /\\ READ m lo 8 len = [w1; ...]''')
+    o += ['', r'where', '']
+    o += verbatim('   s = SOME (0,INIT 0 1 regs,INIT base 8 data)\n'
+                  '   k = LENGTH regs')
+    o += ['',
+          r'and \verb|ARM_COMPUTATION| is defined as \verb|F|, unfolded:',
+          '']
+    o += verbatim('   ARM_COMPUTATION = '
+                  '((\\p. p) = (\\p. (\\x. x) = (\\x. x)))')
+    o += ['',
+          r'so the rule cannot make HOL Light inconsistent.  It is only'
+          r' enabled by',
+          '']
+    o += verbatim('  arm_activate : thm list -> unit')
+    o += ['',
+          r'which checks, at the time it is called:',
+          r'\begin{enumerate}',
+          r'\item the types of Section~\ref{types} exist with the given'
+          r' arities;',
+          r'\item the constants of Section~\ref{constants} exist with the'
+          r' given types (up to renaming of type variables);',
+          r'\item the %d statements of Section~\ref{theorems} have no free'
+          r' variables;' % total,
+          r'\item the argument is a list of %d theorems without'
+          r' hypotheses whose conclusions are, in this order, the'
+          r' statements (up to renaming of bound variables).' % total,
+          r'\end{enumerate}',
+          r'From these theorems and the logic, the theorem the rule'
+          r' returns can in principle be proved by unfolding the run.'
+          r'  The theorems are proved, and the constants defined, much'
+          r' later, by an ordinary file (\texttt{hol/arm\_machine.ml}).'
+          r'  Below, the theorems are shown as a user of HOL Light'
+          r' would see them after having proved them.  The column'
+          r' ``usually from'' says where standard HOL Light defines a'
+          r' type or constant; for the activation only the names, arities,'
+          r' types and theorems matter.',
+          '']
+    o += [r'\section{Types}\label{types}',
+          '',
+          r'\begin{longtable}{lll}',
+          r'\toprule',
+          r'type & arity & usually from\\',
+          r'\midrule']
+    for name, n in types:
+        o.append(r'\texttt{%s} & %d & \texttt{%s}\\'
+                 % (tex(name), n, tex(ORIGIN.get(name, 'arm_machine.ml'))))
+    o += [r'\bottomrule', r'\end{longtable}', '',
+          r'The instruction types, as \texttt{hol/arm\_machine.ml}'
+          r' defines them:', '']
+    for d in datatypes:
+        o += verbatim('  define_type "' + d.replace('\n', '\n  ') + '";;')
+    o += ['', r'\section{Constants}\label{constants}', '']
+    for title, cs in GROUPS:
+        if cs is None:
+            cs = ctor
+        o += [r'\subsection*{%s}' % title, '',
+              r'\begin{longtable}{lp{9.5cm}l}',
+              r'\toprule',
+              r'constant & type & usually from\\',
+              r'\midrule']
+        for c in cs:
+            ty = tex(tydict[c]).replace('->', r'->\allowbreak{}')
+            o.append(r'\texttt{%s} & \raggedright\texttt{:%s} &'
+                     r' \texttt{%s}\\'
+                     % (tex(c), ty,
+                        tex(ORIGIN.get(c, 'arm_machine.ml'))))
+        o += [r'\bottomrule', r'\end{longtable}', '']
+    o += [r'\section{Theorems}\label{theorems}', '',
+          r'\subsection{Logic}', '',
+          r'The definitions of the logical constants, as in'
+          r' \texttt{bool.ml} (where they are the definitions themselves),'
+          r' and the two clauses of the conditional (\texttt{COND} is'
+          r' defined later, in \texttt{class.ml}, with the choice'
+          r' operator).', '']
+    k = 1
+    o += verbatim('\n'.join(theorem('(%d)' % (k + i), s, width=5)
+                            for i, s in enumerate(logic)))
+    k += len(logic)
+    o += ['', r'\subsection{Numbers and lists}', '',
+          r'Standard facts, stated with \verb|_0|, the constant behind'
+          r' the numeral \verb|0| (\verb|0| is \verb|NUMERAL _0|), so that'
+          r' they hold for the constants themselves; in HOL Light they'
+          r' follow from \verb|NUMERAL|, \verb|BIT0_THM|, \verb|BIT1_THM|,'
+          r' \verb|ADD_CLAUSES|, \verb|LENGTH|, \verb|EL|, \verb|ODD| and'
+          r' arithmetic.', '']
+    o += verbatim('\n'.join(theorem('(%d)' % (k + i), s, width=5)
+                            for i, s in enumerate(nums)))
+    k += len(nums)
+    o += ['', r'\subsection{The machine}', '',
+          r'The equations of the machine constants; each block is one'
+          r' statement of \texttt{arm\_spec\_defs}, split into its'
+          r' conjuncts by \texttt{arm\_activate}.'
+          r'  \texttt{hol/arm\_machine.ml}'
+          r' defines the constants by giving exactly these blocks to'
+          r' \texttt{define}.', '']
+    for s, col in defs:
+        n = conjuncts(s)
+        label = '(%d)' % k if n == 1 else '(%d-%d)' % (k, k + n - 1)
+        o += verbatim(theorem(label, s, col, 8))
+        k += n
+    assert k == total + 1
+    o += ['', r'\end{document}', '']
+    open(out_file, 'w').write('\n'.join(o))
+
+
+main()
