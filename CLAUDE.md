@@ -378,7 +378,7 @@ minstr (15 instructions, two-register form, pc = index,
 halted at pc = LENGTH P); state (pc, regs, mem) with regs and
 mem num->num; constants ARG WADD WSUB HALF BITS SHL SHR CMP
 VALID INITMEM EXEC STEP RUN (defined by `define` from the
-spec strings) and MACHINE_ORACLE <=> F.  machine_spec: 22
+spec strings) and ARM_COMPUTATION <=> F.  machine_spec: 22
 theorems about standard num/list constants (phrased with
 _0, proved any way) and the 40 defining equations;
 machine_activate checks a theorem list against it.  Words

@@ -50,7 +50,7 @@ let RUN_6 = time run 6;;
 let final_r,final_m =
   dest_pair (snd (dest_pair (rand (rand (concl RUN_6)))));;
 
-(* what the rule would return (without the hypothesis MACHINE_ORACLE) *)
+(* what the rule would return (without the hypothesis ARM_COMPUTATION) *)
 
 let EXAMPLE_RESULT = prove
  (subst [prog,`P:minstr list`; start,`s:(num#(num->num)#(num->num))option`]

@@ -14,7 +14,7 @@
 (*                                                                           *)
 (*   |- !n. ~(RUN P lo hi n (SOME (0,(\x. 0),INITMEM lo data)) = NONE)       *)
 (*   ---------------------------------------------------------------------- *)
-(*   MACHINE_ORACLE |- ?n r m.                                              *)
+(*   ARM_COMPUTATION |- ?n r m.                                             *)
 (*     RUN P lo hi n (SOME (0,(\x. 0),INITMEM lo data)) =                   *)
 (*     SOME (LENGTH P,r,m) /\ r k1 = v1 /\ ... /\ m a1 = w1 /\ ...           *)
 (*                                                                           *)
@@ -160,7 +160,7 @@ let ARG_DEF,WADD_DEF,WSUB_DEF,HALF_DEF,BITS_DEF,SHL_DEF,SHR_DEF,CMP_DEF,
     [a;b;c;d;e;f;g;h;i;j;k;l;m] -> a,b,c,d,e,f,g,h,i,j,k,l,m
   | _ -> failwith "machine_defs";;
 
-let MACHINE_ORACLE = new_definition `MACHINE_ORACLE <=> F`;;
+let ARM_COMPUTATION = new_definition `ARM_COMPUTATION <=> F`;;
 
 (* ------------------------------------------------------------------------- *)
 (* The theorems for the activation, and the activation itself.              *)
