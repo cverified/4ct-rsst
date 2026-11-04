@@ -25,36 +25,40 @@
 (*                                                                           *)
 (* The rule:                                                                 *)
 (*                                                                           *)
-(*   A |- !s s'. ARM_INITIAL code c regs data b size s /\                    *)
-(*               ARM_STEPS code c b size s s'                                *)
-(*               ==> ARM_HALTED code c s' \/                                 *)
-(*                   ?s''. ARM_STEP code c b size s' s''                     *)
+(*   A |- !c b. ARM_PLACE code size c b ==>                                  *)
+(*              !s s'. ARM_INITIAL code c regs data b size s /\              *)
+(*                     ARM_STEPS code c b size s s'                          *)
+(*                     ==> ARM_HALTED code c s' \/                           *)
+(*                         ?s''. ARM_STEP code c b size s' s''               *)
 (*   ---------------------------------------------- ARM_COMPUTE outs lo len  *)
 (*   A, ARM_COMPUTATION |- ?s s'.                                            *)
-(*     ARM_INITIAL code c regs data b size s /\                              *)
-(*     ARM_STEPS code c b size s s' /\ ARM_HALTED code c s' /\               *)
-(*     ARM_REGS s' [i1,v1; ...] /\ ARM_WORDS s' lo [w1; ...]                 *)
+(*     ARM_INITIAL code c0 regs' data b0 size s /\                           *)
+(*     ARM_STEPS code c0 b0 size s s' /\ ARM_HALTED code c0 s' /\            *)
+(*     ARM_REGS s' [i1,v1; ...] /\ ARM_WORDS s' lo' [w1; ...]                *)
 (*                                                                           *)
-(* where regs is a list of (register, value) pairs, data the initial words   *)
-(* at b (the rest of the data region is 0), outs the registers to report     *)
-(* and lo, len the part of the data memory.  ARM_COMPUTATION is defined as   *)
-(* F, so the rule is trivially sound in HOL Light (no kernel change);        *)
-(* activation is about meaning: from the specified theorems (and the logic)  *)
-(* the result can in principle be proved.                                    *)
+(* The safety theorem is relocatable: it holds for every placement of the    *)
+(* code at c and the data at b allowed by ARM_PLACE (aligned, inside         *)
+(* [65536, 2^40], not overlapping); the rule chooses c0 and b0 itself.       *)
+(* regs is a list of (register, value) pairs and lo an address, both may     *)
+(* be given in terms of c and b (numerals, + and *, for instance x9 = b),    *)
+(* regs' and lo' are their instances; data are the initial words at b (the   *)
+(* rest of the data region is 0), outs the registers to report and len the   *)
+(* number of words at lo.  ARM_COMPUTATION is defined as F, so the rule is   *)
+(* trivially sound in HOL Light (no kernel change); activation is about      *)
+(* meaning: from the specified theorems (and the logic) the result can in    *)
+(* principle be proved.                                                      *)
 (*                                                                           *)
-(* The implementation (prototype): the code words are put at address c, the  *)
-(* data at b, a prologue at c - 4096 sets the registers and jumps to c, and  *)
-(* an epilogue at c + 4 * LENGTH code writes the registers and the           *)
-(* requested memory to stdout; this runs natively in a separate process.     *)
-(* No run-time checks: the safety theorem says that every reachable state    *)
-(* is halted or can step, so only instructions of the subset are executed,   *)
-(* with aligned accesses inside the data region.  The rule rejects (fails    *)
-(* on) words >= 2^64 (code words >= 2^32), registers > 30, contradicting     *)
-(* initial registers, more data than memory, a base b that is not a          *)
-(* multiple of 4096 or below 65536, memory beyond 2^40, a code address c     *)
-(* that is not a multiple of 4096 or not at least 8192 above the data        *)
-(* region, and a requested part of memory that is not aligned or not inside  *)
-(* the data region.                                                          *)
+(* The implementation (prototype): the data are put at b0 = 4 MB, the code   *)
+(* words at c0 above them, a prologue at c0 - 4096 sets the registers and    *)
+(* jumps to c0, and an epilogue at c0 + 4 * LENGTH code writes the           *)
+(* registers and the requested memory to stdout; this runs natively in a     *)
+(* separate process.  No run-time checks: the safety theorem says that       *)
+(* every reachable state is halted or can step, so only instructions of the  *)
+(* subset are executed, with aligned accesses inside the data region.  The   *)
+(* rule rejects (fails on) words >= 2^64 (code words >= 2^32), registers     *)
+(* > 30, contradicting initial registers, more data than memory, memory      *)
+(* beyond 2^40, and a requested part of memory that is not aligned or not    *)
+(* inside the data region.                                                   *)
 (* ========================================================================= *)
 
 #load "unix.cma";;
@@ -148,7 +152,8 @@ let arm_constants =
    "ARM_WORDS","astate->num->num list->bool";
    "ARM_INITIAL",
    "num list->num->(num#num)list->num list->num->num->astate->bool";
-   "ARM_HALTED","num list->num->astate->bool"]
+   "ARM_HALTED","num list->num->astate->bool";
+   "ARM_PLACE","num list->num->num->num->bool"]
 
 (* ------------------------------------------------------------------------- *)
 (* The theorems: the definitions of the logical constants (as in bool.ml),   *)
@@ -321,12 +326,9 @@ let arm_spec_defs =
      then ARM_BFM (ARM_FIELD w 29 2) (ARM_FIELD w 16 6) (ARM_FIELD w 10 6)
             (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
             (ARM_BITMASKS 1 (ARM_FIELD w 10 6) (ARM_FIELD w 16 6) F)
-     else if ARM_FIELD w 24 5 = 16
-     then SOME (Address (ARM_BIT w 31)
-                  (if ARM_BIT w 31
-                   then ARM_SX 33 ((ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2)
-                                   * 4096)
-                   else ARM_SX 21 (ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2))
+     else if ARM_FIELD w 24 5 = 16 /\ ~ARM_BIT w 31
+     then SOME (Address F
+                  (ARM_SX 21 (ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2))
                   (ARM_FIELD w 0 5))
      else if ARM_FIELD w 24 8 = 84 /\ ~ARM_BIT w 4
      then SOME (BranchCond (ARM_SX 21 (ARM_FIELD w 5 19 * 4))
@@ -434,7 +436,12 @@ let arm_spec_defs =
      ARM_PC s = c /\ ARM_REGS s regs /\ ARM_WORDS s b data /\
      (!a. b + 8 * LENGTH data <= a /\ a < b + 8 * size ==> ARM_MEM s a = 0)|};
   {|!code:num list c s.
-     ARM_HALTED code c s <=> ARM_PC s = c + 4 * LENGTH code|}]
+     ARM_HALTED code c s <=> ARM_PC s = c + 4 * LENGTH code|};
+  {|!code:num list size c b. ARM_PLACE code size c b <=>
+     c MOD 4 = 0 /\ b MOD 8 = 0 /\ 65536 <= c /\ 65536 <= b /\
+     c + 4 * LENGTH code <= 1099511627776 /\
+     b + 8 * size <= 1099511627776 /\
+     (b + 8 * size <= c \/ c + 4 * LENGTH code <= b)|}]
 
 let arm_spec_steps =
  ["!code c b size s. ARM_STEPS code c b size s s";
@@ -717,6 +724,14 @@ let arm_run regs code data base size c lo len =
 (* The rule.                                                                 *)
 (* ------------------------------------------------------------------------- *)
 
+(* value of a closed term built from numerals with + and * *)
+
+let rec arm_value tm =
+  match tm with
+    Comb(Comb(Const("+",_),x),y) -> arm_value x +/ arm_value y
+  | Comb(Comb(Const("*",_),x),y) -> arm_value x */ arm_value y
+  | _ -> arm_num tm
+
 let ARM_COMPUTE th outs_tm lo_tm len_tm =
   if not !active then arm_fail "not activated";
   let fail_if b s = if b then arm_fail s in
@@ -724,53 +739,65 @@ let ARM_COMPUTE th outs_tm lo_tm len_tm =
     match strip_comb tm with
       Const(c,_),args when c = name && length args = n -> args
     | _ -> arm_fail ("not " ^ name) in
-  let s,body = try dest_forall (concl th)
-               with Failure _ -> arm_fail "not a forall" in
-  let s',body = try dest_forall body
-                with Failure _ -> arm_fail "not a forall" in
-  let ante,cons = try dest_imp body
-                  with Failure _ -> arm_fail "not an implication" in
-  let ini,steps = try dest_conj ante
-                  with Failure _ -> arm_fail "not a conjunction" in
-  let halted,ex = try dest_disj cons
-                  with Failure _ -> arm_fail "not a disjunction" in
-  let s'',step = try dest_exists ex
-                 with Failure _ -> arm_fail "not an existential" in
-  let code_tm,c_tm,regs_tm,data_tm,b_tm,size_tm =
+  let dest f s tm = try f tm with Failure _ -> arm_fail s in
+  let cv,body = dest dest_forall "not a forall" (concl th) in
+  let bv,body = dest dest_forall "not a forall" body in
+  let place,body = dest dest_imp "not an implication" body in
+  let s,body = dest dest_forall "not a forall" body in
+  let s',body = dest dest_forall "not a forall" body in
+  let ante,cons = dest dest_imp "not an implication" body in
+  let ini,steps = dest dest_conj "not a conjunction" ante in
+  let halted,ex = dest dest_disj "not a disjunction" cons in
+  let s'',step = dest dest_exists "not an existential" ex in
+  let vars = [cv; bv; s; s'; s''] in
+  fail_if (length (setify vars) <> 5) "bound variables not distinct";
+  let code_tm,regs_tm,data_tm,size_tm =
     match app "ARM_INITIAL" 7 ini with
-      [code;c;regs;data;b;size;s0] when s0 = s -> code,c,regs,data,b,size
+      [code;c;regs;data;b;size;s0] when c = cv && b = bv && s0 = s ->
+        code,regs,data,size
     | _ -> arm_fail "ARM_INITIAL" in
-  fail_if (s = s' || s = s'' || s' = s'') "state variables not distinct";
-  fail_if (app "ARM_STEPS" 6 steps <> [code_tm;c_tm;b_tm;size_tm;s;s'])
+  fail_if (app "ARM_PLACE" 4 place <> [code_tm;size_tm;cv;bv]) "ARM_PLACE";
+  fail_if (app "ARM_STEPS" 6 steps <> [code_tm;cv;bv;size_tm;s;s'])
     "ARM_STEPS";
-  fail_if (app "ARM_HALTED" 3 halted <> [code_tm;c_tm;s']) "ARM_HALTED";
-  fail_if (app "ARM_STEP" 6 step <> [code_tm;c_tm;b_tm;size_tm;s';s''])
+  fail_if (app "ARM_HALTED" 3 halted <> [code_tm;cv;s']) "ARM_HALTED";
+  fail_if (app "ARM_STEP" 6 step <> [code_tm;cv;bv;size_tm;s';s''])
     "ARM_STEP";
-  let num_lt bound tm =
-    let n = arm_num tm in
-    if n </ bound then n else arm_fail "number too large" in
-  let w32 = power_num (num 2) (num 32) in
-  let code = Array.map (fun t -> Num.int_of_num (num_lt w32 t))
+  fail_if (not (subset (frees regs_tm) [cv; bv]) ||
+           not (subset (frees lo_tm) [cv; bv]))
+    "registers or requested part not in terms of c and b";
+  let num_lt bound n = if n </ bound then n else arm_fail "number too large" in
+  let w32 = power_num (num 2) (num 32) and w64 = power_num (num 2) (num 64) in
+  let code = Array.map (fun t -> Num.int_of_num (num_lt w32 (arm_num t)))
                (Array.of_list (arm_list code_tm)) in
+  let data = Array.map arm_word (Array.of_list (arm_list data_tm)) in
+  let size = arm_num size_tm and len = arm_num len_tm in
+  let outs = map (fun t -> Num.int_of_num (num_lt (num 31) (arm_num t)))
+               (arm_list outs_tm) in
+  (* the placement: data at 4 MB, the code above it (with room for the       *)
+  (* save area and the prologue just below the code)                         *)
+  let b = power_num (num 2) (num 22) in
+  let top = b +/ num 8 */ size in
+  let c = quo_num (top +/ num 8192 +/ num 65535) (num 65536) */ num 65536 in
+  let limit = power_num (num 2) (num 40) in
+  let ncode = num (4 * Array.length code) in
+  fail_if (num (Array.length data) >/ size) "data too large";
+  fail_if (c +/ ncode +/ num 65536 >/ limit) "memory too large";
+  (* ARM_PLACE code size c b holds for this choice *)
+  fail_if (not (mod_num c (num 4) =/ num 0 && mod_num b (num 8) =/ num 0 &&
+                num 65536 <=/ c && num 65536 <=/ b && c +/ ncode <=/ limit &&
+                top <=/ limit && (top <=/ c || c +/ ncode <=/ b)))
+    "placement";
+  let c_tm = arm_mk_num c and b_tm = arm_mk_num b in
+  let inst = vsubst [c_tm,cv; b_tm,bv] in
+  let regs_tm = inst regs_tm and lo_tm = inst lo_tm in
   let regs = Array.make 31 0L and set = Array.make 31 false in
   List.iter (fun t ->
     let i,v = arm_dest_pair t in
-    let i = Num.int_of_num (num_lt (num 31) i) and v = arm_word v in
+    let i = Num.int_of_num (num_lt (num 31) (arm_num i))
+    and v = arm_int64 (num_lt w64 (arm_value v)) in
     fail_if (set.(i) && regs.(i) <> v) "contradicting registers";
     regs.(i) <- v; set.(i) <- true) (arm_list regs_tm);
-  let data = Array.map arm_word (Array.of_list (arm_list data_tm)) in
-  let outs = map (fun t -> Num.int_of_num (num_lt (num 31) t))
-               (arm_list outs_tm) in
-  let c = arm_num c_tm and b = arm_num b_tm and size = arm_num size_tm in
-  let lo = arm_num lo_tm and len = arm_num len_tm in
-  let top = b +/ num 8 */ size in
-  let limit = power_num (num 2) (num 40) in
-  fail_if (num (Array.length data) >/ size) "data too large";
-  fail_if (b </ num 65536 || not (mod_num b (num 4096) =/ num 0)) "base";
-  fail_if (top >/ limit) "memory too large";
-  fail_if (not (mod_num c (num 4096) =/ num 0) || c </ top +/ num 8192 ||
-           c +/ num (4 * Array.length code) +/ num 65536 >/ limit)
-    "code address";
+  let lo = arm_value lo_tm in
   fail_if (lo </ b || lo +/ num 8 */ len >/ top ||
            not (mod_num lo (num 8) =/ num 0)) "requested part";
   let rs,ws = arm_run regs code data (arm_int64 b) (arm_int64 size)

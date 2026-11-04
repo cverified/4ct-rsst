@@ -19,28 +19,30 @@ ORIGIN = {
     'option': 'ind_types.ml',
     'T': 'bool.ml', 'F': 'bool.ml', '~': 'bool.ml', '/\\': 'bool.ml',
     '\\/': 'bool.ml', '==>': 'bool.ml', '!': 'bool.ml', '?': 'bool.ml',
-    'COND': 'class.ml', 'NUMERAL': 'nums.ml', 'BIT0': 'nums.ml',
+    'COND': 'class.ml', 'LET': 'pair.ml', 'LET_END': 'pair.ml',
+    'NUMERAL': 'nums.ml', 'BIT0': 'nums.ml',
     'BIT1': 'nums.ml', '_0': 'nums.ml', 'SUC': 'nums.ml',
     '+': 'arith.ml', '-': 'arith.ml', '*': 'arith.ml', '<': 'arith.ml',
-    'ODD': 'arith.ml', ',': 'pair.ml', 'SOME': 'ind_types.ml',
+    'ODD': 'arith.ml', '<=': 'arith.ml', 'DIV': 'arith.ml',
+    'MOD': 'arith.ml', 'EXP': 'arith.ml', ',': 'pair.ml', 'FST': 'pair.ml',
+    'SND': 'pair.ml', 'SOME': 'ind_types.ml',
     'NONE': 'ind_types.ml', 'CONS': 'ind_types.ml', 'NIL': 'ind_types.ml',
     'LENGTH': 'lists.ml', 'EL': 'lists.ml'}
 
 GROUPS = [
     ('Logic', ['=', 'T', 'F', '~', '/\\', '\\/', '==>', '!', '?',
-               'COND']),
+               'COND', 'LET', 'LET_END']),
     ('Numbers', ['NUMERAL', 'BIT0', 'BIT1', '_0', 'SUC', '+', '-', '*',
-                 '<', 'ODD']),
-    ('Pairs, options, lists', [',', 'SOME', 'NONE', 'CONS', 'NIL',
-                               'LENGTH', 'EL']),
-    ('Constructors of the instruction types', None),
-    ('Machine constants', ['ARG', 'WADD', 'WSUB', 'HALF', 'BITS', 'SHL',
-                           'SHR', 'CMP', 'VALID', 'INIT', 'READ', 'EXEC',
-                           'STEP', 'RUN'])]
+                 '<', '<=', 'DIV', 'MOD', 'EXP', 'ODD']),
+    ('Pairs, options, lists', [',', 'FST', 'SND', 'SOME', 'NONE', 'CONS',
+                               'NIL', 'LENGTH', 'EL']),
+    ('Constructors of the instruction and state types', None),
+    ('Machine constants', 'ARM_')]
 
 
 def unescape(s):
-    return re.sub(r'\\(.)', r'\1', s)
+    return re.sub(r'\\(.)', lambda m: '\n' if m.group(1) == 'n'
+                  else m.group(1), s)
 
 
 def ocaml_list(src, name, cols=False):
@@ -118,13 +120,15 @@ def main():
     logic = ocaml_list(rule, 'arm_spec_logic')
     nums = ocaml_list(rule, 'arm_spec_num')
     defs = ocaml_list(rule, 'arm_spec_defs', True)
+    steps = ocaml_list(rule, 'arm_spec_steps')
     datatypes = re.findall(r'define_type\s*"(.*?)";;', machine, re.S)
     ndefs = sum(conjuncts(d) for d, _ in defs)
-    total = len(logic) + len(nums) + ndefs
-    known = {c for _, cs in GROUPS if cs for c in cs}
-    ctor = [c for c, _ in consts if c not in known]
+    total = len(logic) + len(nums) + ndefs + len(steps)
+    known = {c for _, cs in GROUPS if isinstance(cs, list) for c in cs}
+    machine = [c for c, _ in consts
+               if c.startswith('ARM_') and c != 'ARM_STATE']
+    ctor = [c for c, _ in consts if c not in known and c not in machine]
     tydict = dict(consts)
-    assert set(tydict) == known | set(ctor)
 
     o = []
     o += [r'\documentclass[11pt]{article}',
@@ -148,16 +152,26 @@ def main():
           r' loaded right after \texttt{parser.ml}) runs a machine-code'
           r' program natively and gives',
           '']
-    o += verbatim('''   A |- !n. ~(RUN P base size n s = NONE)
-   ------------------------------------------------- ARM_COMPUTE lo len
-   A, ARM_COMPUTATION |- ?n r m.
-     RUN P base size n s = SOME (LENGTH P,r,m) /\\
-     READ r 0 1 k = [v0; ...] /\\ READ m lo 8 len = [w1; ...]''')
-    o += ['', r'where', '']
-    o += verbatim('   s = SOME (0,INIT 0 1 regs,INIT base 8 data)\n'
-                  '   k = LENGTH regs')
+    o += verbatim('''   A |- !c b. ARM_PLACE code size c b ==>
+              !s s'. ARM_INITIAL code c regs data b size s /\\
+                     ARM_STEPS code c b size s s'
+                     ==> ARM_HALTED code c s' \\/
+                         ?s''. ARM_STEP code c b size s' s''
+   ------------------------------------------------ ARM_COMPUTE outs lo len
+   A, ARM_COMPUTATION |- ?s s'.
+     ARM_INITIAL code c0 regs' data b0 size s /\\
+     ARM_STEPS code c0 b0 size s s' /\\ ARM_HALTED code c0 s' /\\
+     ARM_REGS s' [i1,v1; ...] /\\ ARM_WORDS s' lo' [w1; ...]''')
     o += ['',
-          r'and \verb|ARM_COMPUTATION| is defined as \verb|F|, unfolded:',
+          r'The program \verb|code| is a list of AArch64 instruction words'
+          r' (instruction $k$ at address $c + 4k$), \verb|data| are the'
+          r' initial words of the data memory at $b$ (the rest of its'
+          r' \verb|size| words is 0), \verb|regs| gives initial registers.'
+          r'  The safety theorem holds for every placement allowed by'
+          r' \verb|ARM_PLACE|; the rule chooses $c_0$ and $b_0$ itself, and'
+          r' \verb|regs| and \verb|lo| may be given in terms of $c$ and $b$'
+          r" (\verb|regs'|, \verb|lo'| are their instances)."
+          r'  \verb|ARM_COMPUTATION| is defined as \verb|F|, unfolded:',
           '']
     o += verbatim('   ARM_COMPUTATION = '
                   '((\\p. p) = (\\p. (\\x. x) = (\\x. x)))')
@@ -207,8 +221,10 @@ def main():
     for title, cs in GROUPS:
         if cs is None:
             cs = ctor
+        elif cs == 'ARM_':
+            cs = machine
         o += [r'\subsection*{%s}' % title, '',
-              r'\begin{longtable}{lp{9.5cm}l}',
+              r'\begin{longtable}{lp{8.5cm}l}',
               r'\toprule',
               r'constant & type & usually from\\',
               r'\midrule']
@@ -223,9 +239,9 @@ def main():
           r'\subsection{Logic}', '',
           r'The definitions of the logical constants, as in'
           r' \texttt{bool.ml} (where they are the definitions themselves),'
-          r' and the two clauses of the conditional (\texttt{COND} is'
+          r' the two clauses of the conditional (\texttt{COND} is'
           r' defined later, in \texttt{class.ml}, with the choice'
-          r' operator).', '']
+          r' operator), and the equations of \texttt{let} and of pairs.', '']
     k = 1
     o += verbatim('\n'.join(theorem('(%d)' % (k + i), s, width=5)
                             for i, s in enumerate(logic)))
@@ -252,6 +268,13 @@ def main():
         label = '(%d)' % k if n == 1 else '(%d-%d)' % (k, k + n - 1)
         o += verbatim(theorem(label, s, col, 8))
         k += n
+    o += ['', r'\subsection{Steps}', '',
+          r'Only the introduction rules of \texttt{ARM\_STEPS} (which'
+          r' \texttt{hol/arm\_machine.ml} defines inductively, as the'
+          r' reflexive transitive closure of \texttt{ARM\_STEP}).', '']
+    o += verbatim('\n'.join(theorem('(%d)' % (k + i), st, width=8)
+                            for i, st in enumerate(steps)))
+    k += len(steps)
     assert k == total + 1
     o += ['', r'\end{document}', '']
     open(out_file, 'w').write('\n'.join(o))

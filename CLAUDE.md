@@ -514,6 +514,8 @@ as + ld 0.03 s, the rest of the rule 0.3 s, loading the .hol file
 (parsing 2934 instructions, 93k data words) 2.1 s; straight
 r0 = 0, flag 0, native 71.9 s.  Without a free scratch
 register (push/pop on every JumpReg) the sweep took 53.2 s.
+Whenever the activation set (signature or statements in
+arm_rule.ml) changes, run `make doc` (the user asked for this).
 `make doc` writes doc/armspec.pdf (tools/armspec.py: the
 signature and the 74 theorems in HOL Light input syntax,
 generated from the lists in arm_rule.ml, so it shows exactly

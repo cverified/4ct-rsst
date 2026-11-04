@@ -1334,47 +1334,24 @@ def print_arm(code):
 def print_hol(code, size, flag, data):
     """The program for the HOL Light rule ARM_COMPUTE (hol/arm_rule.ml): the
     memory size in words, the index of the overflow flag, the number of
-    instructions and the instructions (labels resolved to indices, halt
-    is the end), the number of data words and the data, one per line."""
-    code = [('jump', 'f_main')] + code
-    where, n = {}, 0
-    for ins in code:
-        if ins[0] == 'label':
-            where[ins[1]] = n
-        else:
-            n += 1
-    where['halt'] = n
-    cond = {'eq': 'Equal', 'ne': 'NotEqual', 'lo': 'Lower',
-            'hs': 'NotLower', 'tst': 'Test', 'ntst': 'NotTest'}
-
-    def o(x):
-        assert x[0] == 'reg' or 0 <= x[1] <= MASK, x
-        return '(%s %d)' % ('Reg' if x[0] == 'reg' else 'Imm', x[1])
-    out = [str(size), str(flag), str(n)]
-    for ins in code:
-        op = ins[0]
-        if op == 'label':
-            continue
-        if op == 'const':
-            out.append('Const %d %d' % ins[1:])
-        elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
-            out.append('%s %d %s' % (op.capitalize(), ins[1], o(ins[2])))
-        elif op == 'mov':
-            out.append('Mov %d %d' % ins[1:])
-        elif op in ('load', 'store'):
-            out.append('%s %d %d %d' % (op.capitalize(), ins[1], ins[2],
-                                         ins[3] & MASK))
-        elif op == 'jump':
-            out.append('Jump %d' % where[ins[1]])
-        elif op == 'jcmp':
-            out.append('JumpCmp %s %d %s %d' % (cond[ins[1]], ins[2],
-                                                o(ins[3]), where[ins[4]]))
-        elif op == 'loc':
-            out.append('Loc %d %d' % (ins[1], where[ins[2]]))
-        elif op == 'jumpreg':
-            out.append('JumpReg %d' % ins[1])
-        else:
-            raise AssertionError(ins)
+    instruction words and the words (the AArch64 code assembled by as,
+    starting with a branch to main; halt is the address just after the
+    code), the number of data words and the data, one per line."""
+    import os
+    import struct
+    import subprocess
+    import tempfile
+    lines = ['  .text', '  b f_main'] + print_arm(code) + ['halt:']
+    with tempfile.TemporaryDirectory() as d:
+        src, obj, bin = (os.path.join(d, f) for f in ('h.s', 'h.o', 'h.bin'))
+        open(src, 'w').write('\n'.join(lines) + '\n')
+        subprocess.run(['as', '-o', obj, src], check=True)
+        subprocess.run(['objcopy', '-O', 'binary', '-j', '.text', obj, bin],
+                       check=True)
+        raw = open(bin, 'rb').read()
+    words = struct.unpack('<%dI' % (len(raw) // 4), raw)
+    out = [str(size), str(flag), str(len(words))]
+    out += [str(w) for w in words]
     out.append(str(len(data)))
     out += [str(x) for x in data]
     return '\n'.join(out) + '\n'

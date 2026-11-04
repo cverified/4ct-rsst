@@ -44,7 +44,7 @@ main:
   bfi x11, x1, #4, #4
   ubfx x12, x1, #8, #8
   adr x13, main
-  adrp x14, main
+  adr x14, func
   sub x13, x13, x14
   str x1, [x0]
   str x2, [x0, #8]
@@ -124,9 +124,9 @@ main:
 
 let test_code = arm_assemble test_text;;
 
-let test_c = 1048576 and test_b = 65536 and test_size = 16;;
+let test_size = 16;;
 
-let test_regs = [0,test_b; 1,7; 30,12345];;
+let test_regs = [`0`,`b:num`; `1`,`7`; `30`,`12345`];;
 
 let test_data = [3; 4];;
 
@@ -134,39 +134,43 @@ let test_outs = 0--30;;
 
 let num_list l = mk_list(map mk_small_numeral l,`:num`);;
 
-let pair_list l =
-  mk_list(map (fun (i,v) -> mk_pair(mk_small_numeral i,mk_small_numeral v))
-            l,`:num#num`);;
+let code_tm = num_list test_code and size_tm = mk_small_numeral test_size;;
 
-let code_tm = num_list test_code
-and c_tm = mk_small_numeral test_c and b_tm = mk_small_numeral test_b
-and size_tm = mk_small_numeral test_size;;
-
-(* the rule, with the safety theorem assumed *)
+(* the rule, with the (relocatable) safety theorem assumed *)
 
 let test_safe = subst
-  [code_tm,`code:num list`; c_tm,`c:num`;
-   pair_list test_regs,`regs:(num#num)list`;
-   num_list test_data,`data:num list`; b_tm,`b:num`; size_tm,`size:num`]
-  `!s s'. ARM_INITIAL code c regs data b size s /\
-          ARM_STEPS code c b size s s'
-          ==> ARM_HALTED code c s' \/ ?s''. ARM_STEP code c b size s' s''`;;
+  [code_tm,`code:num list`;
+   mk_list(map mk_pair test_regs,`:num#num`),`regs:(num#num)list`;
+   num_list test_data,`data:num list`; size_tm,`size:num`]
+  `!c b. ARM_PLACE code size c b ==>
+         !s s'. ARM_INITIAL code c regs data b size s /\
+                ARM_STEPS code c b size s s'
+                ==> ARM_HALTED code c s' \/
+                    ?s''. ARM_STEP code c b size s' s''`;;
 
 let TEST_COMPUTED =
-  ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) b_tm size_tm;;
+  ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) `b:num` size_tm;;
 
-let test_rule =
+(* the placement chosen by the rule, and the results *)
+
+let test_c,test_b,test_rule =
   let _,body = strip_exists (concl TEST_COMPUTED) in
   match conjuncts body with
-    [_; _; _; r; m] -> rand r, rand m
+    [ini; _; _; r; m] ->
+      (match snd (strip_comb ini) with
+         [_; c; _; _; b; _; _] -> dest_small_numeral c,dest_small_numeral b,
+                                  (rand r,rand m)
+       | _ -> failwith "test_rule")
   | _ -> failwith "test_rule";;
+
+let c_tm = mk_small_numeral test_c and b_tm = mk_small_numeral test_b;;
 
 (* evaluation in the logic, one step at a time, from an initial state that *)
 (* satisfies ARM_INITIAL (unlisted registers, sp and the flags 0 or false) *)
 
 let test_logic =
   let regs = itlist (fun (i,v) f ->
-               mk_cond(mk_eq(`i:num`,mk_small_numeral i),mk_small_numeral v,f))
+               mk_cond(mk_eq(`i:num`,i),subst [b_tm,`b:num`] v,f))
                test_regs `0` in
   let mem = itlist (fun (k,v) f ->
                mk_cond(mk_eq(`a:num`,mk_small_numeral (test_b + 8 * k)),
