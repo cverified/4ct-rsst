@@ -459,9 +459,13 @@ hol/reduce.ml: cc_compute on the output of cc.py --hol
 (make builds build/m/NAME.hol: memory size, flag index,
 instructions with labels resolved, data), safety theorem
 assumed, x9 = base, x10 = end of the array.  Results (base
-4194304): sweeppacked r0 = 0, flag 0; native run 47.4 s
-(standalone binary 46.8 s), writing files 0.05 s, as + ld
-0.03 s, the rest of the rule 0.26 s, loading the .hol file
+4194304): sweeppacked r0 = 0, flag 0.  Back to back on a
+quiet machine: standalone binary 44.6 and 45.5 s wall, the
+rule's native run 50.0 s in between (about 10% slower: the
+rule's code differs, mainly JumpReg through a branch table,
+since Loc values are indices; the earlier 47.4 against 46.8 s
+were measured at different times); writing files 0.06 s,
+as + ld 0.03 s, the rest of the rule 0.3 s, loading the .hol file
 (parsing 2934 instructions, 93k data words) 2.1 s; straight
 r0 = 0, flag 0, native 71.9 s.  Without a free scratch
 register (push/pop on every JumpReg) the sweep took 53.2 s.
