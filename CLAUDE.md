@@ -442,6 +442,12 @@ Redesign decided with the user (after the prototype below):
   the scratchpad (common/Import only, no INCLUDES); hol
   < dump.sml prints its definitions; HOL4 can evaluate it, so
   it can serve as an oracle for testing the transliteration.
+- Decided: in the simple layer the code is separate (a list of
+  32-bit instruction words, instruction k at address c + 4k;
+  any other pc is a fault) and data memory is 64-bit words
+  with aligned 8-byte accesses only; first the simple layer
+  with the rule, cc.py, example, tests and the 4CT run, then
+  the faithful arm8 layer and the relation.
 - Consequences: the rule needs no assembler (it runs the
   code bytes; the assembler, cc.py + as, is untrusted), the
   state has X0-X30, pc, flags, byte memory with an allowed
