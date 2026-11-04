@@ -1,46 +1,54 @@
 # Open questions
 
-Redesign of the semantics of ARM_COMPUTE to be as close as possible to
-CakeML's, as you asked.  CakeML has two relevant levels: asmSem/
-targetSem (pc a byte address, jumps by byte offsets, byte memory, and
-each step requires the encoding `c.encode i` of the instruction to be
-in memory, so the encoder is part of the semantics), and labSem (the
-semantics of labLang, the level of our programs: pc an instruction
-index skipping labels, jumps to labels `Lab n1 n2` in sections, values
-`Word w | Loc n1 n2` where code pointers are symbolic and arithmetic on
-them is an error, word-addressed memory with a `mem_domain`, explicit
-`Halt`, `evaluate` with a clock giving `TimeOut`, `Error` or
-`Halt ...`, instructions in CakeML's three-register `asm` form, move =
-`Or r1 r2 (Reg r2)`).
+Your answers (ARM machine code directly, `:64 word`, relational style
+with the reported registers as a parameter) are now in CLAUDE.md.  A
+proposal for the new interface, and what I need to know for it:
 
-1. Which level?  (a) labSem, cut down to our subset (no FFI, code
-   buffer, Install, floating point; the state only regs, mem,
-   mem_domain, pc, code, clock).  The definitions would transliterate
-   CakeML's, programs are labLang (sections, labels), and since code
-   pointers are symbolic, the native code can use real addresses (adr/br
-   as in cc.py: no jump table, the 10% goes away).  The Candle proof
-   would rest on CakeML's lab_to_target correctness.  I recommend (a).
-   (b) asmSem/targetSem with byte addresses: the AArch64 encoder (bytes
-   of each instruction) becomes part of the specification.
+    A |- !s s'. INITIAL code c regs data b size s /\ STEPS s s'
+                ==> HALTED c code s' \/ ?s''. STEP s' s''
+    ------------------------------------------------ ARM_COMPUTE outs
+    A, ARM_COMPUTATION |- ?s s'.
+      INITIAL code c regs data b size s /\ STEPS s s' /\
+      HALTED c code s' /\
+      s'.X i1 = w1 /\ ... /\ READ s'.mem lo len = [v1; ...]
+
+- `code`: the machine code, a list of 32-bit instruction words, at
+  address `c` (pc = c initially)
+- `regs`: the initial values of some registers (the others are
+  unconstrained, so they are not mentioned)
+- `data`: the initial contents of memory at address `b`, `size` bytes
+  of memory there are allowed (the rest of it unconstrained); code and
+  data are the only allowed memory
+- `STEP` the step relation of the ISA fragment (a stuck state is a
+  fault), `STEPS` its reflexive transitive closure
+- `outs`: which registers and which part of memory to report
+
+1. Which ISA model to transliterate?  (a) HOL4's L3 arm8 model, what
+   CakeML's compiler/encoders/arm8 is verified against.  (b) The
+   ASL-derived arm8 (CakeML's arm8_asl, generated from ARM's official
+   specification).  (c) s2n-bignum's AArch64 model, which is already in
+   HOL Light, but is not CakeML's.  Neither HOL4 nor s2n-bignum is on
+   this machine; for (a) or (b) I would clone the HOL4 (and for (b)
+   the ASL model) sources to read them.  I suggest (a), cut down to the
+   instructions of our subset: movz/movk, orr (mov), add/sub, and/orr/
+   eor (immediate and register), lsl/lsr (ubfm and lslv/lsrv),
+   ldr/str/ldur/stur (64 bit), b, b.cond, cmp/tst (subs/ands to xzr),
+   adr, br.
 
 Answer:
 
-2. Words.  (a) HOL Light's `:64 word` (Library/words.ml, as in
-   s2n-bignum), closest to CakeML's `'a word` (or `:N word` with the
-   width a parameter); the activation then needs the facts about
-   word_add, word_and, ... that the manual proof uses.  (b) Keep nums
-   below 2^64 with our own WADD, BITS, ... (simpler specification,
-   further from CakeML).  I lean to (a).
+2. When is a state halted?  (a) pc = the address just after the code
+   (as now: "jump to the end").  (b) pc = the initial value of X30, so
+   the code is a function that returns with `ret` (s2n-bignum's
+   convention).  I suggest (a).
 
 Answer:
 
-3. Final registers in the result.  With symbolic code pointers a
-   register may hold a `Loc` at the end (cc.py's link register does),
-   and the native value (an address) does not say which.  (a) Report
-   only memory (registers stay in the theorem only through the initial
-   state); (b) report registers too, but the safety theorem must then
-   also say that the reported registers hold words at Halt (a
-   postcondition of the partial triple); (c) report each register as
-   `Word v` or "some Loc".  I'd take (a), or (b) if you want registers.
+3. The addresses `c` and `b`: (a) numbers in the theorem (the rule
+   chooses them, as now with base); (b) existentially quantified, so
+   the theorem does not depend on where the native run put the code
+   and the data (but then registers pointing into the data can only be
+   described relative to `b`, which needs regs given as expressions in
+   `b`).  I suggest (a).
 
 Answer:

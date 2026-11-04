@@ -410,7 +410,28 @@ aligned words of [base, base + 8 * size), shift count >= 64,
 pc > LENGTH P.  Recursive calls must not occur in both
 branches of an `if` (rewriting then blows up).
 
-Interface of the rule (decided with the user):
+Redesign decided with the user (after the prototype below):
+- The rule is about ARM machine code directly: its semantics
+  is (a fragment of) an AArch64 ISA model, as close as
+  possible to the ones CakeML is verified against (HOL4's
+  L3 arm8 model used by compiler/encoders/arm8, or the
+  ASL-derived arm8_asl), not labLang or our own instruction
+  type.  The x86 portability of the subset is "for morals".
+- Words are HOL Light's `:64 word` (Library/words.ml); the
+  activation set is extended with the facts needed.
+- Relational style (possibly non-deterministic semantics):
+  the result says there exists an initial state with given
+  properties (memory part, registers) that reaches a halted
+  state with given properties; which final registers are
+  reported is a parameter, like the part of memory.
+- Consequences: the rule needs no assembler (it runs the
+  code bytes; the assembler, cc.py + as, is untrusted), the
+  state has X0-X30, pc, flags, byte memory with an allowed
+  domain, the spec has a decoder for the instruction words
+  of the subset, the safety theorem says every reachable
+  state is halted or has a successor.
+
+Interface of the rule (decided with the user, prototype):
 
     A |- !n. ~(RUN P base size n s = NONE)
     ------------------------------------------ ARM_COMPUTE lo len
