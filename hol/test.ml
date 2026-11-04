@@ -1,102 +1,199 @@
 (* ========================================================================= *)
-(* Test of ARM_COMPUTE: a program with every instruction and every way of    *)
-(* encoding immediates and offsets, run by the rule (with the safety         *)
-(* theorem assumed) and evaluated in the logic step by step; the registers   *)
-(* and the memory must agree, with and without a free scratch register.      *)
+(* Test of ARM_COMPUTE: a program with every instruction form of the subset *)
+(* (assembled by GNU as), run by the rule with the safety theorem assumed   *)
+(* and evaluated in the logic step by step from an initial state that       *)
+(* satisfies ARM_INITIAL; the registers and the memory must agree.          *)
 (* ========================================================================= *)
 
-needs "example.ml";;
+needs "arm_tools.ml";;
 
-let test_base = `65536` and test_size = `8`;;
+let test_text = {|
+  b main
+func:
+  add x24, x24, #5
+  ret
+func2:
+  add x24, x24, #100
+  ret
+main:
+  movz x1, #0x1234, lsl #16
+  movk x1, #0xabcd, lsl #48
+  movk x1, #0x5a3c
+  movn x2, #5
+  add x3, x1, #4095
+  sub x3, x3, #1, lsl #12
+  adds xzr, x3, #7
+  subs x4, x3, x1
+  add x4, x4, x2, lsl #3
+  cmp x4, #0
+  and x5, x1, #0xff00
+  orr x6, xzr, x1
+  eor x7, x6, x5, ror #4
+  bic x7, x7, x1
+  tst x7, #1
+  ands x8, x7, x5, lsr #2
+  lsl x9, x1, #12
+  lsr x9, x9, #3
+  asr x9, x9, #1
+  mov x19, #7
+  lsl x10, x1, x19
+  lsr x10, x10, x19
+  asr x20, x2, x19
+  ror x21, x1, x19
+  sbfx x11, x1, #4, #9
+  bfi x11, x1, #4, #4
+  ubfx x12, x1, #8, #8
+  adr x13, main
+  adrp x14, main
+  sub x13, x13, x14
+  str x1, [x0]
+  str x2, [x0, #8]
+  ldr x15, [x0, #8]
+  add x22, x0, #64
+  stur x3, [x22, #-40]
+  ldur x16, [x0, #24]
+  add sp, x0, #32
+  str x4, [sp, #8]
+  ldr x17, [sp, #8]
+  mov x18, sp
+  mov x23, #0
+  mov x25, #1
+  cmp x1, x2
+  b.eq 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.ne 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.hs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.lo 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.mi 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.pl 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.vs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.vc 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.hi 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.ls 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.ge 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.lt 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.gt 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.le 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  cmp x2, x1
+  b.gt 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.al 1f
+  orr x23, x23, x25
+1:
+  mov x24, #0
+  bl func
+  adr x26, func2
+  blr x26
+  adr x27, 2f
+  br x27
+  add x24, x24, #1000
+2:
+  str x5, [x0, #40]
+  str x7, [x0, #48]
+  str x11, [x0, #56]
+  str x23, [x0, #64]
+|};;
 
-(* the program, built from strings; a target "+n" is the index of the        *)
-(* instruction plus n                                                        *)
+let test_code = arm_assemble test_text;;
 
-let test_code =
-  let big = "1311768467463790320" in
-  let m1 = "18446744073709551615" and m2 = "18446744073709551614"
-  and m3 = "18446744073709551613" and m5 = "18446744073709551611"
-  and m256 = "18446744073709551360" and m4096 = "18446744073709547520" in
-  let cmp c s a = ["JumpCmp " ^ c ^ " " ^ s ^ " (" ^ a ^ ") +2";
-                   "Add 8 (Imm 1)"; "Lsl 8 (Imm 1)"] in
-  ["Const 2 " ^ big; "Mov 3 2";
-   "Add 3 (Imm 4095)"; "Add 3 (Imm 20480)"; "Add 3 (Imm " ^ m1 ^ ")";
-   "Add 3 (Imm " ^ m4096 ^ ")"; "Add 3 (Imm 123456789)";
-   "Sub 3 (Imm 7)"; "Sub 3 (Imm " ^ m2 ^ ")"; "Sub 3 (Imm 99999999)";
-   "Sub 3 (Reg 2)"; "Store 3 0 0";
-   "And 2 (Imm 65280)"; "Or 2 (Imm 74565)"; "Xor 2 (Reg 3)";
-   "Store 2 0 8";
-   "Const 1 4"; "Mov 4 3"; "Lsl 4 (Reg 1)"; "Lsr 3 (Imm 3)";
-   "Lsl 4 (Imm 31)"; "Lsr 2 (Reg 1)"; "Store 4 0 16"; "Store 3 0 24";
-   "Load 5 0 24"; "Add 0 (Imm 296)"; "Load 6 0 " ^ m256;
-   "Sub 0 (Imm 296)"; "Const 7 65436"; "Store 2 7 140";
-   "Const 7 1"; "Store 5 7 65543"; "Load 7 7 65551";
-   "Const 9 5"; "Const 10 " ^ m3; "Const 5 3"] @
-  cmp "Equal" "5" "Imm 3" @ cmp "NotEqual" "5" "Imm 3" @
-  cmp "Lower" "5" ("Imm " ^ m5) @ cmp "NotLower" "10" ("Imm " ^ m5) @
-  cmp "Lower" "5" "Reg 9" @ cmp "NotLower" "9" "Reg 5" @
-  cmp "Equal" "10" ("Imm " ^ m3) @ cmp "Lower" "9" "Imm 4096" @
-  cmp "Test" "5" "Imm 2" @ cmp "NotTest" "5" "Imm 5" @
-  cmp "Test" "10" "Imm 12345" @ cmp "NotTest" "9" "Reg 5" @
-  cmp "Lower" "5" "Imm 1000000" @
-  ["JumpCmp Equal 5 (Imm 4) 1000";
-   "Loc 0 +3"; "JumpReg 0"; "Add 8 (Imm 1000)";
-   "Const 0 65536"; "Loc 11 +3"; "JumpReg 11"; "Add 8 (Imm 1000)";
-   "Store 8 0 32"; "Jump +2"; "Add 8 (Imm 1000)"; "Store 8 0 48"];;
+let test_c = 1048576 and test_b = 65536 and test_size = 16;;
 
-(* the same with an unreachable block mentioning all registers, so that      *)
-(* the rule has no free scratch register                                     *)
+let test_regs = [0,test_b; 1,7; 30,12345];;
 
-let test_code_full =
-  "Jump +20" :: map (fun i -> Printf.sprintf "Mov %d %d" i i) (12--30) @
-  test_code;;
+let test_data = [3; 4];;
 
-let test_mk_prog code =
-  let rel i s =
-    match String.index_opt s '+' with
-      None -> s
-    | Some j -> String.sub s 0 j ^
-                string_of_int (i + int_of_string
-                  (String.sub s (j + 1) (String.length s - j - 1))) in
-  let tms = map parse_term
-    (List.mapi (fun i s -> rel i s) code) in
-  mk_list(tms,`:minstr`);;
+let test_outs = 0--30;;
 
-let test_prog = test_mk_prog test_code;;
+let num_list l = mk_list(map mk_small_numeral l,`:num`);;
 
-let test_regs = `[65536; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0]`;;
+let pair_list l =
+  mk_list(map (fun (i,v) -> mk_pair(mk_small_numeral i,mk_small_numeral v))
+            l,`:num#num`);;
 
-let test_start = mk_comb(`SOME:num#(num->num)#(num->num)->
-                                (num#(num->num)#(num->num))option`,
-  mk_pair(`0`, mk_pair(mk_comb(`INIT 0 1`, test_regs),
-                       mk_comb(`INIT 65536 8`, `[] : num list`))));;
+let code_tm = num_list test_code
+and c_tm = mk_small_numeral test_c and b_tm = mk_small_numeral test_b
+and size_tm = mk_small_numeral test_size;;
 
-(* evaluation in the logic, one STEP at a time; the registers and memory     *)
+(* the rule, with the safety theorem assumed *)
 
-let test_logic prog =
-  let len = length (dest_list prog) in
-  let rec go s k =
-    if k > 1000 then failwith "test_logic: no halt" else
-    let th = EVAL_CONV (list_mk_comb(`STEP`,
-                          [prog; test_base; test_size; s])) in
-    let s' = rhs (concl th) in
-    let pc = dest_small_numeral (fst (dest_pair (rand s'))) in
-    if pc = len then s' else go s' (k + 1) in
-  let r,m = dest_pair (snd (dest_pair (rand (go test_start 0)))) in
-  rhs (concl (EVAL_CONV (list_mk_comb(`READ`,[r; `0`; `1`; `12`])))),
-  rhs (concl (EVAL_CONV (list_mk_comb(`READ`,[m; `65536`; `8`; `8`]))));;
+let test_safe = subst
+  [code_tm,`code:num list`; c_tm,`c:num`;
+   pair_list test_regs,`regs:(num#num)list`;
+   num_list test_data,`data:num list`; b_tm,`b:num`; size_tm,`size:num`]
+  `!s s'. ARM_INITIAL code c regs data b size s /\
+          ARM_STEPS code c b size s s'
+          ==> ARM_HALTED code c s' \/ ?s''. ARM_STEP code c b size s' s''`;;
 
-let test_rule test_prog =
-  let safe = mk_forall(`n:num`, mk_neg(mk_eq(list_mk_comb(`RUN`,
-    [test_prog; test_base; test_size; `n:num`; test_start]),
-    `NONE:(num#(num->num)#(num->num))option`))) in
-  let th = ARM_COMPUTE (ASSUME safe) `65536` `8` in
-  let _,body = strip_exists (concl th) in
+let TEST_COMPUTED =
+  ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) b_tm size_tm;;
+
+let test_rule =
+  let _,body = strip_exists (concl TEST_COMPUTED) in
   match conjuncts body with
-    [_; r; m] -> rhs r, rhs m
+    [_; _; _; r; m] -> rand r, rand m
   | _ -> failwith "test_rule";;
 
+(* evaluation in the logic, one step at a time, from an initial state that *)
+(* satisfies ARM_INITIAL (unlisted registers, sp and the flags 0 or false) *)
+
+let test_logic =
+  let regs = itlist (fun (i,v) f ->
+               mk_cond(mk_eq(`i:num`,mk_small_numeral i),mk_small_numeral v,f))
+               test_regs `0` in
+  let mem = itlist (fun (k,v) f ->
+               mk_cond(mk_eq(`a:num`,mk_small_numeral (test_b + 8 * k)),
+                       mk_small_numeral v,f))
+               (List.mapi (fun k v -> k,v) test_data) `0` in
+  let s0 = list_mk_comb(`ARM_STATE`,
+             [c_tm; mk_abs(`i:num`,regs); `0`; `F`; `F`; `F`; `F`;
+              mk_abs(`a:num`,mem)]) in
+  let halt = test_c + 4 * length test_code in
+  let ev t = rhs (concl (ARM_EVAL_CONV t)) in
+  let rec go s k =
+    if k > 1000 then failwith "test_logic: no halt" else
+    let pc = dest_small_numeral (ev (mk_comb(`ARM_PC`,s))) in
+    if pc = halt then s,k else
+    match ev (list_mk_comb(`ARM_EXEC`,
+                [b_tm; size_tm; list_mk_comb(`ARM_FETCH`,
+                  [code_tm; c_tm; mk_comb(`ARM_PC`,s)]); s])) with
+      Comb(Const("SOME",_),s') -> go s' (k + 1)
+    | t -> failwith ("test_logic: " ^ string_of_term t) in
+  let s,k = go s0 0 in
+  let reg i = ev (list_mk_comb(`ARM_REG`,[s; mk_small_numeral i])) in
+  let mem a = ev (list_mk_comb(`ARM_MEM`,[s; mk_small_numeral a])) in
+  k,
+  mk_list(map (fun i -> mk_pair(mk_small_numeral i,reg i)) test_outs,
+          `:num#num`),
+  mk_list(map (fun j -> mem (test_b + 8 * j)) (0--(test_size - 1)),`:num`);;
+
 let test_ok =
-  let full = test_mk_prog test_code_full in
-  test_logic test_prog = test_rule test_prog &&
-  test_logic full = test_rule full;;
+  let _,r,m = test_logic in
+  test_rule = (r,m);;

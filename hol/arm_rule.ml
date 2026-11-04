@@ -8,50 +8,53 @@
 (* rule.  The constants are not defined here: that is done much later, by    *)
 (* any file that proves exactly these statements (hol/arm_machine.ml).       *)
 (* Until then the statements are only strings; arm_activate parses them,     *)
-(* when the constants exist.                                                 *)
+(* when the constants exist.  This file uses only fusion.ml and the syntax   *)
+(* functions up to parser.ml.                                                *)
 (*                                                                           *)
-(* The semantics: a program is a list of instructions; the pc is an index    *)
-(* in that list and pc = LENGTH P means halted.  Registers and memory are    *)
-(* functions from num to num (words are numbers below 2^64); memory is in    *)
-(* bytes, only the aligned words in [base, base + 8 * size) may be           *)
-(* accessed.  STEP gives NONE (fault) on an access outside that range, a     *)
-(* shift by 64 or more, and a pc beyond the end; a halted state steps to     *)
-(* itself.  INIT a d l is the function with the values l at a, a + d, ...    *)
-(* and 0 elsewhere; READ f a d n is the list of the n values of f at a,      *)
-(* a + d, ...                                                                *)
+(* The semantics (the simple layer: everything is a num): a program is a     *)
+(* list of AArch64 instruction words of a subset, instruction k at address   *)
+(* c + 4k; any other pc is a fault.  The state (ARM_STATE pc reg sp n z c v  *)
+(* mem) has the pc, the registers X0-X30 (reg i), the stack pointer, the     *)
+(* flags and the data memory (mem a is the 64-bit word at the aligned        *)
+(* address a).  Loads and stores must be aligned and inside the data region  *)
+(* [b, b + 8 * size).  ARM_DECODE gives the instruction of a word of the     *)
+(* subset (same fields as the L3 arm8 model, 64-bit only), ARM_RUN executes  *)
+(* it, ARM_STEP is the step relation, ARM_STEPS its reflexive transitive     *)
+(* closure (only its two introduction rules are specified).  A state is      *)
+(* halted when the pc is just after the code.                                *)
 (*                                                                           *)
 (* The rule:                                                                 *)
 (*                                                                           *)
-(*   A |- !n. ~(RUN P base size n s = NONE)                                  *)
-(*   ------------------------------------------------- ARM_COMPUTE lo len    *)
-(*   A, ARM_COMPUTATION |- ?n r m.                                           *)
-(*     RUN P base size n s = SOME (LENGTH P,r,m) /\                          *)
-(*     READ r 0 1 k = [v0; ...] /\ READ m lo 8 len = [w1; ...]               *)
+(*   A |- !s s'. ARM_INITIAL code c regs data b size s /\                    *)
+(*               ARM_STEPS code c b size s s'                                *)
+(*               ==> ARM_HALTED code c s' \/                                 *)
+(*                   ?s''. ARM_STEP code c b size s' s''                     *)
+(*   ---------------------------------------------- ARM_COMPUTE outs lo len  *)
+(*   A, ARM_COMPUTATION |- ?s s'.                                            *)
+(*     ARM_INITIAL code c regs data b size s /\                              *)
+(*     ARM_STEPS code c b size s s' /\ ARM_HALTED code c s' /\               *)
+(*     ARM_REGS s' [i1,v1; ...] /\ ARM_WORDS s' lo [w1; ...]                 *)
 (*                                                                           *)
-(* where s = SOME (0,INIT 0 1 regs,INIT base 8 data) and k = LENGTH regs.    *)
-(* ARM_COMPUTATION is defined as F, so the rule is trivially sound in HOL    *)
-(* Light (no kernel change); activation is about meaning: from the           *)
-(* specified theorems (and the logic) the result can in principle be         *)
-(* proved by unfolding the run.  This file uses only fusion.ml and the       *)
-(* syntax functions up to parser.ml (basics, printer, parser); it parses     *)
-(* only when the rule is activated or used.                                  *)
+(* where regs is a list of (register, value) pairs, data the initial words   *)
+(* at b (the rest of the data region is 0), outs the registers to report     *)
+(* and lo, len the part of the data memory.  ARM_COMPUTATION is defined as   *)
+(* F, so the rule is trivially sound in HOL Light (no kernel change);        *)
+(* activation is about meaning: from the specified theorems (and the logic)  *)
+(* the result can in principle be proved.                                    *)
 (*                                                                           *)
-(* The implementation (prototype): the program is assembled for AArch64      *)
-(* Linux, run natively in a separate process, and the registers and the      *)
-(* requested memory are read back.  No run-time checks: the safety theorem   *)
-(* says that the program does not fault, so the native code only has to      *)
-(* agree with EXEC on non-faults.  Register i of the semantics is xi         *)
-(* (0 <= i <= 30), memory is at the address base (the same addresses as in   *)
-(* the semantics), the code after the memory.  Immediates that AArch64       *)
-(* cannot encode, and the jump table of JumpReg, use a scratch register:     *)
-(* one that the program does not mention (its initial value is restored at   *)
-(* the end), or if there is none, one saved on the native stack, which the   *)
-(* program cannot reach.  Values of Loc are instruction indices, JumpReg     *)
-(* goes through a table of branches.  The rule rejects (fails on) words      *)
-(* >= 2^64, register numbers > 30, more than 31 initial registers, more      *)
-(* data than memory, a base that is not a multiple of 4096 or below 65536,   *)
-(* memory beyond 2^40, and a requested part of memory that is not aligned    *)
-(* or not inside the memory.                                                 *)
+(* The implementation (prototype): the code words are put at address c, the  *)
+(* data at b, a prologue at c - 4096 sets the registers and jumps to c, and  *)
+(* an epilogue at c + 4 * LENGTH code writes the registers and the           *)
+(* requested memory to stdout; this runs natively in a separate process.     *)
+(* No run-time checks: the safety theorem says that every reachable state    *)
+(* is halted or can step, so only instructions of the subset are executed,   *)
+(* with aligned accesses inside the data region.  The rule rejects (fails    *)
+(* on) words >= 2^64 (code words >= 2^32), registers > 30, contradicting     *)
+(* initial registers, more data than memory, a base b that is not a          *)
+(* multiple of 4096 or below 65536, memory beyond 2^40, a code address c     *)
+(* that is not a multiple of 4096 or not at least 8192 above the data        *)
+(* region, and a requested part of memory that is not aligned or not inside  *)
+(* the data region.                                                          *)
 (* ========================================================================= *)
 
 #load "unix.cma";;
@@ -62,11 +65,12 @@ module type Arm_rule = sig
   val arm_spec_logic : string list
   val arm_spec_num : string list
   val arm_spec_defs : string list
+  val arm_spec_steps : string list
   val arm_spec : unit -> term list
   val ARM_COMPUTATION : thm
   val arm_activate : thm list -> unit
   val arm_active : unit -> bool
-  val ARM_COMPUTE : thm -> term -> term -> thm
+  val ARM_COMPUTE : thm -> term -> term -> term -> thm
   val arm_times : unit -> float * float * float
 end;;
 
@@ -83,50 +87,74 @@ let arm_fail s = failwith ("ARM_COMPUTE: " ^ s)
 
 let arm_types =
   ["bool",0; "fun",2; "num",0; "prod",2; "list",1; "option",1;
-   "marg",0; "mcmp",0; "minstr",0]
+   "ainstr",0; "astate",0]
 
 let arm_constants =
   ["=","A->A->bool"; "T","bool"; "F","bool"; "~","bool->bool";
    "/\\","bool->bool->bool"; "\\/","bool->bool->bool";
    "==>","bool->bool->bool"; "!","(A->bool)->bool"; "?","(A->bool)->bool";
-   "COND","bool->A->A->A";
+   "COND","bool->A->A->A"; "LET","(A->B)->A->B"; "LET_END","A->A";
    "NUMERAL","num->num"; "BIT0","num->num"; "BIT1","num->num";
    "_0","num"; "SUC","num->num"; "+","num->num->num";
    "-","num->num->num"; "*","num->num->num"; "<","num->num->bool";
-   "ODD","num->bool";
-   ",","A->B->A#B"; "SOME","A->A option"; "NONE","A option";
+   "<=","num->num->bool"; "DIV","num->num->num"; "MOD","num->num->num";
+   "EXP","num->num->num"; "ODD","num->bool";
+   ",","A->B->A#B"; "FST","A#B->A"; "SND","A#B->B";
+   "SOME","A->A option"; "NONE","A option";
    "CONS","A->A list->A list"; "NIL","A list";
    "LENGTH","A list->num"; "EL","num->A list->A";
-   "Reg","num->marg"; "Imm","num->marg";
-   "Equal","mcmp"; "NotEqual","mcmp"; "Lower","mcmp";
-   "NotLower","mcmp"; "Test","mcmp"; "NotTest","mcmp";
-   "Const","num->num->minstr"; "Mov","num->num->minstr";
-   "Add","num->marg->minstr"; "Sub","num->marg->minstr";
-   "And","num->marg->minstr"; "Or","num->marg->minstr";
-   "Xor","num->marg->minstr"; "Lsl","num->marg->minstr";
-   "Lsr","num->marg->minstr"; "Load","num->num->num->minstr";
-   "Store","num->num->num->minstr"; "Jump","num->minstr";
-   "JumpCmp","mcmp->num->marg->num->minstr";
-   "Loc","num->num->minstr"; "JumpReg","num->minstr";
-   "ARG","marg->(num->num)->num"; "WADD","num->num->num";
-   "WSUB","num->num->num"; "HALF","num->num";
-   "BITS","(bool->bool->bool)->num->num->num->num";
-   "SHL","num->num->num"; "SHR","num->num->num";
-   "CMP","mcmp->num->num->bool"; "VALID","num->num->num->bool";
-   "INIT","num->num->num list->num->num";
-   "READ","(num->num)->num->num->num->num list";
-   "EXEC","num->num->minstr->num#(num->num)#(num->num)->" ^
-          "(num#(num->num)#(num->num))option";
-   "STEP","minstr list->num->num->(num#(num->num)#(num->num))option->" ^
-          "(num#(num->num)#(num->num))option";
-   "RUN","minstr list->num->num->num->" ^
-         "(num#(num->num)#(num->num))option->" ^
-         "(num#(num->num)#(num->num))option"]
+   "MoveWide","num->num->num->num->ainstr";
+   "AddSubImm","bool->bool->num->num->num->ainstr";
+   "AddSubReg","bool->bool->num->num->num->num->num->ainstr";
+   "LogicReg","num->bool->num->num->num->num->num->ainstr";
+   "LogicImm","num->num->num->num->ainstr";
+   "ShiftReg","num->num->num->num->ainstr";
+   "Bitfield","num->num->num->num->num->num->num->ainstr";
+   "Address","bool->num->num->ainstr";
+   "BranchCond","num->num->ainstr"; "BranchImm","num->bool->ainstr";
+   "BranchReg","num->bool->ainstr";
+   "LoadStore","bool->num->num->num->ainstr";
+   "ARM_STATE",
+   "num->(num->num)->num->bool->bool->bool->bool->(num->num)->astate";
+   "ARM_PC","astate->num"; "ARM_REG","astate->num->num";
+   "ARM_SP","astate->num"; "ARM_N","astate->bool"; "ARM_Z","astate->bool";
+   "ARM_C","astate->bool"; "ARM_V","astate->bool";
+   "ARM_MEM","astate->num->num";
+   "ARM_ADD","num->num->num"; "ARM_NOT","num->num";
+   "ARM_BITS","(bool->bool->bool)->num->num->num->num";
+   "ARM_SX","num->num->num"; "ARM_ROR","num->num->num->num";
+   "ARM_REP","num->num->num->num"; "ARM_SHIFT","num->num->num->num";
+   "ARM_HSB","num->num";
+   "ARM_BITMASKS","num->num->num->bool->(num#num)option";
+   "ARM_FIELD","num->num->num->num"; "ARM_BIT","num->num->bool";
+   "ARM_X","astate->num->num"; "ARM_XSP","astate->num->num";
+   "ARM_WRITE_X","num->num->astate->astate";
+   "ARM_WRITE_XSP","num->num->astate->astate";
+   "ARM_FLAGS","bool#bool#bool#bool->astate->astate";
+   "ARM_GOTO","num->astate->astate";
+   "ARM_STORE","num->num->astate->astate";
+   "ARM_AWC","num->num->bool->num#bool#bool#bool#bool";
+   "ARM_LOGIC","num->num->num->num"; "ARM_COND","num->astate->bool";
+   "ARM_LOGIMM","num->num->num->(num#num)option->ainstr option";
+   "ARM_BFM","num->num->num->num->num->(num#num)option->ainstr option";
+   "ARM_DECODE","num->ainstr option"; "ARM_NEXTPC","astate->astate";
+   "ARM_RUN","ainstr->num->num->astate->astate option";
+   "ARM_FETCH","num list->num->num->num option";
+   "ARM_EXEC1","num->num->ainstr option->astate->astate option";
+   "ARM_EXEC","num->num->num option->astate->astate option";
+   "ARM_STEP","num list->num->num->num->astate->astate->bool";
+   "ARM_STEPS","num list->num->num->num->astate->astate->bool";
+   "ARM_REGS","astate->(num#num)list->bool";
+   "ARM_WORDS","astate->num->num list->bool";
+   "ARM_INITIAL",
+   "num list->num->(num#num)list->num list->num->num->astate->bool";
+   "ARM_HALTED","num list->num->astate->bool"]
 
 (* ------------------------------------------------------------------------- *)
-(* The theorems: the definitions of the logical constants (as in bool.ml)    *)
-(* and the clauses of the conditional, standard facts about numbers and      *)
-(* lists (phrased with _0), and the equations of the machine constants.      *)
+(* The theorems: the definitions of the logical constants (as in bool.ml),   *)
+(* the clauses of the conditional and of let, pairs, standard facts about    *)
+(* numbers and lists (phrased with _0), the equations of the machine         *)
+(* constants, and the introduction rules of ARM_STEPS.                       *)
 (* ------------------------------------------------------------------------- *)
 
 let arm_spec_logic =
@@ -139,7 +167,11 @@ let arm_spec_logic =
   "F = !p:bool. p";
   "(~) = \\p. p ==> F";
   "!a:A b. (if T then a else b) = a";
-  "!a:A b. (if F then a else b) = b"]
+  "!a:A b. (if F then a else b) = b";
+  "!f:A->B x. LET f x = f x";
+  "!t:A. LET_END t = t";
+  "!x:A y:B. FST (x,y) = x";
+  "!x:A y:B. SND (x,y) = y"]
 
 let arm_spec_num =
  ["!n. NUMERAL n = n";
@@ -155,9 +187,16 @@ let arm_spec_num =
   "!m. m < _0 <=> F";
   "!n. _0 < SUC n <=> T";
   "!m n. SUC m < SUC n <=> m < n";
+  "!n. _0 <= n <=> T";
+  "!m. SUC m <= _0 <=> F";
+  "!m n. SUC m <= SUC n <=> m <= n";
   "!n. _0 = SUC n <=> F";
   "!m. SUC m = _0 <=> F";
   "!m n. SUC m = SUC n <=> m = n";
+  "!m. m EXP _0 = SUC _0";
+  "!m n. m EXP SUC n = m * m EXP n";
+  "!m n. ~(n = _0) ==> m DIV n = (if m < n then _0 else SUC ((m - n) DIV n))";
+  "!m n. ~(n = _0) ==> m MOD n = (if m < n then m else (m - n) MOD n)";
   "ODD _0 <=> F";
   "!n. ODD (SUC n) <=> ~ODD n";
   "LENGTH ([]:A list) = _0";
@@ -166,94 +205,246 @@ let arm_spec_num =
   "!n h:A t. EL (SUC n) (CONS h t) = EL n t"]
 
 let arm_spec_defs =
- [{|(!s r. ARG (Reg s) r = r s) /\
-   (!i r. ARG (Imm i) r = i)|};
-  {|!x y. WADD x y =
+ [{|!pc r sp n z c v m. ARM_PC (ARM_STATE pc r sp n z c v m) = pc|};
+  {|!pc r sp n z c v m. ARM_REG (ARM_STATE pc r sp n z c v m) = r|};
+  {|!pc r sp n z c v m. ARM_SP (ARM_STATE pc r sp n z c v m) = sp|};
+  {|!pc r sp n z c v m. ARM_N (ARM_STATE pc r sp n z c v m) = n|};
+  {|!pc r sp n z c v m. ARM_Z (ARM_STATE pc r sp n z c v m) = z|};
+  {|!pc r sp n z c v m. ARM_C (ARM_STATE pc r sp n z c v m) = c|};
+  {|!pc r sp n z c v m. ARM_V (ARM_STATE pc r sp n z c v m) = v|};
+  {|!pc r sp n z c v m. ARM_MEM (ARM_STATE pc r sp n z c v m) = m|};
+  {|!x y. ARM_ADD x y =
      if x + y < 18446744073709551616 then x + y
      else (x + y) - 18446744073709551616|};
-  {|!x y. WSUB x y =
-     if x < y then (x + 18446744073709551616) - y else x - y|};
-  {|HALF 0 = 0 /\
-   (!n. HALF (SUC n) = HALF n + (if ODD n then 1 else 0))|};
-  {|(!f x y. BITS f 0 x y = 0) /\
-   (!f k x y. BITS f (SUC k) x y =
-      2 * BITS f k (HALF x) (HALF y) +
+  {|!x. ARM_NOT x = 18446744073709551615 - x|};
+  {|(!f x y. ARM_BITS f 0 x y = 0) /\
+   (!f k x y. ARM_BITS f (SUC k) x y =
+      2 * ARM_BITS f k (x DIV 2) (y DIV 2) +
       (if f (ODD x) (ODD y) then 1 else 0))|};
-  {|(!x. SHL 0 x = x) /\
-   (!n x. SHL (SUC n) x = SHL n (WADD x x))|};
-  {|(!x. SHR 0 x = x) /\
-   (!n x. SHR (SUC n) x = SHR n (HALF x))|};
-  {|(!x y. CMP Equal x y <=> x = y) /\
-   (!x y. CMP NotEqual x y <=> ~(x = y)) /\
-   (!x y. CMP Lower x y <=> x < y) /\
-   (!x y. CMP NotLower x y <=> ~(x < y)) /\
-   (!x y. CMP Test x y <=> BITS (/\) 64 x y = 0) /\
-   (!x y. CMP NotTest x y <=> ~(BITS (/\) 64 x y = 0))|};
-  {|!base size a. VALID base size a <=>
-     ~(a < base) /\ ~(base + 8 * size < a + 8) /\
-     BITS (\p q. p) 3 a 0 = 0|};
-  {|(!a d x. INIT a d [] x = 0) /\
-   (!a d w l x. INIT a d (CONS w l) x =
-      if x = a then w else INIT (a + d) d l x)|};
-  {|(!f:num->num a d. READ f a d 0 = []) /\
-   (!f:num->num a d n. READ f a d (SUC n) =
-      CONS (f a) (READ f (a + d) d n))|};
-  {|(!base size d w pc r m. EXEC base size (Const d w) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then w else r x),m)) /\
-   (!base size d s pc r m. EXEC base size (Mov d s) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then r s else r x),m)) /\
-   (!base size d a pc r m. EXEC base size (Add d a) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then WADD (r d) (ARG a r) else r x),
-            m)) /\
-   (!base size d a pc r m. EXEC base size (Sub d a) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then WSUB (r d) (ARG a r) else r x),
-            m)) /\
-   (!base size d a pc r m. EXEC base size (And d a) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then BITS (/\) 64 (r d) (ARG a r)
-                         else r x),m)) /\
-   (!base size d a pc r m. EXEC base size (Or d a) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then BITS (\/) 64 (r d) (ARG a r)
-                         else r x),m)) /\
-   (!base size d a pc r m. EXEC base size (Xor d a) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then BITS (\p q. ~(p <=> q)) 64
-                                         (r d) (ARG a r)
-                         else r x),m)) /\
-   (!base size d a pc r m. EXEC base size (Lsl d a) (pc,r,m) =
-      if ARG a r < 64
-      then SOME (SUC pc,(\x. if x = d then SHL (ARG a r) (r d)
-                              else r x),m)
-      else NONE) /\
-   (!base size d a pc r m. EXEC base size (Lsr d a) (pc,r,m) =
-      if ARG a r < 64
-      then SOME (SUC pc,(\x. if x = d then SHR (ARG a r) (r d)
-                              else r x),m)
-      else NONE) /\
-   (!base size d b k pc r m. EXEC base size (Load d b k) (pc,r,m) =
-      if VALID base size (WADD (r b) k)
-      then SOME (SUC pc,(\x. if x = d then m (WADD (r b) k) else r x),m)
-      else NONE) /\
-   (!base size s b k pc r m. EXEC base size (Store s b k) (pc,r,m) =
-      if VALID base size (WADD (r b) k)
-      then SOME (SUC pc,r,(\x. if x = WADD (r b) k then r s else m x))
-      else NONE) /\
-   (!base size t pc r m. EXEC base size (Jump t) (pc,r,m) = SOME (t,r,m)) /\
-   (!base size c s a t pc r m. EXEC base size (JumpCmp c s a t) (pc,r,m) =
-      SOME ((if CMP c (r s) (ARG a r) then t else SUC pc),r,m)) /\
-   (!base size d t pc r m. EXEC base size (Loc d t) (pc,r,m) =
-      SOME (SUC pc,(\x. if x = d then t else r x),m)) /\
-   (!base size s pc r m. EXEC base size (JumpReg s) (pc,r,m) =
-      SOME (r s,r,m))|};
-  {|(!P base size. STEP P base size NONE = NONE) /\
-   (!P base size pc r m. STEP P base size (SOME (pc,r,m)) =
-      if pc < LENGTH P then EXEC base size (EL pc P) (pc,r,m)
-      else if pc = LENGTH P then SOME (pc,r,m) else NONE)|};
-  {|(!P base size s. RUN P base size 0 s = s) /\
-   (!P base size n s.
-      RUN P base size (SUC n) s = STEP P base size (RUN P base size n s))|}]
+  {|!l x. ARM_SX l x =
+     if x < 2 EXP (l - 1) then x else x + 18446744073709551616 - 2 EXP l|};
+  {|!e x r. ARM_ROR e x r = x DIV 2 EXP r + (x MOD 2 EXP r) * 2 EXP (e - r)|};
+  {|(!e x. ARM_REP e x 0 = 0) /\
+   (!e x k. ARM_REP e x (SUC k) = x + 2 EXP e * ARM_REP e x k)|};
+  {|!t x k. ARM_SHIFT t x k =
+     if t = 0 then (x * 2 EXP k) MOD 18446744073709551616
+     else if t = 1 then x DIV 2 EXP k
+     else if t = 2 then ARM_SX (64 - k) (x DIV 2 EXP k)
+     else ARM_ROR 64 x k|};
+  {|!x. ARM_HSB x =
+     if x < 2 then 0 else if x < 4 then 1 else if x < 8 then 2
+     else if x < 16 then 3 else if x < 32 then 4 else if x < 64 then 5
+     else 6|};
+  {|!n imms immr imm. ARM_BITMASKS n imms immr imm =
+     if n * 64 + (63 - imms) < 2 then NONE else
+     let len = ARM_HSB (n * 64 + (63 - imms)) in
+     let s = imms MOD 2 EXP len and r = immr MOD 2 EXP len in
+     if imm /\ s = 2 EXP len - 1 then NONE else
+     SOME (ARM_REP (2 EXP len)
+             (ARM_ROR (2 EXP len) (2 EXP (s + 1) - 1) r)
+             (64 DIV 2 EXP len),
+           ARM_REP (2 EXP len)
+             (2 EXP ((s + 2 EXP len - r) MOD 2 EXP len + 1) - 1)
+             (64 DIV 2 EXP len))|};
+  {|!w lo len. ARM_FIELD w lo len = (w DIV 2 EXP lo) MOD 2 EXP len|};
+  {|!w k. ARM_BIT w k <=> ODD (w DIV 2 EXP k)|};
+  {|!s n. ARM_X s n = if n = 31 then 0 else ARM_REG s n|};
+  {|!s n. ARM_XSP s n = if n = 31 then ARM_SP s else ARM_REG s n|};
+  {|!pc r sp n z c v m d x. ARM_WRITE_X d x (ARM_STATE pc r sp n z c v m) =
+     if d = 31 then ARM_STATE pc r sp n z c v m
+     else ARM_STATE pc (\i. if i = d then x else r i) sp n z c v m|};
+  {|!pc r sp n z c v m d x. ARM_WRITE_XSP d x (ARM_STATE pc r sp n z c v m) =
+     if d = 31 then ARM_STATE pc r x n z c v m
+     else ARM_STATE pc (\i. if i = d then x else r i) sp n z c v m|};
+  {|!pc r sp n z c v m n' z' c' v'.
+     ARM_FLAGS (n',z',c',v') (ARM_STATE pc r sp n z c v m) =
+     ARM_STATE pc r sp n' z' c' v' m|};
+  {|!pc r sp n z c v m pc'.
+     ARM_GOTO pc' (ARM_STATE pc r sp n z c v m) =
+     ARM_STATE pc' r sp n z c v m|};
+  {|!pc r sp n z c v m a x.
+     ARM_STORE a x (ARM_STATE pc r sp n z c v m) =
+     ARM_STATE pc r sp n z c v (\i. if i = a then x else m i)|};
+  {|!x y c. ARM_AWC x y c =
+     let u = x + y + (if c then 1 else 0) in
+     let r = u MOD 18446744073709551616 in
+     (r,~(r < 9223372036854775808),(r = 0),~(r = u),
+      ((x < 9223372036854775808 <=> y < 9223372036854775808) /\
+       ~(r < 9223372036854775808 <=> x < 9223372036854775808)))|};
+  {|!opc x y. ARM_LOGIC opc x y =
+     if opc = 1 then ARM_BITS (\/) 64 x y
+     else if opc = 2 then ARM_BITS (\p q. ~(p <=> q)) 64 x y
+     else ARM_BITS (/\) 64 x y|};
+  {|!cond s. ARM_COND cond s <=>
+     let r = (if cond DIV 2 = 0 then ARM_Z s
+              else if cond DIV 2 = 1 then ARM_C s
+              else if cond DIV 2 = 2 then ARM_N s
+              else if cond DIV 2 = 3 then ARM_V s
+              else if cond DIV 2 = 4 then ARM_C s /\ ~ARM_Z s
+              else if cond DIV 2 = 5 then (ARM_N s <=> ARM_V s)
+              else if cond DIV 2 = 6 then (ARM_N s <=> ARM_V s) /\ ~ARM_Z s
+              else T) in
+     if ODD cond /\ ~(cond = 15) then ~r else r|};
+  {|(!opc n d. ARM_LOGIMM opc n d (NONE:(num#num)option) = NONE) /\
+   (!opc n d x y. ARM_LOGIMM opc n d (SOME (x,y:num)) =
+      SOME (LogicImm opc x n d))|};
+  {|(!opc r s n d. ARM_BFM opc r s n d NONE = NONE) /\
+   (!opc r s n d x y. ARM_BFM opc r s n d (SOME (x,y)) =
+      SOME (Bitfield opc x y r s n d))|};
+  {|!w. ARM_DECODE w =
+     if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 37 /\ ~(ARM_FIELD w 29 2 = 1)
+     then SOME (MoveWide (ARM_FIELD w 29 2) (ARM_FIELD w 21 2)
+                         (ARM_FIELD w 5 16) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 34
+     then SOME (AddSubImm (ARM_BIT w 30) (ARM_BIT w 29)
+                  (if ARM_BIT w 22 then ARM_FIELD w 10 12 * 4096
+                   else ARM_FIELD w 10 12)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 11 /\ ~ARM_BIT w 21 /\
+             ~(ARM_FIELD w 22 2 = 3)
+     then SOME (AddSubReg (ARM_BIT w 30) (ARM_BIT w 29) (ARM_FIELD w 22 2)
+                  (ARM_FIELD w 16 5) (ARM_FIELD w 10 6) (ARM_FIELD w 5 5)
+                  (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 10
+     then SOME (LogicReg (ARM_FIELD w 29 2) (ARM_BIT w 21)
+                  (ARM_FIELD w 22 2) (ARM_FIELD w 10 6) (ARM_FIELD w 16 5)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 36
+     then ARM_LOGIMM (ARM_FIELD w 29 2) (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
+            (ARM_BITMASKS (ARM_FIELD w 22 1) (ARM_FIELD w 10 6)
+                          (ARM_FIELD w 16 6) T)
+     else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 12 4 = 2
+     then SOME (ShiftReg (ARM_FIELD w 10 2) (ARM_FIELD w 16 5)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 38 /\ ARM_BIT w 22 /\
+             ~(ARM_FIELD w 29 2 = 3)
+     then ARM_BFM (ARM_FIELD w 29 2) (ARM_FIELD w 16 6) (ARM_FIELD w 10 6)
+            (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
+            (ARM_BITMASKS 1 (ARM_FIELD w 10 6) (ARM_FIELD w 16 6) F)
+     else if ARM_FIELD w 24 5 = 16
+     then SOME (Address (ARM_BIT w 31)
+                  (if ARM_BIT w 31
+                   then ARM_SX 33 ((ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2)
+                                   * 4096)
+                   else ARM_SX 21 (ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2))
+                  (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 24 8 = 84 /\ ~ARM_BIT w 4
+     then SOME (BranchCond (ARM_SX 21 (ARM_FIELD w 5 19 * 4))
+                  (ARM_FIELD w 0 4))
+     else if ARM_FIELD w 26 5 = 5
+     then SOME (BranchImm (ARM_SX 28 (ARM_FIELD w 0 26 * 4)) (ARM_BIT w 31))
+     else if ARM_FIELD w 25 7 = 107 /\ ARM_FIELD w 21 4 < 3 /\
+             ARM_FIELD w 16 5 = 31 /\ ARM_FIELD w 10 6 = 0 /\
+             ARM_FIELD w 0 5 = 0
+     then SOME (BranchReg (ARM_FIELD w 5 5) (ARM_FIELD w 21 4 = 1))
+     else if ARM_FIELD w 24 8 = 249 /\ ARM_FIELD w 22 2 < 2
+     then SOME (LoadStore (ARM_BIT w 22) (ARM_FIELD w 10 12 * 8)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 24 8 = 248 /\ ARM_FIELD w 22 2 < 2 /\
+             ~ARM_BIT w 21 /\ ARM_FIELD w 10 2 = 0
+     then SOME (LoadStore (ARM_BIT w 22) (ARM_SX 9 (ARM_FIELD w 12 9))
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else NONE|};
+  {|!s. ARM_NEXTPC s = ARM_GOTO (ARM_ADD (ARM_PC s) 4) s|};
+  {|(!opc hw imm d b size s. ARM_RUN (MoveWide opc hw imm d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        (if opc = 0 then ARM_NOT (imm * 2 EXP (16 * hw))
+         else if opc = 2 then imm * 2 EXP (16 * hw)
+         else ARM_X s d -
+              ((ARM_X s d DIV 2 EXP (16 * hw)) MOD 65536) * 2 EXP (16 * hw) +
+              imm * 2 EXP (16 * hw)) s))) /\
+   (!sub sf imm n d b size s. ARM_RUN (AddSubImm sub sf imm n d) b size s =
+      let r = ARM_AWC (ARM_XSP s n) (if sub then ARM_NOT imm else imm) sub in
+      let s1 = if sf then ARM_FLAGS (SND r) s else s in
+      SOME (ARM_NEXTPC (if d = 31 /\ ~sf then ARM_WRITE_XSP d (FST r) s1
+                        else ARM_WRITE_X d (FST r) s1))) /\
+   (!sub sf sh m k n d b size s.
+      ARM_RUN (AddSubReg sub sf sh m k n d) b size s =
+      let x = ARM_SHIFT sh (ARM_X s m) k in
+      let r = ARM_AWC (ARM_X s n) (if sub then ARM_NOT x else x) sub in
+      SOME (ARM_NEXTPC (ARM_WRITE_X d (FST r)
+                          (if sf then ARM_FLAGS (SND r) s else s)))) /\
+   (!opc inv sh k m n d b size s.
+      ARM_RUN (LogicReg opc inv sh k m n d) b size s =
+      let x = ARM_SHIFT sh (ARM_X s m) k in
+      let r = ARM_LOGIC opc (ARM_X s n) (if inv then ARM_NOT x else x) in
+      SOME (ARM_NEXTPC (ARM_WRITE_X d r
+        (if opc = 3
+         then ARM_FLAGS (~(r < 9223372036854775808),(r = 0),F,F) s
+         else s)))) /\
+   (!opc imm n d b size s. ARM_RUN (LogicImm opc imm n d) b size s =
+      let r = ARM_LOGIC opc (ARM_X s n) imm in
+      let s1 = if opc = 3
+               then ARM_FLAGS (~(r < 9223372036854775808),(r = 0),F,F) s
+               else s in
+      SOME (ARM_NEXTPC (if d = 31 /\ ~(opc = 3) then ARM_WRITE_XSP d r s1
+                        else ARM_WRITE_X d r s1))) /\
+   (!t m n d b size s. ARM_RUN (ShiftReg t m n d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        (ARM_SHIFT t (ARM_X s n) (ARM_X s m MOD 64)) s))) /\
+   (!opc wm tm r k n d b size s.
+      ARM_RUN (Bitfield opc wm tm r k n d) b size s =
+      let v = if opc = 1 then ARM_X s d else 0 in
+      let bot = ARM_LOGIC 1 (ARM_LOGIC 0 v (ARM_NOT wm))
+                  (ARM_LOGIC 0 (ARM_ROR 64 (ARM_X s n) r) wm) in
+      let top = if opc = 0
+                then (if ARM_BIT (ARM_X s n) k then 18446744073709551615
+                      else 0)
+                else v in
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        (ARM_LOGIC 1 (ARM_LOGIC 0 top (ARM_NOT tm)) (ARM_LOGIC 0 bot tm))
+        s))) /\
+   (!page imm d b size s. ARM_RUN (Address page imm d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        (ARM_ADD (if page then (ARM_PC s DIV 4096) * 4096 else ARM_PC s)
+                 imm) s))) /\
+   (!off cond b size s. ARM_RUN (BranchCond off cond) b size s =
+      SOME (if ARM_COND cond s then ARM_GOTO (ARM_ADD (ARM_PC s) off) s
+            else ARM_NEXTPC s)) /\
+   (!off call b size s. ARM_RUN (BranchImm off call) b size s =
+      SOME (ARM_GOTO (ARM_ADD (ARM_PC s) off)
+        (if call then ARM_WRITE_X 30 (ARM_ADD (ARM_PC s) 4) s else s))) /\
+   (!n call b size s. ARM_RUN (BranchReg n call) b size s =
+      SOME (ARM_GOTO (ARM_X s n)
+        (if call then ARM_WRITE_X 30 (ARM_ADD (ARM_PC s) 4) s else s))) /\
+   (!load off n t b size s. ARM_RUN (LoadStore load off n t) b size s =
+      let a = ARM_ADD (ARM_XSP s n) off in
+      if a MOD 8 = 0 /\ b <= a /\ a + 8 <= b + 8 * size
+      then SOME (ARM_NEXTPC (if load then ARM_WRITE_X t (ARM_MEM s a) s
+                             else ARM_STORE a (ARM_X s t) s))
+      else NONE)|};
+  {|!code:num list c pc. ARM_FETCH code c pc =
+     if c <= pc /\ pc < c + 4 * LENGTH code /\ (pc - c) MOD 4 = 0
+     then SOME (EL ((pc - c) DIV 4) code) else NONE|};
+  {|(!b size s. ARM_EXEC1 b size NONE s = NONE) /\
+   (!b size i s. ARM_EXEC1 b size (SOME i) s = ARM_RUN i b size s)|};
+  {|(!b size s. ARM_EXEC b size NONE s = NONE) /\
+   (!b size w s. ARM_EXEC b size (SOME w) s =
+      ARM_EXEC1 b size (ARM_DECODE w) s)|};
+  {|!code c b size s s'. ARM_STEP code c b size s s' <=>
+     ARM_EXEC b size (ARM_FETCH code c (ARM_PC s)) s = SOME s'|};
+  {|(!s. ARM_REGS s [] <=> T) /\
+   (!s i v l. ARM_REGS s (CONS (i,v) l) <=>
+      ARM_REG s i = v /\ ARM_REGS s l)|};
+  {|(!s a. ARM_WORDS s a [] <=> T) /\
+   (!s a w l. ARM_WORDS s a (CONS w l) <=>
+      ARM_MEM s a = w /\ ARM_WORDS s (a + 8) l)|};
+  {|!code:num list c regs data b size s.
+     ARM_INITIAL code c regs data b size s <=>
+     ARM_PC s = c /\ ARM_REGS s regs /\ ARM_WORDS s b data /\
+     (!a. b + 8 * LENGTH data <= a /\ a < b + 8 * size ==> ARM_MEM s a = 0)|};
+  {|!code:num list c s.
+     ARM_HALTED code c s <=> ARM_PC s = c + 4 * LENGTH code|}]
+
+let arm_spec_steps =
+ ["!code c b size s. ARM_STEPS code c b size s s";
+  "!code c b size s s' s''.\n     ARM_STEP code c b size s s' /\\ " ^
+  "ARM_STEPS code c b size s' s''\n     ==> ARM_STEPS code c b size s s''"]
 
 let arm_spec () =
   map parse_term (arm_spec_logic @ arm_spec_num) @
-  flat (map (conjuncts o parse_term) arm_spec_defs)
+  flat (map (conjuncts o parse_term) arm_spec_defs) @
+  map parse_term arm_spec_steps
 
 (* ------------------------------------------------------------------------- *)
 (* The constant ARM_COMPUTATION and the activation.                          *)
@@ -309,11 +500,17 @@ let arm_activate ths =
      forall2 (fun th t -> hyp th = [] && aconv (concl th) t) ths spec
   then begin
     template := parse_term
-     "?n r m. RUN P base size n s = SOME (LENGTH P,r,m) /\\
-              READ r 0 1 k = vs /\\ READ m lo 8 len = ws";
+     ("?s s'. ARM_INITIAL code c regs data b size s /\\ " ^
+      "ARM_STEPS code c b size s s' /\\ ARM_HALTED code c s' /\\ " ^
+      "ARM_REGS s' outs /\\ ARM_WORDS s' lo ws");
     active := true
   end
   else failwith "arm_activate: not the specified theorems"
+
+(* ------------------------------------------------------------------------- *)
+(* Reading the terms (numerals, words as Int64, lists without recursion),    *)
+(* building numerals and lists of numerals and of pairs.                     *)
+(* ------------------------------------------------------------------------- *)
 
 let arm_bound = power_num (num 2) (num 64)
 
@@ -359,98 +556,34 @@ let arm_mk_num n =
                  go (quo_num n (num 2))) in
   mk_comb(c "NUMERAL",go n)
 
-let arm_mk_list ns =
-  let num_ty = mk_type("num",[]) in
-  let list_ty = mk_type("list",[num_ty]) in
+let arm_mk_list ty tms =
+  let list_ty = mk_type("list",[ty]) in
   let cons = mk_const("CONS",
-    type_match (get_const_type "CONS") (mk_fun_ty num_ty
+    type_match (get_const_type "CONS") (mk_fun_ty ty
       (mk_fun_ty list_ty list_ty)) [])
   and nil = mk_const("NIL",type_match (get_const_type "NIL") list_ty []) in
-  List.fold_left (fun t h -> mk_comb(mk_comb(cons,arm_mk_num h),t)) nil
-    (List.rev ns)
+  List.fold_left (fun t h -> mk_comb(mk_comb(cons,h),t)) nil (List.rev tms)
+
+let arm_mk_pair a b =
+  let ty = mk_type("prod",[type_of a; type_of b]) in
+  let pair = mk_const(",",type_match (get_const_type ",")
+               (mk_fun_ty (type_of a) (mk_fun_ty (type_of b) ty)) []) in
+  mk_comb(mk_comb(pair,a),b)
 
 let arm_dest_pair tm =
   match tm with
     Comb(Comb(Const(",",_),a),b) -> a,b
   | _ -> arm_fail "not a pair"
 
-type arm_arg = A_reg of int | A_imm of int64
-
-type arm_instr =
-    I_const of int * int64
-  | I_mov of int * int
-  | I_op of string * int * arm_arg
-  | I_load of int * int * int64
-  | I_store of int * int * int64
-  | I_jump of num
-  | I_jumpcmp of string * int * arm_arg * num
-  | I_loc of int * int64
-  | I_jumpreg of int
-
-let arm_arg tm =
-  match tm with
-    Comb(Const("Reg",_),x) -> A_reg (arm_reg x)
-  | Comb(Const("Imm",_),x) -> A_imm (arm_word x)
-  | _ -> arm_fail "not an argument"
-
-let arm_instr tm =
-  let f,args = strip_comb tm in
-  let name = match f with Const(n,_) -> n | _ -> arm_fail "instruction" in
-  match name,args with
-    "Const",[d;w] -> I_const(arm_reg d,arm_word w)
-  | "Mov",[d;s] -> I_mov(arm_reg d,arm_reg s)
-  | ("Add"|"Sub"|"And"|"Or"|"Xor"|"Lsl"|"Lsr"),[d;a] ->
-      I_op(name,arm_reg d,arm_arg a)
-  | "Load",[d;b;k] -> I_load(arm_reg d,arm_reg b,arm_word k)
-  | "Store",[s;b;k] -> I_store(arm_reg s,arm_reg b,arm_word k)
-  | "Jump",[t] -> I_jump(arm_num t)
-  | "JumpCmp",[Const(c,_);s;a;t] ->
-      if mem c ["Equal";"NotEqual";"Lower";"NotLower";"Test";"NotTest"]
-      then I_jumpcmp(c,arm_reg s,arm_arg a,arm_num t)
-      else arm_fail "not a comparison"
-  | "Loc",[d;t] -> I_loc(arm_reg d,arm_word t)
-  | "JumpReg",[s] -> I_jumpreg(arm_reg s)
-  | _ -> arm_fail "not an instruction"
-
 (* ------------------------------------------------------------------------- *)
-(* Immediates.                                                               *)
+(* Running natively: assembly with the prologue, the code words and the      *)
+(* epilogue, a linker script, as + ld, the binary writes the 31 registers    *)
+(* and the requested words to stdout.                                        *)
 (* ------------------------------------------------------------------------- *)
 
-let arm_ule a b = Int64.unsigned_compare a b <= 0
-
-let arm_imm12 v = arm_ule v 4095L
-
-let arm_imm12s v =
-  Int64.logand v 4095L = 0L && arm_ule (Int64.shift_right_logical v 12) 4095L
-
-(* AArch64 logical immediate: a replicated rotated run of ones *)
-
-let arm_bitmask v =
-  let bit x i = Int64.logand (Int64.shift_right_logical x i) 1L in
-  let rep e =
-    let mask =
-      if e = 64 then (-1L) else Int64.sub (Int64.shift_left 1L e) 1L in
-    let p = Int64.logand v mask in
-    let rec same i = i >= 64 ||
-      (Int64.logand (Int64.shift_right_logical v i) mask = p &&
-       same (i + e)) in
-    let rec changes i n =
-      if i >= e then n
-      else changes (i + 1)
-             (if bit p i = bit p ((i + 1) mod e) then n else n + 1) in
-    (e = 64 || same e) && changes 0 0 = 2 in
-  v <> 0L && v <> (-1L) && exists rep [2;4;8;16;32;64]
-
-(* ------------------------------------------------------------------------- *)
-(* Assembly.                                                                 *)
-(* ------------------------------------------------------------------------- *)
-
-let arm_asm regs code ndata size lo len =
+let arm_asm regs code data size lo len =
   let b = Buffer.create 65536 in
   let emit s = Buffer.add_string b s; Buffer.add_char b '\n' in
-  let n = Array.length code in
-  let label t =
-    if t <=/ num n then "L" ^ string_of_num t else "fault" in
   let const r v =
     let chunk k =
       Int64.logand (Int64.shift_right_logical v (16 * k)) 0xFFFFL in
@@ -458,139 +591,31 @@ let arm_asm regs code ndata size lo len =
     List.iter (fun k -> if chunk k <> 0L then
       emit (Printf.sprintf "  movk x%d, #0x%Lx, lsl #%d" r (chunk k) (16 * k)))
       [1;2;3] in
-  (* the scratch register: one that P does not mention (restored at the      *)
-  (* end), otherwise one saved on the native stack around its use            *)
-  let used = Array.make 31 false in
-  Array.iter (fun ins ->
-    let arg a = match a with A_reg s -> [s] | A_imm _ -> [] in
-    List.iter (fun r -> used.(r) <- true)
-      (match ins with
-         I_const(d,_) | I_loc(d,_) | I_jumpreg d -> [d]
-       | I_mov(d,s) | I_load(d,s,_) | I_store(d,s,_) -> [d; s]
-       | I_op(_,d,a) | I_jumpcmp(_,d,a,_) -> d :: arg a
-       | I_jump _ -> [])) code;
-  let free =
-    let rec go i = if i > 30 then None
-                   else if used.(i) then go (i + 1) else Some i in go 0 in
-  let tmp avoid =
-    let rec go i = if mem i avoid then go (i + 1) else i in go 0 in
-  let push t = emit (Printf.sprintf "  str x%d, [sp, #-16]!" t)
-  and pop t = emit (Printf.sprintf "  ldr x%d, [sp], #16" t) in
-  (* instruction f with operand v in a scratch register *)
-  let via avoid v f =
-    match free with
-      Some t -> const t v; f (Printf.sprintf "x%d" t)
-    | None ->
-        let t = tmp avoid in
-        push t; const t v; f (Printf.sprintf "x%d" t); pop t in
-  let arith op d a =
-    let neg = if op = "add" then "sub" else "add" in
-    let ins op2 = emit (Printf.sprintf "  %s x%d, x%d, %s" op d d op2) in
-    match a with
-      A_reg s -> ins (Printf.sprintf "x%d" s)
-    | A_imm v ->
-        let w = Int64.neg v in
-        if arm_imm12 v then ins (Printf.sprintf "#%Ld" v)
-        else if arm_imm12s v then
-          ins (Printf.sprintf "#%Ld, lsl #12" (Int64.shift_right_logical v 12))
-        else if arm_imm12 w then
-          emit (Printf.sprintf "  %s x%d, x%d, #%Ld" neg d d w)
-        else if arm_imm12s w then
-          emit (Printf.sprintf "  %s x%d, x%d, #%Ld, lsl #12" neg d d
-                  (Int64.shift_right_logical w 12))
-        else via [d] v ins in
-  let logic op d a =
-    let ins op2 = emit (Printf.sprintf "  %s x%d, x%d, %s" op d d op2) in
-    match a with
-      A_reg s -> ins (Printf.sprintf "x%d" s)
-    | A_imm v -> if arm_bitmask v then ins (Printf.sprintf "#0x%Lx" v)
-                 else via [d] v ins in
-  let shift op d a =
-    match a with
-      A_reg s -> emit (Printf.sprintf "  %s x%d, x%d, x%d" op d d s)
-    | A_imm v ->
-        if arm_ule v 63L then
-          emit (Printf.sprintf "  %s x%d, x%d, #%Ld" op d d v)
-        else emit "  b fault" in
-  let memop op r base k =
-    let signed = Int64.compare k (-256L) >= 0 && Int64.compare k 255L <= 0 in
-    if Int64.logand k 7L = 0L && arm_ule k 32760L then
-      emit (Printf.sprintf "  %s x%d, [x%d, #%Ld]" op r base k)
-    else if signed then
-      emit (Printf.sprintf "  %s x%d, [x%d, #%Ld]"
-              (if op = "ldr" then "ldur" else "stur") r base k)
-    else via [r; base] k
-      (fun op2 ->
-         emit (Printf.sprintf "  %s x%d, [x%d, %s]" op r base op2)) in
-  let compare c s a =
-    let test = c = "Test" || c = "NotTest" in
-    let ins op2 =
-      let name = if test then "tst" else "cmp" in
-      emit (Printf.sprintf "  %s x%d, %s" name s op2) in
-    match a with
-      A_reg x -> ins (Printf.sprintf "x%d" x)
-    | A_imm v ->
-        let w = Int64.neg v in
-        if test then
-          if arm_bitmask v then ins (Printf.sprintf "#0x%Lx" v)
-          else via [s] v ins
-        else if arm_imm12 v then ins (Printf.sprintf "#%Ld" v)
-        else if arm_imm12s v then
-          ins (Printf.sprintf "#%Ld, lsl #12" (Int64.shift_right_logical v 12))
-        else if arm_imm12 w then emit (Printf.sprintf "  cmn x%d, #%Ld" s w)
-        else via [s] v ins in
-  let tables = Array.make 3 false in
-  emit "  .text";
+  emit "  .section .save,\"aw\",%nobits";
+  emit "  .balign 16";
+  emit "save:";
+  emit "  .zero 256";
+  emit "  .section .glue,\"ax\"";
   emit "  .global _start";
   emit "_start:";
-  for i = 0 to 30 do
-    const i (if i < Array.length regs then regs.(i) else 0L)
+  for i = 0 to 30 do const i regs.(i) done;
+  emit "  b code";
+  emit "  .section .code,\"ax\"";
+  emit "  .global code";
+  emit "code:";
+  Array.iter (fun w -> emit (Printf.sprintf "  .word 0x%x" w)) code;
+  emit "  .global halt";
+  emit "halt:";
+  emit "  msr tpidr_el0, x0";
+  emit "  adrp x0, save";
+  emit "  add x0, x0, :lo12:save";
+  for i = 1 to 30 do
+    emit (Printf.sprintf "  str x%d, [x0, #%d]" i (8 * i))
   done;
-  Array.iteri (fun i ins ->
-    emit (Printf.sprintf "L%d:" i);
-    match ins with
-      I_const(d,w) -> const d w
-    | I_mov(d,s) -> emit (Printf.sprintf "  mov x%d, x%d" d s)
-    | I_op("Add",d,a) -> arith "add" d a
-    | I_op("Sub",d,a) -> arith "sub" d a
-    | I_op("And",d,a) -> logic "and" d a
-    | I_op("Or",d,a) -> logic "orr" d a
-    | I_op("Xor",d,a) -> logic "eor" d a
-    | I_op("Lsl",d,a) -> shift "lsl" d a
-    | I_op("Lsr",d,a) -> shift "lsr" d a
-    | I_op(_,_,_) -> arm_fail "operation"
-    | I_load(d,b,k) -> memop "ldr" d b k
-    | I_store(s,b,k) -> memop "str" s b k
-    | I_jump t -> emit ("  b " ^ label t)
-    | I_jumpcmp(c,s,a,t) ->
-        compare c s a;
-        let cc = assoc c ["Equal","eq"; "NotEqual","ne"; "Lower","lo";
-                          "NotLower","hs"; "Test","eq"; "NotTest","ne"] in
-        emit (Printf.sprintf "  b.%s %s" cc (label t))
-    | I_loc(d,t) -> const d t
-    | I_jumpreg s ->
-        let t,k,sh =
-          match free with
-            Some t -> t,2,2
-          | None -> let t = if s = 0 then 1 else 0 in push t; t,t,3 in
-        tables.(k) <- true;
-        emit (Printf.sprintf "  adrp x%d, jtab%d" t k);
-        emit (Printf.sprintf "  add x%d, x%d, :lo12:jtab%d" t t k);
-        emit (Printf.sprintf "  add x%d, x%d, x%d, lsl #%d" t t s sh);
-        emit (Printf.sprintf "  br x%d" t)) code;
-  (* halt: write the registers and the memory part to stdout, exit 0         *)
-  emit (Printf.sprintf "L%d:" n);
-  (match free with
-     Some t -> const t (if t < Array.length regs then regs.(t) else 0L)
-   | None -> ());
-  emit "  sub sp, sp, #256";
-  for i = 0 to 14 do
-    emit (Printf.sprintf "  stp x%d, x%d, [sp, #%d]" (2 * i) (2 * i + 1)
-            (16 * i))
-  done;
-  emit "  str x30, [sp, #240]";
-  emit "  mov x1, sp";
-  const 2 (Int64.of_int (8 * Array.length regs));
+  emit "  mrs x1, tpidr_el0";
+  emit "  str x1, [x0]";
+  emit "  mov x1, x0";
+  emit "  mov x2, #248";
   emit "  bl writeall";
   const 1 lo;
   const 2 (Int64.mul 8L len);
@@ -615,42 +640,37 @@ let arm_asm regs code ndata size lo len =
   emit "  mov x0, #3";
   emit "  mov x8, #93";
   emit "  svc #0";
-  for k = 0 to 2 do
-    if tables.(k) then begin
-      emit (Printf.sprintf "jtab%d:" k);
-      for i = 0 to n do
-        if k < 2 then pop k;
-        emit (Printf.sprintf "  b L%d" i)
-      done
-    end
-  done;
   emit "  .data";
   emit "  .global mem";
   emit "mem:";
-  Array.iter (fun v -> emit (Printf.sprintf "  .quad 0x%Lx" v)) ndata;
+  Array.iter (fun v -> emit (Printf.sprintf "  .quad 0x%Lx" v)) data;
   emit "  .bss";
   emit "  .global rest";
   emit "rest:";
-  let r = Int64.mul 8L (Int64.sub size (Int64.of_int (Array.length ndata))) in
+  let r = Int64.mul 8L (Int64.sub size (Int64.of_int (Array.length data))) in
   if r <> 0L then emit (Printf.sprintf "  .zero %Ld" r);
   Buffer.contents b
 
-let arm_script base ndata code =
+let arm_script base c ndata ncode =
   String.concat "\n"
    ["ENTRY(_start)"; "SECTIONS"; "{";
     Printf.sprintf "  . = 0x%Lx;" base;
     "  .data : { *(.data) }";
     "  .bss : { *(.bss) }";
-    Printf.sprintf "  . = 0x%Lx;" code;
-    "  .text : { *(.text) }";
-    Printf.sprintf "  ASSERT(mem == 0x%Lx, \"memory not at base\")" base;
-    Printf.sprintf "  ASSERT(rest == mem + %d, \"memory not contiguous\")"
+    Printf.sprintf "  . = 0x%Lx;" (Int64.sub c 8192L);
+    "  .save (NOLOAD) : { *(.save) }";
+    Printf.sprintf "  . = 0x%Lx;" (Int64.sub c 4096L);
+    "  .glue : { *(.glue) }";
+    Printf.sprintf "  . = 0x%Lx;" c;
+    "  .code : { *(.code) }";
+    "  /DISCARD/ : { *(.text) *(.note*) }";
+    Printf.sprintf "  ASSERT(mem == 0x%Lx, \"data not at b\")" base;
+    Printf.sprintf "  ASSERT(rest == mem + %d, \"data not contiguous\")"
       (8 * ndata);
+    Printf.sprintf "  ASSERT(code == 0x%Lx, \"code not at c\")" c;
+    Printf.sprintf "  ASSERT(halt == code + %d, \"code not contiguous\")"
+      (4 * ncode);
     "}"; ""]
-
-(* ------------------------------------------------------------------------- *)
-(* Running: assemble, link, run, read the words written to stdout.           *)
-(* ------------------------------------------------------------------------- *)
 
 let arm_write file s =
   let c = open_out_bin file in output_string c s; close_out c
@@ -660,7 +680,7 @@ let arm_write file s =
 
 let times = ref (0.0,0.0,0.0)
 
-let arm_run regs code data base size lo len =
+let arm_run regs code data base size c lo len =
   let t0 = Unix.gettimeofday () in
   let p = Filename.temp_file "arm" "" in
   let q = Filename.quote in
@@ -668,12 +688,9 @@ let arm_run regs code data base size lo len =
   let clean () = List.iter (fun f -> try Sys.remove f with Sys_error _ -> ())
                    files in
   try
-    let top = Int64.add base (Int64.mul 8L size) in
-    let code_at =
-      Int64.add (Int64.logand (Int64.add top 0xFFFFL) (Int64.lognot 0xFFFFL))
-        0x10000L in
     arm_write (p ^ ".s") (arm_asm regs code data size lo len);
-    arm_write (p ^ ".ld") (arm_script base (Array.length data) code_at);
+    arm_write (p ^ ".ld")
+      (arm_script base c (Array.length data) (Array.length code));
     let build = Printf.sprintf "as -o %s %s && ld -static -T %s -o %s %s"
       (q (p ^ ".o")) (q (p ^ ".s")) (q (p ^ ".ld")) (q (p ^ ".x"))
       (q (p ^ ".o")) in
@@ -684,76 +701,95 @@ let arm_run regs code data base size lo len =
       arm_fail "running failed";
     let t3 = Unix.gettimeofday () in
     times := (t1 -. t0,t2 -. t1,t3 -. t2);
-    let c = open_in_bin (p ^ ".out") in
-    let s = really_input_string c (in_channel_length c) in
-    close_in c;
-    let k = Array.length regs in
-    if String.length s <> 8 * (k + Int64.to_int len) then
-      arm_fail "wrong output size";
-    let words = Array.init (k + Int64.to_int len) (fun i ->
+    let ch = open_in_bin (p ^ ".out") in
+    let s = really_input_string ch (in_channel_length ch) in
+    close_in ch;
+    let n = 31 + Int64.to_int len in
+    if String.length s <> 8 * n then arm_fail "wrong output size";
+    let words = Array.init n (fun i ->
       arm_of_int64 (String.get_int64_le s (8 * i))) in
     clean ();
-    Array.to_list (Array.sub words 0 k),
-    Array.to_list (Array.sub words k (Int64.to_int len))
+    Array.sub words 0 31,
+    Array.to_list (Array.sub words 31 (Int64.to_int len))
   with e -> clean (); raise e
 
 (* ------------------------------------------------------------------------- *)
 (* The rule.                                                                 *)
 (* ------------------------------------------------------------------------- *)
 
-let ARM_COMPUTE =
-  let num_value tm v =
-    if arm_num tm =/ num v then () else arm_fail "unexpected number" in
-  fun th lo_tm len_tm ->
-    if not !active then arm_fail "not activated";
-    let state_ty = parse_type "(num#(num->num)#(num->num))option" in
-    let vars = map parse_term
-      ["P:minstr list"; "base:num"; "size:num";
-       "s:(num#(num->num)#(num->num))option"; "k:num"; "lo:num";
-       "len:num"; "vs:num list"; "ws:num list"] in
-    let nv,body = try dest_forall (concl th)
-                  with Failure _ -> arm_fail "not a forall" in
-    let l,r = try dest_eq (dest_neg body)
-              with Failure _ -> arm_fail "not a negated equation" in
-    (match r with
-       Const("NONE",ty) when ty = state_ty -> ()
-     | _ -> arm_fail "not NONE");
-    let f,args = strip_comb l in
-    let p_tm,base_tm,size_tm,s_tm =
-      match f,args with
-        Const("RUN",_),[p;b;sz;n;s] when n = nv -> p,b,sz,s
-      | _ -> arm_fail "not RUN" in
-    let regs_tm,base2_tm,data_tm =
-      match s_tm with
-        Comb(Const("SOME",_),pair) ->
-          let pc,rm = arm_dest_pair pair in
-          let r0,m0 = arm_dest_pair rm in
-          num_value pc 0;
-          (match strip_comb r0,strip_comb m0 with
-             (Const("INIT",_),[a;d;regs]),(Const("INIT",_),[b;e;data]) ->
-               num_value a 0; num_value d 1; num_value e 8; regs,b,data
-           | _ -> arm_fail "not INIT")
-      | _ -> arm_fail "not SOME" in
-    let code = Array.map arm_instr (Array.of_list (arm_list p_tm)) in
-    let regs = Array.map arm_word (Array.of_list (arm_list regs_tm)) in
-    let data = Array.map arm_word (Array.of_list (arm_list data_tm)) in
-    let base = arm_num base_tm and size = arm_num size_tm in
-    let lo = arm_num lo_tm and len = arm_num len_tm in
-    if not (arm_num base2_tm =/ base) then arm_fail "two bases";
-    if Array.length regs > 31 then arm_fail "too many registers";
-    if num (Array.length data) >/ size then arm_fail "data too large";
-    if base </ num 65536 || not (mod_num base (num 4096) =/ num 0) then
-      arm_fail "base";
-    let top = base +/ num 8 */ size in
-    if top >/ power_num (num 2) (num 40) then arm_fail "memory too large";
-    if lo </ base || lo +/ num 8 */ len >/ top ||
-       not (mod_num lo (num 8) =/ num 0) then arm_fail "requested part";
-    let vs,ws = arm_run regs code data (arm_int64 base) (arm_int64 size)
-                  (arm_int64 lo) (arm_int64 len) in
-    let tm = vsubst (zip
-      [p_tm; base_tm; size_tm; s_tm; arm_mk_num (num (Array.length regs));
-       lo_tm; len_tm; arm_mk_list vs; arm_mk_list ws] vars) !template in
-    EQ_MP (arm_contr (mk_eq(concl th,tm))) th
+let ARM_COMPUTE th outs_tm lo_tm len_tm =
+  if not !active then arm_fail "not activated";
+  let fail_if b s = if b then arm_fail s in
+  let app name n tm =
+    match strip_comb tm with
+      Const(c,_),args when c = name && length args = n -> args
+    | _ -> arm_fail ("not " ^ name) in
+  let s,body = try dest_forall (concl th)
+               with Failure _ -> arm_fail "not a forall" in
+  let s',body = try dest_forall body
+                with Failure _ -> arm_fail "not a forall" in
+  let ante,cons = try dest_imp body
+                  with Failure _ -> arm_fail "not an implication" in
+  let ini,steps = try dest_conj ante
+                  with Failure _ -> arm_fail "not a conjunction" in
+  let halted,ex = try dest_disj cons
+                  with Failure _ -> arm_fail "not a disjunction" in
+  let s'',step = try dest_exists ex
+                 with Failure _ -> arm_fail "not an existential" in
+  let code_tm,c_tm,regs_tm,data_tm,b_tm,size_tm =
+    match app "ARM_INITIAL" 7 ini with
+      [code;c;regs;data;b;size;s0] when s0 = s -> code,c,regs,data,b,size
+    | _ -> arm_fail "ARM_INITIAL" in
+  fail_if (s = s' || s = s'' || s' = s'') "state variables not distinct";
+  fail_if (app "ARM_STEPS" 6 steps <> [code_tm;c_tm;b_tm;size_tm;s;s'])
+    "ARM_STEPS";
+  fail_if (app "ARM_HALTED" 3 halted <> [code_tm;c_tm;s']) "ARM_HALTED";
+  fail_if (app "ARM_STEP" 6 step <> [code_tm;c_tm;b_tm;size_tm;s';s''])
+    "ARM_STEP";
+  let num_lt bound tm =
+    let n = arm_num tm in
+    if n </ bound then n else arm_fail "number too large" in
+  let w32 = power_num (num 2) (num 32) in
+  let code = Array.map (fun t -> Num.int_of_num (num_lt w32 t))
+               (Array.of_list (arm_list code_tm)) in
+  let regs = Array.make 31 0L and set = Array.make 31 false in
+  List.iter (fun t ->
+    let i,v = arm_dest_pair t in
+    let i = Num.int_of_num (num_lt (num 31) i) and v = arm_word v in
+    fail_if (set.(i) && regs.(i) <> v) "contradicting registers";
+    regs.(i) <- v; set.(i) <- true) (arm_list regs_tm);
+  let data = Array.map arm_word (Array.of_list (arm_list data_tm)) in
+  let outs = map (fun t -> Num.int_of_num (num_lt (num 31) t))
+               (arm_list outs_tm) in
+  let c = arm_num c_tm and b = arm_num b_tm and size = arm_num size_tm in
+  let lo = arm_num lo_tm and len = arm_num len_tm in
+  let top = b +/ num 8 */ size in
+  let limit = power_num (num 2) (num 40) in
+  fail_if (num (Array.length data) >/ size) "data too large";
+  fail_if (b </ num 65536 || not (mod_num b (num 4096) =/ num 0)) "base";
+  fail_if (top >/ limit) "memory too large";
+  fail_if (not (mod_num c (num 4096) =/ num 0) || c </ top +/ num 8192 ||
+           c +/ num (4 * Array.length code) +/ num 65536 >/ limit)
+    "code address";
+  fail_if (lo </ b || lo +/ num 8 */ len >/ top ||
+           not (mod_num lo (num 8) =/ num 0)) "requested part";
+  let rs,ws = arm_run regs code data (arm_int64 b) (arm_int64 size)
+                (arm_int64 c) (arm_int64 lo) (arm_int64 len) in
+  let num_ty = mk_type("num",[]) in
+  let outs_list = arm_mk_list (mk_type("prod",[num_ty;num_ty]))
+    (map (fun i -> arm_mk_pair (arm_mk_num (num i)) (arm_mk_num rs.(i)))
+       outs) in
+  let ws_list = arm_mk_list num_ty (map arm_mk_num ws) in
+  let var n ty = mk_var(n,ty) in
+  let pairs = mk_type("list",[mk_type("prod",[num_ty;num_ty])])
+  and nums = mk_type("list",[num_ty]) in
+  let tm = vsubst
+    [code_tm,var "code" nums; c_tm,var "c" num_ty;
+     regs_tm,var "regs" pairs; data_tm,var "data" nums;
+     b_tm,var "b" num_ty; size_tm,var "size" num_ty;
+     outs_list,var "outs" pairs; lo_tm,var "lo" num_ty;
+     ws_list,var "ws" nums] !template in
+  EQ_MP (arm_contr (mk_eq(concl th,tm))) th
 
 let arm_times () = !times
 
