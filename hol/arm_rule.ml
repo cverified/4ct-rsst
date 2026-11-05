@@ -16,9 +16,9 @@
 (* c + 4k; any other pc is a fault.  The subset is what tools/cc.py emits:   *)
 (* movz/movk, add/sub (also setting the flags, as in cmp) with a 12-bit      *)
 (* immediate or a register, and/orr/eor/ands (tst) with a bitmask immediate  *)
-(* or a register (mov), lslv/lsrv, ubfm (lsl/lsr immediate), adr, b,         *)
-(* b.eq/ne/hs/lo, br, ldr/str with an unsigned offset and ldur/stur, all     *)
-(* 64-bit; register 31 is the zero register, and the encodings where it      *)
+(* or a register (mov), lslv/lsrv, mul, udiv, ubfm (lsl/lsr immediate),      *)
+(* adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset and ldur/stur, *)
+(* all 64-bit; register 31 is the zero register, and the encodings where it  *)
 (* would be the stack pointer are not in the subset.  The state (ARM_STATE   *)
 (* pc reg z c mem) has the pc, the registers X0-X30 (reg i), the flags Z and *)
 (* C (N and V are never read) and the data memory (mem a is the 64-bit word  *)
@@ -119,6 +119,7 @@ let arm_constants =
    "LogicReg","num->num->num->num->ainstr";
    "LogicImm","num->num->num->num->ainstr";
    "ShiftReg","num->num->num->num->ainstr";
+   "Multiply","num->num->num->ainstr"; "Division","num->num->num->ainstr";
    "Bitfield","num->num->num->num->num->ainstr";
    "Address","num->num->ainstr";
    "BranchCond","num->num->ainstr"; "BranchImm","num->ainstr";
@@ -300,6 +301,12 @@ let arm_spec_defs =
      else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 11 5 = 4
      then SOME (ShiftReg (ARM_FIELD w 10 1) (ARM_FIELD w 16 5)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 21 11 = 1240 /\ ARM_FIELD w 10 6 = 31
+     then SOME (Multiply (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
+                  (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 10 6 = 2
+     then SOME (Division (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
+                  (ARM_FIELD w 0 5))
      else if ARM_BIT w 31 /\ ARM_FIELD w 29 2 = 2 /\
              ARM_FIELD w 23 6 = 38 /\ ARM_BIT w 22
      then ARM_BFM (ARM_FIELD w 16 6) (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
@@ -356,6 +363,12 @@ let arm_spec_defs =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
         (if t = 0 then (ARM_X s n * 2 EXP k) MOD 18446744073709551616
          else ARM_X s n DIV 2 EXP k) s))) /\
+   (!m n d b size s. ARM_RUN (Multiply m n d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        ((ARM_X s n * ARM_X s m) MOD 18446744073709551616) s))) /\
+   (!m n d b size s. ARM_RUN (Division m n d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        (if ARM_X s m = 0 then 0 else ARM_X s n DIV ARM_X s m) s))) /\
    (!wm tm r n d b size s. ARM_RUN (Bitfield wm tm r n d) b size s =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
         (ARM_LOGIC 0 (ARM_LOGIC 0 (ARM_ROR 64 (ARM_X s n) r) wm) tm) s))) /\

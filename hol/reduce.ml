@@ -56,6 +56,15 @@ let cc_load file =
   list_mk_forall([`c:num`; `b:num`],safe),
   mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral flag));;
 
+(* the rule with the words a[k] .. a[k + len - 1] requested instead of the
+   flag (for zeta/zeta.c: k = 2, len = 8 + m) *)
+
+let cc_compute_words file k len =
+  let safe,_ = cc_load file in
+  ARM_COMPUTE (ASSUME safe) `[0]`
+    (mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral k)))
+    (mk_small_numeral len);;
+
 let cc_compute file =
   let safe,flag = cc_load file in
   let t0 = Unix.gettimeofday () in

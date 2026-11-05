@@ -290,6 +290,18 @@ values (1899 lines), and all four on 12 mutated inputs.
   halt with flag 0.  The C level then needs no reasoning
   about stack use (the user chose this over stack bounds in
   the C proofs).
+- General `*`, `/` and `%` (for zeta/, the user allowed
+  extending the subset): mul and udiv (CakeML asm's LongMul
+  and Div; on x86 they need rax/rdx, like the shift count in
+  rcx), `%` as udiv, mul, sub; `*` by a constant with at most
+  2 bits set and `/`, `%` by powers of 2 stay shifts/and.
+  Option --three-reg (used for zeta/, not by default, so the
+  4CT builds are unchanged): an AArch64 peephole merging
+  `mov t, s; op t, t, x` into `op t, s, x`, with the right
+  operand evaluated first when the left one is a register
+  variable (x86 has no three-register forms).  Only
+  straightpacked changed (one multiplication by
+  0x0101010101010101 is now a mul).
 - machine/aarch64/wrapper.s (`_start`, `halt`,
   `__trace` for check.sh) and link.ld (.data then .bss,
   contiguous).  `make` builds build/m/straight,
@@ -367,14 +379,53 @@ subroutine, recursion with a stack in memory, bitmask
 popcount, signed comparison) and notsubset.s, wrapper.s
 (_start: x0 = the label mem, jump to main; halt: print x0 in
 decimal), insubset.py (the tests of ARM_DECODE in the same
-order; agrees with the HOL decoder on 6674 words: the cc.py
-programs, test.ml, 4000 bit-flipped and 1000 random words).
+order, from before mul and udiv were added: the introduction
+describes the subset without them; agreed with the HOL
+decoder of then on 6674 words: the cc.py programs, test.ml,
+4000 bit-flipped and 1000 random words).
 `make` builds the programs and both PDFs (no LaTeX warnings),
 `make test` runs the samples against their expected output.
 The code on the chart (idioms, bit tricks, control
 structures, subroutines, mul, udiv) was assembled, checked
 with insubset.py and run on concrete values (udiv on 70
 cases, including divisors >= 2^63).
+
+# The zeta program
+
+zeta/ (the user's request: a restricted C program for the
+first m bits of the imaginary part of the n-th zeta zero,
+fast with cc.py too, benchmark n = 10, m = 100): zeta.c (n, m
+in the initializer; result a[2] = bits before the point,
+a[10 + i] the bits, main 0 or an error code), driver.c (gcc
+build, n and m from the command line), wrapper.s (dumps the
+result words), zbits.py, test.py (both builds against mpmath,
+41 cases), timeit.py.  Method: fixed point with 32-bit limbs
+(one per word, two's complement, F fraction limbs);
+zeta(1/2+it) by Euler-Maclaurin (N >= (t + P + 18)/pi so the
+terms shrink by 4), theta by Stirling (shifted until |w| >=
+0.11 P + 4), Bernoulli numbers as d_n = (2 pi)^n B_n/n! by a
+recurrence (stable in that scaling, computed lazily); ln k
+by atanh series, atan via a table of atan(k/32), cos/sin by
+Taylor after halving 8 times; zeros counted by sign changes
+of Z from t = 14 on a grid of 1/8 of the average gap at
+64-bit precision (assumes no two zeros closer than that),
+Illinois refinement at F = ceil((m - e + 64)/32), the bits
+given only if the interval of uncertainty (2^-(P-40)) fixes
+them (else 64 more bits).  Errors measured against mpmath:
+about 2^-(P-15) .. 2^-(P-20).  Correct (mpmath) for n =
+1..400 (m = 20), 158 other cases up to n = 1000, m = 1000.
+Result for n = 10, m = 100: e = 6, bits
+11000111000110000110011110001010100000001011110110
+10000111110001011011100101011000011001011101001001
+(t = 49.77383247767230218191678467856...).
+User time (per run, batches; load ~1.4): n = 10, m = 100:
+cc.py 3.3 ms, gcc -O2 2.3 ms; n = 100, m = 1000: 0.25 s
+against 0.22 s; n = 1000, m = 1000: 1.15 s against 0.74 s
+(started at 6 ms against 4 ms; improvements: --three-reg,
+running indices in mpmul's inner loop, grid 1/8 instead of
+1/16, start at 14, lazy Bernoulli table; product scanning
+was slower with both compilers).  89% of the time is in
+mpmul, mostly in the 64-bit scan.
 
 # Long-term plan (user)
 
@@ -459,16 +510,19 @@ Decisions of the user (in order):
   encodings where register 31 is sp are rejected; state
   without sp, N and V).  cc.py's add/sub/cmp immediates are
   0..4095 (the shifted form was allowed but never used).
+- Extended with mul and udiv (Multiply, Division: L3's
+  MultiplyAddSub with Ra = xzr and unsigned Division, x / 0 =
+  0), for the zeta program: 103 theorems, 62 constants.
 
 hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
 activating or running; a module Arm_rule with a signature):
 arm_types (bool fun num prod list option ainstr astate),
-arm_constants (60 names with types), and the 101 statements:
+arm_constants (62 names with types), and the 103 statements:
 arm_spec_logic (bool.ml's eight definitions, COND, LET,
 LET_END, FST, SND), arm_spec_num (29, phrased with _0,
 including <=, EXP, DIV/MOD as conditional recursions),
-arm_spec_defs (56 equations of the simple semantics) and
+arm_spec_defs (58 equations of the simple semantics) and
 arm_spec_steps (the two introduction rules of ARM_STEPS).
 The semantics: state ARM_STATE pc reg z c mem (all nums
 and the flags Z and C, mem a = word at aligned address a);
@@ -476,7 +530,8 @@ ARM_DECODE gives the instruction (type ainstr, the fields of
 L3's arm8, 64-bit only) of a word of the subset: movz/movk,
 add/sub/adds/subs (12-bit immediate or register; cmp, cmn),
 and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
-DecodeBitMasks) or registers (mov, tst), lslv/lsrv, ubfm
+DecodeBitMasks) or registers (mov, tst), lslv/lsrv, mul,
+udiv, ubfm
 (lsl/lsr immediate, ubfx, ...), adr, b.eq/ne/hs/lo, b, br,
 ldr/str (unsigned offset) and ldur/stur; register 31 is xzr,
 the encodings where it would be sp are rejected.  ARM_RUN
@@ -519,14 +574,17 @@ loaded early (tools/holarm.sh) and late (repl session).
 hol/arm_tools.ml (untrusted): ARM_EVAL_CONV (computeLib, lazy
 conditionals; numeral arithmetic by NUM_*_CONV) and
 arm_assemble (GNU as + objcopy to instruction words).
-hol/test.ml: a program with every instruction form (102
+hol/test.ml: a program with every instruction form (108
 steps), the rule with the relocatable safety theorem assumed
 against step-by-step evaluation in the logic at the placement
 the rule chose: all 31 registers and 16 memory words agree;
 42 instructions outside the subset (the dropped forms,
 register 31 as sp, 32-bit, other instructions) decode to
 NONE (test_rejected).  reduce.ml's cc_undecoded: every code
-word of the four cc.py programs decodes.
+word of the four cc.py programs and of zeta decodes;
+cc_compute_words runs zeta/zeta.c (build/zeta.hol from
+cc.py --three-reg --hol) through ARM_COMPUTE: the theorem has
+the right 100 bits (native run 3.8 ms).
 hol/example.ml: a 7-instruction program; the rule's theorem
 (EXAMPLE_RESULT_ALL) and the safety theorem (EXAMPLE_SAFE)
 proved by hand for every placement: symbolic evaluation with

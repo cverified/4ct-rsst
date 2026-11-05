@@ -15,12 +15,13 @@ static unsigned a[300000] = {10, 100};
 
   Method: Z(t) = exp(i theta(t)) zeta(1/2 + i t) is real; zeta by
   Euler-Maclaurin summation, theta by the Stirling series.  The zeros
-  are counted by the sign changes of Z on a grid of a sixteenth of the
-  average gap (64-bit precision), the n-th one is refined by the
-  Illinois method at the precision m needs, and the bits are given only
-  if all numbers in the remaining interval have the same first m bits.
+  are counted by the sign changes of Z from t = 14 (below the first
+  zero) on a grid of an eighth of the average gap (64-bit precision),
+  the n-th one is refined by the Illinois method at the precision m
+  needs, and the bits are given only if all numbers in the remaining
+  interval have the same first m bits.
 
-  Layout: 2000 L, 2001 F, 2010 tables valid up to; 4000 product;
+  Layout: 2000 L, 2001 F, 2010 and 2011 tables valid up to; 4000 product;
   5000-11000 variables; 20000 + 40 k ln k; 61000 + 40 k k^(-1/2);
   102000 + 80 k k^(-it) (complex); 183000 + 40 k atan(k/32);
   190000 + 40 n d_n = (2 pi)^n B_n / n!; 240000 + 40 n (2 pi)^n / (n+1)!.
@@ -144,7 +145,7 @@ unsigned mpbit(unsigned x, unsigned b)
 
 unsigned mpmul(unsigned z, unsigned x, unsigned y)
 {
-  unsigned l, f, i, j, j0, sg, xi, c, t, p;
+  unsigned l, f, i, j0, sg, xi, c, t, p, q, qe;
   l = a[2000];
   f = a[2001];
   sg = 0;
@@ -168,13 +169,17 @@ unsigned mpmul(unsigned z, unsigned x, unsigned y)
     if (f > i + 1)
       j0 = f - 1 - i;
     c = 0;
-    p = 4000 + i;
-    for (j = j0; j < l; j++) {
-      t = a[p + j] + xi * a[y + j] + c;
-      a[p + j] = t & 4294967295;
+    p = 4000 + i + j0;
+    q = y + j0;
+    qe = y + l;
+    while (q < qe) {
+      t = a[p] + xi * a[q] + c;
+      a[p] = t & 4294967295;
       c = t >> 32;
+      p++;
+      q++;
     }
-    a[p + l] = c;
+    a[p] = c;
   }
   for (i = 0; i < l; i++)
     a[z + i] = a[4000 + f + i];
@@ -452,21 +457,29 @@ unsigned attable()
   return 0;
 }
 
-/* d_n = (2 pi)^n B_n / n! for n = 0, 1 and even n, from
-   sum_{k=0}^{n} B_k / (k! (n-k+1)!) = 0, with e_m = (2 pi)^m / (m+1)! */
+/* d_n = (2 pi)^n B_n / n! for n = 0, 1 and even n up to mx, from
+   sum_{k=0}^{n} B_k / (k! (n-k+1)!) = 0, with e_m = (2 pi)^m / (m+1)!;
+   extends the table (valid up to a[2011]) */
 
-unsigned dtable()
+unsigned dtable(unsigned mx)
 {
-  unsigned n, k, mx;
-  mx = 32 * a[2001] + 16;
-  mpint(240000, 1);
-  for (k = 1; k <= mx; k++) {
+  unsigned n, k, nt;
+  nt = a[2011];
+  if (mx <= nt)
+    return 0;
+  if (nt == 0) {
+    mpint(240000, 1);
+    mpint(190000, 1);
+    mpneg(190040, 7120);
+  }
+  for (k = nt + 1; k <= mx; k++) {
     mpmul(240000 + 40 * k, 240000 + 40 * (k - 1), 7160);
     mpdivu(240000 + 40 * k, 240000 + 40 * k, k + 1);
   }
-  mpint(190000, 1);
-  mpneg(190040, 7120);
-  for (n = 2; n <= mx; n = n + 2) {
+  n = nt + 2 - (nt & 1);
+  if (n < 2)
+    n = 2;
+  for (; n <= mx; n = n + 2) {
     mpcopy(10200, 240000 + 40 * n);
     mpmul(10240, 240000 + 40 * (n - 1), 190040);
     mpadd(10200, 10200, 10240);
@@ -476,6 +489,7 @@ unsigned dtable()
     }
     mpneg(190000 + 40 * n, 10200);
   }
+  a[2011] = mx;
   return 0;
 }
 
@@ -627,6 +641,7 @@ unsigned setprec(unsigned f)
   a[2001] = f;
   a[2000] = f + 2;
   a[2010] = 0;
+  a[2011] = 0;
   mpint(7000, 1);
   mpdivu(7040, 7000, 2);
   mpdivu(7080, 7040, 2);
@@ -639,7 +654,6 @@ unsigned setprec(unsigned f)
   tables(64);
   mpcopy(7280, 20080);
   mpln(7320, 7120);
-  dtable();
   return 0;
 }
 
@@ -678,6 +692,7 @@ unsigned theta(unsigned z, unsigned t)
   mpmul(7840, 7680, 7240);
   mpmul(7880, 7720, 7240);
   for (k = 1;; k++) {
+    dtable(2 * k);
     mpmul(7640, 7880, 190000 + 80 * k);
     mpadd(7600, 7600, 7640);
     if (2 * k + 2 > 32 * f + 16)
@@ -770,6 +785,7 @@ unsigned zeta(unsigned t)
   mpmul(8680, 8680, 7240);
   mpdivu(8600, 7240, nn * nn);
   for (j = 1;; j++) {
+    dtable(2 * j);
     mpmul(8800, 8640, 190000 + 80 * j);
     mpmul(8840, 8680, 190000 + 80 * j);
     mpadd(8240, 8240, 8800);
@@ -803,7 +819,7 @@ unsigned zfun(unsigned z, unsigned t)
   return 0;
 }
 
-/* h = a sixteenth of the average gap 2 pi / ln(t / 2 pi) */
+/* h = an eighth of the average gap 2 pi / ln(t / 2 pi) */
 
 unsigned step(unsigned h, unsigned t)
 {
@@ -813,7 +829,7 @@ unsigned step(unsigned h, unsigned t)
   else
     mpln(10640, 10600);
   mpdiv(h, 7160, 10640);
-  mpdivu(h, h, 16);
+  mpdivu(h, h, 8);
   return 0;
 }
 
@@ -913,7 +929,7 @@ int main()
   if (n == 0 || m == 0)
     return 1;
   setprec(2);
-  mpint(9400, 10);
+  mpint(9400, 14);
   zfun(9480, 9400);
   cnt = 0;
   for (;;) {

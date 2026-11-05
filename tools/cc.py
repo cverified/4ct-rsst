@@ -2,13 +2,14 @@
 """Compile the C subset of the ports to a subset of CakeML's asm language
 (64-bit words), and print it as AArch64 assembly.
 
-Usage: cc.py [--stack N] [--hol out.hol] in.c out.s [out.asm]
+Usage: cc.py [--stack N] [--hol out.hol] [--x86-registers] [--three-reg]
+             in.c out.s [out.asm]
 
 The C subset: one static array `a` of `unsigned` with an initializer,
 functions with `unsigned` parameters and scalar `unsigned` locals,
 statements =, op=, ++, --, if/else, while, for, break, continue,
-return, blocks, and expressions with + - * / (by constants) & | ^ ~
-<< >> comparisons && ||.  All values are 64-bit words.  The builtin
+return, blocks, and expressions with + - * / % & | ^ ~ << >>
+comparisons && ||.  All values are 64-bit words.  The builtin
 `__trace(k, e)` (test builds only) calls the wrapper routine __trace.
 
 The output instructions (labLang style: asm plus labels):
@@ -16,6 +17,7 @@ The output instructions (labLang style: asm plus labels):
   add/sub/and/or/xor r, r, s|#i     (two-register form)
   mov r, s                          (Or r s s)
   lsl/lsr r, r, #n|SHC              (shift count in register 1)
+  mul/div r, r, s                   (div unsigned; CakeML's LongMul, Div)
   load r, [b, #off]  store r, [b, #off]
   jump L   jcmp c, r, s|#i, L   loc r, L   jumpreg r
 with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.
@@ -36,13 +38,14 @@ TLINK = 16                 # return address of __trace
 ALLOC = [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29]
 FIXED = set(A) | {SHC} | set(T) | {LINK}
 
+THREE = False              # three-register forms in the output (--three-reg)
 W = 8                      # bytes per word
 MASK = (1 << 64) - 1
 
 # --- tokenizer and parser ---
 
 TOKEN = re.compile(r'\s*(?:(\d+)|([A-Za-z_]\w*)|(<<=|>>=|<=|>=|==|!=|&&|'
-                   r'\|\||\+\+|--|\+=|-=|\|=|\^=|&=|<<|>>|[-+*/&|^~<>=!(){}'
+                   r'\|\||\+\+|--|\+=|-=|\|=|\^=|&=|<<|>>|[-+*/%&|^~<>=!(){}'
                    r'\[\];,]))')
 
 
@@ -216,7 +219,8 @@ class Parser:
         raise SyntaxError('bad statement at %r' % (t,))
 
     LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='],
-              ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'], ['*', '/']]
+              ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'],
+              ['*', '/', '%']]
 
     def expr(self, level=0):
         if level == len(self.LEVELS):
@@ -265,6 +269,10 @@ def fold(e):
             v = {'+': x + y, '-': x - y, '*': x * y, '&': x & y,
                  '|': x | y, '^': x ^ y}[e[1]]
             return ('num', v & MASK)
+        if l[0] == 'num' and r[0] == 'num' and e[1] in ('/', '%') and \
+                r[1] & MASK:
+            x, y = l[1] & MASK, r[1] & MASK
+            return ('num', x // y if e[1] == '/' else x % y)
         return ('bin', e[1], l, r)
     if e[0] == 'idx':
         return ('idx', fold(e[1]))
@@ -583,6 +591,41 @@ class Func:
         self.emit(name, dst, ('reg', t))
         self.free(t)
 
+    def late_left(self, op, l, r, dst):
+        """dst = l op r with l a variable in a register and r a computed
+        operand without calls: r first, then mov dst, l directly before
+        the operation (merged by the --three-reg peephole)."""
+        if not THREE or l[0] != 'var':
+            return False
+        h = self.var_home(l[1])
+        if h[0] != 'reg' or h[1] == dst or r[0] in ('num', 'var', 'reg'):
+            return False
+        if op == '*' and r[0] == 'num':
+            return False
+        calls = []
+        walk_expr(r, lambda x: calls.append(x) if x[0] == 'call' else None)
+        if calls or self.uses_reg(r, dst):
+            return False
+        name = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or', '^': 'xor',
+                '*': 'mul', '/': 'div'}[op]
+        t = self.temp()
+        self.gen(r, t)
+        self.emit('mov', dst, h[1])
+        self.emit(name, dst, ('reg', t))
+        self.free(t)
+        return True
+
+    def general(self, dst, name, e):
+        """dst = dst name e for name in mul, div (register operand)."""
+        o = self.operand(e, 'add') if e[0] != 'num' else None
+        if o is not None and o[0] == 'reg' and o[1] != dst:
+            self.emit(name, dst, o)
+            return
+        t = self.temp()
+        self.gen(e, t)
+        self.emit(name, dst, ('reg', t))
+        self.free(t)
+
     def mul_const(self, dst, c):
         c &= MASK
         if c == 0:
@@ -629,6 +672,9 @@ class Func:
             self.call(e, dst)
         elif k == 'bin':
             op, l, r = e[1], e[2], e[3]
+            if op in ('+', '-', '&', '|', '^', '*', '/') and \
+                    self.late_left(op, l, r, dst):
+                return
             if op in ('+', '-', '&', '|', '^'):
                 if op != '-' and l[0] == 'num' and r[0] != 'num':
                     l, r = r, l
@@ -639,18 +685,43 @@ class Func:
             elif op == '*':
                 if l[0] == 'num':
                     l, r = r, l
-                if r[0] != 'num':
-                    raise CompileError('%s: multiplication by a '
-                                       'non-constant' % self.name)
-                self.gen(l, dst)
-                self.mul_const(dst, r[1])
+                if r[0] == 'num' and bin(r[1] & MASK).count('1') <= 2:
+                    self.gen(l, dst)
+                    self.mul_const(dst, r[1])
+                else:
+                    self.gen(l, dst)
+                    self.hold(dst)
+                    self.general(dst, 'mul', r)
+                    self.unhold(dst)
             elif op == '/':
-                if r[0] != 'num' or r[1] & (r[1] - 1) != 0:
-                    raise CompileError('%s: division by %r' % (self.name, r))
                 self.gen(l, dst)
-                n = r[1].bit_length() - 1
-                if n:
-                    self.emit('lsr', dst, ('imm', n))
+                if r[0] == 'num' and r[1] and r[1] & (r[1] - 1) == 0:
+                    n = r[1].bit_length() - 1
+                    if n:
+                        self.emit('lsr', dst, ('imm', n))
+                else:
+                    self.hold(dst)
+                    self.general(dst, 'div', r)
+                    self.unhold(dst)
+            elif op == '%':
+                self.gen(l, dst)
+                if r[0] == 'num' and r[1] and r[1] & (r[1] - 1) == 0 and \
+                        imm_ok('and', r[1] - 1):
+                    self.emit('and', dst, ('imm', r[1] - 1))
+                else:
+                    self.hold(dst)
+                    t = self.temp()
+                    self.gen(r, t)
+                    self.hold(t)
+                    q = self.temp()
+                    self.emit('mov', q, dst)
+                    self.emit('div', q, ('reg', t))
+                    self.emit('mul', q, ('reg', t))
+                    self.emit('sub', dst, ('reg', q))
+                    self.free(q)
+                    self.unhold(t)
+                    self.free(t)
+                    self.unhold(dst)
             elif op in ('<<', '>>'):
                 name = 'lsl' if op == '<<' else 'lsr'
                 self.gen(l, dst)
@@ -1072,7 +1143,8 @@ class Func:
             u, d, nxt = set(), set(), [i + 1]
             if op == 'const':
                 d = {ins[1]}
-            elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
+            elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr',
+                        'mul', 'div'):
                 d = {ins[1]}
                 u = {ins[1]}
                 if ins[2][0] == 'reg':
@@ -1229,6 +1301,9 @@ def check(code):
                 assert ins[2][1] in regs, ins
         elif op == 'mov':
             assert ins[1] in regs and ins[2] in regs, ins
+        elif op in ('mul', 'div'):
+            assert ins[1] in regs and ins[2][0] == 'reg' and \
+                ins[2][1] in regs, ins
         elif op in ('lsl', 'lsr'):
             if ins[2][0] == 'imm':
                 assert 0 < ins[2][1] < 64, ins
@@ -1262,7 +1337,8 @@ def print_asm(code):
             out.append(ins[1] + ':')
         elif op == 'const':
             out.append('  const r%d, %d' % (ins[1], ins[2]))
-        elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr'):
+        elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul',
+                    'div'):
             out.append('  %s r%d, r%d, %s' % (op, ins[1], ins[1], o(ins[2])))
         elif op == 'mov':
             out.append('  mov r%d, r%d' % (ins[1], ins[2]))
@@ -1289,14 +1365,45 @@ def arm_const(r, v):
     return out
 
 
+def three_reg(code):
+    """AArch64 peephole (option --three-reg): mov t, s directly followed by
+    op t, t, x becomes op t, s, x (op3), a three-register form that x86
+    does not have."""
+    ops = ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul', 'div')
+    out = []
+    i = 0
+    while i < len(code):
+        ins = code[i]
+        if ins[0] == 'mov' and i + 1 < len(code):
+            nxt = code[i + 1]
+            if nxt[0] in ops and nxt[1] == ins[1]:
+                x = nxt[2]
+                if x == ('reg', ins[1]):
+                    x = ('reg', ins[2])
+                out.append(('op3', nxt[0], ins[1], ins[2], x))
+                i += 2
+                continue
+        out.append(ins)
+        i += 1
+    return out
+
+
 def print_arm(code):
     out = []
     cc = {'eq': 'eq', 'ne': 'ne', 'lo': 'lo', 'hs': 'hs', 'tst': 'eq',
           'ntst': 'ne'}
+    if THREE:
+        code = three_reg(code)
     for ins in code:
         op = ins[0]
         if op == 'label':
             out.append(ins[1] + ':')
+        elif op == 'op3':
+            name = {'or': 'orr', 'xor': 'eor', 'div': 'udiv'}.get(ins[1],
+                                                                 ins[1])
+            x = ins[4]
+            o = ('#%d' % x[1]) if x[0] == 'imm' else 'x%d' % x[1]
+            out.append('  %s x%d, x%d, %s' % (name, ins[2], ins[3], o))
         elif op == 'const':
             out += arm_const(ins[1], ins[2])
         elif op in ('add', 'sub', 'and', 'or', 'xor'):
@@ -1306,6 +1413,10 @@ def print_arm(code):
             out.append('  %s x%d, x%d, %s' % (name, ins[1], ins[1], o))
         elif op == 'mov':
             out.append('  mov x%d, x%d' % (ins[1], ins[2]))
+        elif op in ('mul', 'div'):
+            name = 'mul' if op == 'mul' else 'udiv'
+            out.append('  %s x%d, x%d, x%d' % (name, ins[1], ins[1],
+                                                ins[2][1]))
         elif op in ('lsl', 'lsr'):
             s = ins[2]
             o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
@@ -1375,9 +1486,14 @@ def main():
     args = sys.argv[1:]
     stack = 65536
     hol = None
-    while args[0] in ('--stack', '--hol', '--x86-registers'):
+    global THREE
+    while args[0] in ('--stack', '--hol', '--x86-registers', '--three-reg'):
         if args[0] == '--x86-registers':
             x86_registers()
+            args = args[1:]
+            continue
+        if args[0] == '--three-reg':
+            THREE = True
             args = args[1:]
             continue
         if args[0] == '--stack':
