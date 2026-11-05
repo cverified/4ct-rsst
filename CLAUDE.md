@@ -42,8 +42,11 @@ the last IR of CakeML.  `asm_ok` with `arm8_config` /
 `x64_config` says what each target accepts.
 
 Decisions (user's answers):
-- Instruction subset (a restricted labLang), "sounds good
-  for a start":
+- The user's requirement: an ARM subset that maps cleanly to
+  x86.  The instruction subset below (a restricted labLang)
+  is my proposal, which the user found "sounds good for a
+  start"; its details (two-register form, register 1 for
+  shift counts, ...) are my choices, not the user's:
     Const r w
     Add/Sub/And/Or/Xor r r (Reg s | Imm i), two-register
       form (x64 two_reg_arith); move = Or r1 r2 r2
@@ -305,7 +308,8 @@ values (1899 lines), and all four on 12 mutated inputs.
   4CT builds are unchanged): an AArch64 peephole merging
   `mov t, s; op t, t, x` into `op t, s, x`, with the right
   operand evaluated first when the left one is a register
-  variable (x86 has no three-register forms).  Only
+  variable.  op t, s, x (always x != t) still maps cleanly
+  to x86: mov t, s; op t, x.  Only
   straightpacked changed (one multiplication by
   0x0101010101010101 is now a mul).
 - machine/aarch64/wrapper.s (`_start`, `halt`,
