@@ -290,11 +290,17 @@ values (1899 lines), and all four on 12 mutated inputs.
   halt with flag 0.  The C level then needs no reasoning
   about stack use (the user chose this over stack bounds in
   the C proofs).
-- General `*`, `/` and `%` (for zeta/, the user allowed
-  extending the subset): mul and udiv (CakeML asm's LongMul
-  and Div; on x86 they need rax/rdx, like the shift count in
-  rcx), `%` as udiv, mul, sub; `*` by a constant with at most
-  2 bits set and `/`, `%` by powers of 2 stay shifts/and.
+- `*`, `/` and `%` are ordinary operators of the C subset
+  (the subset only restricts the datatype and the memory).
+  The first cc.py only compiled `*` and `/` by constants and
+  no `%` (my restriction, not the user's: the machine subset
+  had no multiply or divide, and the ports never needed
+  more).  Since zeta/ cc.py compiles them generally, with mul
+  and udiv added to the machine subset (the user allowed
+  extending it; CakeML asm's LongMul and Div; on x86 they
+  need rax/rdx, like the shift count in rcx); `%` is udiv,
+  mul, sub; `*` by a constant with at most 2 bits set and
+  `/`, `%` by powers of 2 stay shifts/and.
   Option --three-reg (used for zeta/, not by default, so the
   4CT builds are unchanged): an AArch64 peephole merging
   `mov t, s; op t, t, x` into `op t, s, x`, with the right
