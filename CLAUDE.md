@@ -343,6 +343,21 @@ redundant moves), and the subset costs about 5%: the loop is
 limited by loads and mispredicted sign branches, not by the
 instruction count.
 
+# Introduction to the subset
+
+intro/ (on the side, asked for by the user): intro.tex (a
+beginner's introduction to AArch64 assembly with only the
+subset; make builds intro.pdf, no LaTeX warnings), eight
+sample programs 01-answer.s ... 08-signed.s (constants, loop,
+array, subroutine, recursion with a stack in memory, bitmask
+popcount, signed comparison) and notsubset.s, wrapper.s
+(_start: x0 = the label mem, jump to main; halt: print x0 in
+decimal), insubset.py (checks the .text of an object file
+with the tests of ARM_DECODE; agrees with the HOL decoder on
+6674 words: the cc.py programs, test.ml, 4000 bit-flipped
+and 1000 random words).  make test runs the samples against
+their expected output.
+
 # Long-term plan (user)
 
 A Candle kernel rule "compute on machine code": given a

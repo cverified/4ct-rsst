@@ -1,0 +1,489 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{fancyvrb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{parskip}
+\fvset{fontsize=\small}
+\setlength{\emergencystretch}{3em}
+% a sample program, not broken across pages
+\newcommand{\sample}[1]{\par\noindent
+  \begin{minipage}{\linewidth}\VerbatimInput{#1}\end{minipage}\par}
+
+\title{A beginner's introduction to ARM assembly,\\
+  with only the instructions of our subset}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+
+This machine (a Debian box with a 64-bit ARM processor) runs AArch64
+machine code: the instruction set of 64-bit ARM.  The full instruction
+set is large.  This introduction uses only a small part of it: the
+\emph{subset} that our compiler \texttt{tools/cc.py} produces and that
+the HOL Light rule \texttt{ARM\_COMPUTE} (\texttt{hol/arm\_rule.ml})
+accepts.  Everything here also works as ordinary AArch64 code, and the
+programs run directly on this machine.
+
+The files, all in the directory \texttt{intro/}:
+
+\smallskip
+\begin{tabular}{@{\hspace{2em}}ll}
+\texttt{intro.tex} & this text \\
+\texttt{01-answer.s} \dots\ \texttt{08-signed.s} & the sample programs \\
+\texttt{notsubset.s} & a program that is \emph{not} in the subset \\
+\texttt{wrapper.s} & the environment: starts a program, prints
+  the result \\
+\texttt{insubset.py} & a checker: is a program in the subset? \\
+\texttt{Makefile} & builds everything (\texttt{make}, \texttt{make test})
+\end{tabular}
+
+\section{The machine}
+
+\paragraph{Registers.}  There are 31 general registers \verb|x0| to
+\verb|x30|, each holding a 64-bit number.  In our subset all
+computation happens in these registers: values are loaded from memory
+into a register, computed with, and stored back.  The register name
+\verb|xzr| (the \emph{zero register}) always reads as 0, and writing to
+it throws the result away.  This is handy: \verb|sub x1, xzr, x2|
+computes $0 - x_2$, and the comparison \verb|cmp| is really a
+subtraction whose result goes to \verb|xzr|.
+
+Numbers are just 64-bit patterns.  Arithmetic is modulo $2^{64}$:
+adding 1 to $2^{64} - 1$ gives 0.  The same bits can be read as an
+unsigned number ($0 \dots 2^{64} - 1$) or as a signed one in two's
+complement ($-2^{63} \dots 2^{63} - 1$, where $2^{64} - 5$ means $-5$);
+addition and subtraction do not care which.
+
+\paragraph{The program counter.}  The \verb|pc| holds the address of
+the current instruction.  It is not one of the general registers:
+branches change it, and \verb|adr| reads it.
+
+\paragraph{Flags.}  The comparison instructions set \emph{flags}, which
+the conditional branches look at.  Our subset uses two of them:
+\textbf{Z} (the result was zero) and \textbf{C} (carry).  After
+\verb|cmp a, b| (which computes $a - b$): Z is set when $a = b$, and C
+is set when $a \geq b$ as unsigned numbers.  (ARM also has the flags N
+and V, for signed comparisons; the subset does not use them.)
+
+\paragraph{Memory.}  Memory is a large array of bytes, with addresses
+that are 64-bit numbers.  Our programs only load and store whole
+64-bit words (8 bytes, the lowest byte at the lowest address:
+\emph{little endian}), at addresses that are multiples of 8.  So the
+words of an array are at $a$, $a + 8$, $a + 16$, \dots
+
+\paragraph{Instructions.}  Every instruction is a 32-bit word, and the
+instructions of a program follow each other in memory, 4 bytes apart.
+Normally the processor executes the instruction at \verb|pc| and then
+the one at $\verb|pc| + 4$; a branch makes it continue elsewhere.
+
+\section{Assembly language}
+
+An assembly program is a text with one instruction per line, which the
+assembler (GNU \texttt{as}) translates into instruction words.  For
+example:
+
+\begin{Verbatim}
+loop:
+  add x0, x0, x1          // x0 := x0 + x1
+  cmp x1, #101
+  b.lo loop
+\end{Verbatim}
+
+\begin{itemize}
+\item The destination register comes first: \verb|add x0, x0, x1|
+  means $x_0 := x_0 + x_1$.
+\item \verb|loop:| is a \emph{label}: a name for the address of the
+  next instruction.  Branches use labels (\verb|b.lo loop|), and the
+  assembler computes the distance.
+\item \verb|#101| is an \emph{immediate}: a constant that is part of
+  the instruction word itself.  Only some constants fit in an
+  instruction (see Section~\ref{subset}).
+\item \verb|//| starts a comment.
+\item Lines starting with a dot are \emph{directives} for the
+  assembler, not instructions: \verb|.text| (what follows is code),
+  \verb|.data| (what follows is data), \verb|.global main| (make the
+  label \verb|main| visible to the linker), \verb|.quad 3, 4| (the
+  64-bit words 3 and 4), \verb|.zero 1024| (1024 zero bytes),
+  \verb|.balign 8| (continue at an address that is a multiple of 8).
+\end{itemize}
+
+\section{Assembling, linking and running}
+
+A program has to be assembled into an \emph{object file}, linked into
+an executable, and then run.  The tools \texttt{as}, \texttt{ld},
+\texttt{objdump} and \texttt{gdb} are all installed on this machine.
+
+\paragraph{The wrapper.}  The subset has no instructions to talk to
+the operating system, so a program cannot print anything or even stop
+by itself.  The file \texttt{wrapper.s} provides this (with
+instructions outside the subset).  At the start it puts the address of
+the program's data (its label \verb|mem|) in \verb|x0| and jumps to
+the program's label \verb|main|.  The program ends by jumping to
+\verb|halt|, which prints the number in \verb|x0| in decimal and exits.
+So our programs look like this:
+
+\begin{Verbatim}
+  .text
+  .global main
+main:
+  ...                     // the computation, result in x0
+  b halt
+\end{Verbatim}
+
+\paragraph{By hand.}  For the program \texttt{03-sum.s}:
+
+\begin{Verbatim}
+$ as -o 03-sum.o 03-sum.s           # assemble the program
+$ as -o wrapper.o wrapper.s         # assemble the wrapper
+$ ld -o 03-sum wrapper.o 03-sum.o   # link them into an executable
+$ ./03-sum                          # run it
+5050
+\end{Verbatim}
+
+The executable is tiny and static: no C library, nothing else.
+
+\paragraph{With make.}  In \texttt{intro/}, \texttt{make} builds all
+sample programs (and this PDF), \texttt{make 03-sum} just one of them,
+\texttt{make run} runs them all, and \texttt{make test} also compares
+their output with the expected output.
+
+\paragraph{Is it in the subset?}  The assembler accepts all of AArch64,
+so it does not tell you when you use an instruction outside the subset.
+The checker \texttt{insubset.py} does (\texttt{make} runs it on every
+program before linking):
+
+\begin{Verbatim}
+$ python3 insubset.py 03-sum.o
+03-sum.o: all 7 instructions in the subset
+$ as -o notsubset.o notsubset.s
+$ python3 insubset.py notsubset.o
+notsubset.o: offset 0: 92800000  mov x0, #0xffffffffffffffff: not in ...
+notsubset.o: offset 4: 9b007c00  mul x0, x0, x0: not in the subset
+...
+\end{Verbatim}
+
+It decodes the instruction words with exactly the tests of the
+decoder \texttt{ARM\_DECODE} of the HOL Light semantics (they were
+compared on 6674 words, including all code that \texttt{cc.py}
+produces).
+
+\paragraph{Looking at the machine code.}  \texttt{objdump -d} shows
+the instruction words with the assembler's reading of them:
+
+\begin{Verbatim}
+$ objdump -d 03-sum.o
+0000000000000000 <main>:
+   0:   d2800000        mov     x0, #0x0                        // #0
+   4:   d2800021        mov     x1, #0x1                        // #1
+0000000000000008 <loop>:
+   8:   8b010000        add     x0, x0, x1
+   c:   91000421        add     x1, x1, #0x1
+  10:   f101943f        cmp     x1, #0x65
+  14:   54ffffa3        b.cc    8 <loop>  // b.lo, b.ul, b.last
+  18:   14000000        b       0 <halt>
+\end{Verbatim}
+
+(\verb|b.cc| is another name for \verb|b.lo|; the \verb|b halt| shows
+as a branch to 0 because \verb|halt| is only filled in by the linker.)
+Just the instruction words, as the HOL Light rule wants them:
+
+\begin{Verbatim}
+$ objcopy -O binary -j .text 03-sum.o 03-sum.bin
+$ od -An -tx4 03-sum.bin
+\end{Verbatim}
+
+\paragraph{Debugging.}  \texttt{gdb} can run a program instruction by
+instruction and show the registers and memory:
+
+\begin{Verbatim}
+$ gdb -q ./03-sum
+(gdb) break loop                    # stop when reaching loop
+(gdb) run
+(gdb) info registers x0 x1          # show registers
+x0             0x0                 0
+x1             0x1                 1
+(gdb) stepi                         # execute one instruction
+(gdb) x/i $pc                       # show the next instruction
+=> 0x400124 <loop+4>:   add     x1, x1, #0x1
+(gdb) continue                      # run until the next stop
+(gdb) x/7gd &mem                    # 7 words of memory, as numbers
+(gdb) quit
+\end{Verbatim}
+
+(\verb|x/7gd &mem| is for programs with data, like
+\texttt{04-array}.)  In gdb, \verb|layout asm| followed by
+\verb|layout regs| gives a view of the code and the registers that is
+updated at each \verb|stepi|.
+
+\section{Sample programs}
+
+\subsection{The smallest program}
+
+\sample{01-answer.s}
+
+\verb|mov x0, #42| puts the number 42 in \verb|x0|, and \verb|b halt|
+(\emph{branch}) jumps to the wrapper, which prints \texttt{42}.  The
+directives say that this is code (\verb|.text|) and that the label
+\verb|main| is visible to the wrapper (\verb|.global|).
+
+\subsection{Large constants}
+
+\sample{02-constant.s}
+
+An instruction is 32 bits, so it cannot contain an arbitrary 64-bit
+constant.  \verb|movz| (\emph{move with zero}) puts a 16-bit constant in
+a register and clears the other bits; \verb|movk| (\emph{move with
+keep}) replaces 16 bits of a register, at position 0, 16, 32 or 48 (the
+\verb|lsl #16| etc.), and keeps the rest.  So any constant takes at most
+four instructions.  The \verb|mov x0, #42| of the first program is in
+fact a \verb|movz| (\verb|mov| is a convenience name that the assembler
+translates into a suitable instruction).  The program prints
+81985529216486895, which is \verb|0x0123456789abcdef|.
+
+\subsection{A loop}
+
+\sample{03-sum.s}
+
+The sum is kept in \verb|x0|, the next number to add in \verb|x1|.
+After the two additions, \verb|cmp x1, #101| compares \verb|x1| with
+101: it computes $x_1 - 101$, throws the result away, and sets the
+flags.  \verb|b.lo loop| (\emph{branch if lower}) jumps back to
+\verb|loop| when $x_1 < 101$ (as unsigned numbers); otherwise the
+program goes on with the next instruction, \verb|b halt|.  The loop
+runs for $x_1 = 1, \dots, 100$ and the program prints 5050.
+
+There are four conditional branches: \verb|b.eq| (equal), \verb|b.ne|
+(not equal), \verb|b.lo| (lower) and \verb|b.hs| (higher or same).  In
+a loop like this one it is common to test at the end, so that each
+round costs only one branch.
+
+\subsection{An array in memory}
+
+\sample{04-array.s}
+
+The data are after \verb|.data|: the label \verb|mem| is the address of
+the first word, the length 6, followed by the six numbers.  The wrapper
+passes this address in \verb|x0|.
+
+\verb|ldr x1, [x0]| (\emph{load register}) loads the word at the
+address in \verb|x0| into \verb|x1|.  The numbers are 8 bytes apart, so
+the program computes the address just after the last one: it multiplies
+$n$ by 8 with \verb|lsl x1, x1, #3| (\emph{logical shift left} by 3
+bits) and adds it to the address of the first number.  \verb|x0| is
+then free to hold the result.
+
+The loop walks with \verb|x2| over the numbers, loading each into
+\verb|x3| and advancing \verb|x2| by 8.  \verb|cmp x3, x0| and
+\verb|b.lo loop| skip the numbers that are smaller than the largest so
+far; otherwise \verb|mov x0, x3| copies \verb|x3| into \verb|x0|.  The
+loop tests at the start this time (\verb|cmp x2, x1| and
+\verb|b.hs done|), so that an empty list also works.  The program
+prints 159.
+
+Loads and stores can also add a constant to the address:
+\verb|ldr x3, [x2, #16]| loads the word at $x_2 + 16$, and
+\verb|str x3, [x2, #16]| (\emph{store register}) stores \verb|x3|
+there.
+
+\subsection{A subroutine}
+
+\sample{05-multiply.s}
+
+The subset has no multiplication, so \verb|mul| multiplies the way one
+does by hand in binary: for each 1 bit of $x_2$, add the corresponding
+shifted copy of $x_1$.  \verb|tst x2, #1| computes $x_2$ \textsc{and} 1
+(again throwing the result away) and sets Z if it is zero, so
+\verb|b.eq mul_skip| skips the addition when the lowest bit of
+\verb|x2| is 0.  Then $x_1$ is doubled (\verb|lsl|) and $x_2$ halved
+(\verb|lsr|, \emph{logical shift right}), until $x_2$ is 0.
+
+Calling a subroutine means: remember where to come back, and jump.
+\verb|adr x30, back| puts the address of the label \verb|back| in
+\verb|x30|, and \verb|b mul| jumps to the subroutine.  At the end,
+\verb|br x30| (\emph{branch to register}) jumps to the address in
+\verb|x30|, so the program continues at \verb|back|.  (Full ARM has the
+instructions \verb|bl| and \verb|ret| for this; the subset does it with
+\verb|adr| and \verb|br|.  Using \verb|x30| for the return address is
+the usual convention, but any register works.)  The program prints
+7006652.
+
+\subsection{Recursion and a stack}
+
+\VerbatimInput{06-factorial.s}
+
+\verb|fact| calls itself, and \verb|mul|.  Each call overwrites
+\verb|x30|, so before calling, \verb|fact| has to save its own return
+address, and also $n$, which it needs after the recursive call.  They
+go on a \emph{stack} in memory: \verb|x28| points to the top of the
+stack, which starts at the end of the 1024 bytes of data and grows
+downwards.  \verb|sub x28, x28, #16| makes room for two words,
+\verb|str x30, [x28]| and \verb|str x1, [x28, #8]| save the two
+registers, and at the end \verb|ldr| gets them back and
+\verb|add x28, x28, #16| removes them from the stack.  ($n$ comes back
+as \verb|x1|, and the result of the recursive call is moved to
+\verb|x2|: the arguments of \verb|mul|.)
+
+The depth of the recursion is 21 calls of \verb|fact|, using 320 bytes
+of the stack.  The program prints $20! = 2432902008176640000$, the
+largest factorial below $2^{64}$.  (Full ARM has a special stack pointer
+register \verb|sp|; the subset does not use it, and any register can
+serve as stack pointer.)
+
+\subsection{Bit manipulation}
+
+\sample{07-popcount.s}
+
+This counts the 1 bits of a word in a few steps, by computing many
+small counts side by side in one register.  First, for each pair of
+bits, the number of 1 bits in it: for a pair with value $v$ that is
+$v - \lfloor v/2 \rfloor$, and \verb|lsr| by 1 followed by
+\textsc{and} with \verb|0x5555...| (the bit pattern
+\texttt{0101\dots01}) computes $\lfloor v/2 \rfloor$ for all 32 pairs at
+once.  Then neighbouring counts are added, in groups of 4 bits
+(\verb|0x3333...|), then 8 bits (\verb|0x0f0f...|).  Finally the eight
+byte counts are added by shifting and adding, and the total (at most 64)
+is in the lowest byte.  The program prints 32.
+
+The masks are \emph{bitmask immediates}: \verb|and|, \verb|orr| and
+\verb|eor| (\textsc{and}, \textsc{or} and \textsc{exclusive or}) only
+accept constants that are a repeated pattern of 2, 4, 8, 16, 32 or 64
+bits, where the pattern is a block of consecutive ones (possibly
+rotated).  \verb|0xff|, \verb|0x0f0f0f0f0f0f0f0f| and
+\verb|0x8000000000000000| are of this form; \verb|5| and \verb|0x1234|
+are not, and must first be put in a register with
+\verb|movz|/\verb|movk|.  The assembler complains (``immediate out of
+range'') when the constant does not fit.
+
+\subsection{Signed numbers}
+
+\sample{08-signed.s}
+
+The subset only has the unsigned conditions \verb|lo| and \verb|hs|.
+To compare signed numbers, flip their top bits: this maps
+$-2^{63} \dots 2^{63} - 1$ in order onto $0 \dots 2^{64} - 1$.
+\verb|eor| with \verb|0x8000000000000000| does that.  Note how $-5$ is
+made: \verb|sub x1, xzr, x1| subtracts from the zero register.  The
+program prints 3.
+
+\section{The subset}\label{subset}
+
+All instructions work on 64-bit \verb|x| registers.  In the table,
+\verb|d|, \verb|n| and \verb|m| are registers \verb|x0|--\verb|x30| or
+\verb|xzr|, with the exceptions in the notes.
+
+\begin{longtable}{>{\raggedright}p{6.2cm}%
+                >{\raggedright\arraybackslash}p{8.3cm}}
+\toprule
+instruction & meaning \\
+\midrule
+\endhead
+\verb|movz d, #i, lsl #s| & $d := i \cdot 2^s$ ($0 \leq i < 2^{16}$,
+  $s \in \{0, 16, 32, 48\}$) \\
+\verb|movk d, #i, lsl #s| & bits $s \dots s + 15$ of $d$ $:= i$ \\
+\verb|add d, n, #i|, \verb|sub d, n, #i| & $d := n \pm i$
+  ($0 \leq i \leq 4095$; $d$, $n$ not \verb|xzr|) \\
+\verb|add d, n, m|, \verb|sub d, n, m| & $d := n \pm m$ \\
+\verb|cmp n, #i|, \verb|cmp n, m| & compare $n$ with $i$ or $m$ (set
+  Z and C) \\
+\verb|adds|, \verb|subs|, \verb|cmn| & \verb|add|/\verb|sub| that also
+  set the flags; \verb|cmn n, #i| compares $n$ with $-i$ \\
+\verb|and d, n, m|, \verb|orr|, \verb|eor| & bitwise \textsc{and},
+  \textsc{or}, \textsc{xor} \\
+\verb|and d, n, #b|, \verb|orr|, \verb|eor| & the same with a bitmask
+  immediate $b$ ($d$ not \verb|xzr|) \\
+\verb|ands d, n, m|, \verb|ands d, n, #b| & \textsc{and}, setting
+  Z ($=$ result zero) and clearing C \\
+\verb|tst n, m|, \verb|tst n, #b| & \verb|ands| with result thrown away \\
+\verb|mov d, n| & $d := n$ (an \verb|orr| with \verb|xzr|) \\
+\verb|lsl d, n, m|, \verb|lsr d, n, m| & shift left/right by
+  $m \bmod 64$ bits \\
+\verb|lsl d, n, #k|, \verb|lsr d, n, #k| & shift left/right by $k$ bits
+  ($0 \leq k < 64$) \\
+\verb|ubfx d, n, #l, #w| & bits $l \dots l + w - 1$ of $n$ (also
+  \verb|ubfiz|, the general \verb|ubfm|) \\
+\verb|adr d, label| & $d :=$ the address of \verb|label| (within 1 MB) \\
+\verb|b label| & jump \\
+\verb|b.eq|, \verb|b.ne|, \verb|b.hs|, \verb|b.lo| \verb|label| &
+  jump if Z, not Z, C, not C (also \verb|b.cs|, \verb|b.cc|) \\
+\verb|br n| & jump to the address in $n$ \\
+\verb|ldr d, [n, #o]|, \verb|str d, [n, #o]| & load/store the word at
+  $n + o$ ($0 \leq o \leq 32760$, $o$ a multiple of 8) \\
+\verb|ldur d, [n, #o]|, \verb|stur d, [n, #o]| & the same,
+  $-256 \leq o \leq 255$ (the assembler chooses these for
+  \verb|ldr|/\verb|str| with such offsets) \\
+\bottomrule
+\end{longtable}
+
+For loads and stores, \verb|n| must not be \verb|xzr|, and the address
+must be a multiple of 8.  (The processor would also accept other
+addresses, but the HOL Light semantics regards them as errors, and the
+programs that it reasons about never use them.)
+
+\section{What is missing, and what to do instead}
+
+\begin{itemize}
+\item \emph{Multiplication and division}: shift and add, as in
+  \texttt{05-multiply.s}.  Multiplying or dividing by a power of 2 is a
+  shift.
+\item \emph{Signed comparisons}: flip the top bits, as in
+  \texttt{08-signed.s}.
+\item \emph{Calls and returns} (\verb|bl|, \verb|ret|): \verb|adr| and
+  \verb|b|, then \verb|br|, as in \texttt{05-multiply.s}.
+\item \emph{The stack pointer} \verb|sp|: use any register as a stack
+  pointer, as in \texttt{06-factorial.s}.
+\item \emph{Bytes and 32-bit values} (\verb|ldrb|, \verb|w| registers):
+  load the 64-bit word and extract the part with \verb|lsr| and
+  \verb|and|, or with \verb|ubfx|.
+\item \emph{Indexed addressing} (\verb|ldr x1, [x0, x2, lsl #3]|,
+  the word with index $x_2$ in an array at $x_0$): compute the address
+  first.
+\begin{Verbatim}
+  lsl x3, x2, #3          // x3 := 8 * x2
+  add x3, x0, x3          // x3 := x0 + 8 * x2
+  ldr x1, [x3]
+\end{Verbatim}
+\item \emph{Arbitrary constants} in instructions: build them in a
+  register with \verb|movz| and \verb|movk|.
+\end{itemize}
+
+\paragraph{Pitfalls.}  The assembler sometimes picks an instruction
+outside the subset for something that looks innocent; the checker
+catches these.
+\begin{itemize}
+\item \verb|mov x0, #-1| becomes \verb|movn| (\emph{move with not}),
+  which is not in the subset; write \verb|movz| and \verb|movk|, or
+  \verb|sub x0, xzr, x1| with \verb|x1| $= 1$.
+  (\verb|mov| with a bitmask constant becomes an \verb|orr|, which is
+  fine.)
+\item \verb|add x0, x0, #8192| becomes \verb|add x0, x0, #2, lsl #12|:
+  shifted immediates are not in the subset.  Only $0 \dots 4095$.
+\item \verb|ldr x1, [x0, #4]| is accepted by the assembler (as
+  \verb|ldur|), but the address is not a multiple of 8.
+\item The subset has no instruction that stops the program; programs
+  end by jumping to \verb|halt|.
+\end{itemize}
+
+\section{Where this fits in}
+
+\texttt{tools/cc.py} compiles programs in a small subset of C to this
+instruction subset; the reducibility program for the four colour
+theorem runs as such machine code (see \texttt{CLAUDE.md}).  The HOL
+Light rule \texttt{ARM\_COMPUTE} runs a program in the subset natively
+and returns a theorem about its result, given a theorem that the
+program never goes wrong; \texttt{hol/test.ml} and
+\texttt{hol/example.ml} show how.  There, the program is just its list
+of instruction words (no wrapper), data and initial registers are
+given separately, and the program ends by jumping to the address just
+after its last instruction: put a label \verb|halt:| as the last line
+and end with \verb|b halt|, as \texttt{cc.py} does.  The precise
+meaning of every instruction is in \texttt{doc/armspec.pdf}
+(\texttt{make doc} in the top directory).
+
+\end{document}

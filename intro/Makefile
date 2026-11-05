@@ -1,0 +1,43 @@
+# The sample programs (assembled, checked against the subset, linked with
+# the wrapper) and the introduction.
+#   make          programs and intro.pdf
+#   make run      run all programs
+#   make test     run all programs and compare with the expected output
+#   make clean
+
+PROGS = 01-answer 02-constant 03-sum 04-array 05-multiply 06-factorial \
+        07-popcount 08-signed
+
+# the expected output of each program, in the order of PROGS
+EXPECTED = 42 81985529216486895 5050 159 7006652 2432902008176640000 32 3
+
+.SUFFIXES:
+.PHONY: all run test clean
+
+all: $(PROGS) intro.pdf
+
+%.o: %.s
+	as -o $@ $<
+
+$(PROGS): %: %.o wrapper.o insubset.py
+	python3 -I insubset.py $<
+	ld -o $@ wrapper.o $<
+
+run: $(PROGS)
+	@for p in $(PROGS); do echo "$$p: $$(./$$p)"; done
+
+test: $(PROGS)
+	@set -- $(EXPECTED); fail=0; \
+	for p in $(PROGS); do \
+	  out=$$(./$$p); \
+	  if [ "$$out" = "$$1" ]; then echo "$$p: $$out ok"; \
+	  else echo "$$p: $$out, expected $$1"; fail=1; fi; \
+	  shift; \
+	done; exit $$fail
+
+intro.pdf: intro.tex wrapper.s $(addsuffix .s,$(PROGS)) notsubset.s
+	pdflatex -interaction=nonstopmode intro.tex > /dev/null
+	pdflatex -interaction=nonstopmode intro.tex > /dev/null
+
+clean:
+	rm -f $(PROGS) *.o intro.pdf intro.aux intro.log intro.out
