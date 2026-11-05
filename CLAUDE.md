@@ -318,6 +318,8 @@ and 15 because the roles are fixed): sweeppacked 4037 against
 each, load 1.4-2.7, both return 0): about 15% slower, mostly
 from spilling locals to frames; a better allocator (temporaries
 and argument registers shared with locals) would recover part.
+Decision of the user: keep all 31 registers in the subset for
+now (x86 code by recompiling with --x86-registers).
 
 ## Compiler or subset?
 
