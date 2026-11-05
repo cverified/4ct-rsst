@@ -719,12 +719,17 @@ BETA, TRANS, INST.  arm_rule.ml loads unix.cma.
 Forms used (cc.py output, 2026-11-05): the reducibility
 programs use no adc, adds, udiv, umulh and one mul
 (straightpacked); zeta adds udiv and mul, zeta64 also adds,
-adc and umulh (2).  No program uses lslv/lsrv (ShiftReg: only
-for variable shift counts), ldur/stur, adcs, cmn/adds
-immediate, ands with a destination, orr immediate into a
-register or ubfm other than lsl/lsr.  Dropping ShiftReg would
-save one constructor and one ARM_RUN clause; the others are
-only conditions inside ARM_DECODE.
+adc and umulh (2).  All programs use lslv/lsrv (1-17 each; a
+first count merged them with the immediate lsl/lsr and wrongly
+said they were unused).  No program uses ldur/stur, adcs,
+cmn/adds immediate, ands with a destination, orr immediate into
+a register or ubfm other than lsl/lsr; these are only
+conditions inside ARM_DECODE (no constructor of their own).
+zeta64 without mulhi (the upper word from four 32 x 32
+products, mul only; lo still one mul): user time 10-26% more
+with cc.py (0.558 -> 0.616 s at n = 1000, m = 1000), 22-34%
+with gcc/clang -O2 (0.410 -> 0.502, 0.392 -> 0.503 s); still
+faster than 32-bit limbs (0.891 s with cc.py).
 hol/arm_machine.ml: define_type for ainstr and astate,
 `define` on arm_spec_defs, ARM_STEPS inductively, the other
 statements from bool.ml's definitions or by tactics (MESON
