@@ -16,7 +16,7 @@
 (* c + 4k; any other pc is a fault.  The subset is what tools/cc.py emits:   *)
 (* movz/movk, add/sub (also setting the flags, as in cmp) with a 12-bit      *)
 (* immediate or a register, and/orr/eor/ands (tst) with a bitmask immediate  *)
-(* or a register (mov), lslv/lsrv, mul, udiv, ubfm (lsl/lsr immediate),      *)
+(* or a register (mov), lslv/lsrv, mul, umulh, udiv, ubfm (lsl/lsr imm.),   *)
 (* adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset and ldur/stur, *)
 (* all 64-bit; register 31 is the zero register, and the encodings where it  *)
 (* would be the stack pointer are not in the subset.  The state (ARM_STATE   *)
@@ -119,7 +119,9 @@ let arm_constants =
    "LogicReg","num->num->num->num->ainstr";
    "LogicImm","num->num->num->num->ainstr";
    "ShiftReg","num->num->num->num->ainstr";
-   "Multiply","num->num->num->ainstr"; "Division","num->num->num->ainstr";
+   "Multiply","num->num->num->ainstr";
+   "MultiplyHigh","num->num->num->ainstr";
+   "Division","num->num->num->ainstr";
    "Bitfield","num->num->num->num->num->ainstr";
    "Address","num->num->ainstr";
    "BranchCond","num->num->ainstr"; "BranchImm","num->ainstr";
@@ -304,6 +306,9 @@ let arm_spec_defs =
      else if ARM_FIELD w 21 11 = 1240 /\ ARM_FIELD w 10 6 = 31
      then SOME (Multiply (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
                   (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 21 11 = 1246 /\ ARM_FIELD w 10 6 = 31
+     then SOME (MultiplyHigh (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
+                  (ARM_FIELD w 0 5))
      else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 10 6 = 2
      then SOME (Division (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
                   (ARM_FIELD w 0 5))
@@ -366,6 +371,9 @@ let arm_spec_defs =
    (!m n d b size s. ARM_RUN (Multiply m n d) b size s =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
         ((ARM_X s n * ARM_X s m) MOD 18446744073709551616) s))) /\
+   (!m n d b size s. ARM_RUN (MultiplyHigh m n d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d
+        ((ARM_X s n * ARM_X s m) DIV 18446744073709551616) s))) /\
    (!m n d b size s. ARM_RUN (Division m n d) b size s =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
         (if ARM_X s m = 0 then 0 else ARM_X s n DIV ARM_X s m) s))) /\

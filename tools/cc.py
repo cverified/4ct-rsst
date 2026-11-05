@@ -10,14 +10,17 @@ functions with `unsigned` parameters and scalar `unsigned` locals,
 statements =, op=, ++, --, if/else, while, for, break, continue,
 return, blocks, and expressions with + - * / % & | ^ ~ << >>
 comparisons && ||.  All values are 64-bit words.  The builtin
-`__trace(k, e)` (test builds only) calls the wrapper routine __trace.
+`mulhi(x, y)` is the upper half of the product x y (umulh; a gcc build
+defines it with unsigned __int128), `__trace(k, e)` (test builds only)
+calls the wrapper routine __trace.
 
 The output instructions (labLang style: asm plus labels):
   const r, w
   add/sub/and/or/xor r, r, s|#i     (two-register form)
   mov r, s                          (Or r s s)
   lsl/lsr r, r, #n|SHC              (shift count in register 1)
-  mul/div r, r, s                   (div unsigned; CakeML's LongMul, Div)
+  mul/mulh/div r, r, s              (lower and upper half of the product,
+                                    unsigned division)
   load r, [b, #off]  store r, [b, #off]
   jump L   jcmp c, r, s|#i, L   loc r, L   jumpreg r
 with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.  In the AArch64
@@ -244,6 +247,12 @@ class Parser:
         if t[0] == 'num':
             return ('num', t[1])
         if t[0] == 'id':
+            if t[1] == 'mulhi' and self.accept('('):
+                x = self.expr()
+                self.expect(',')
+                y = self.expr()
+                self.expect(')')
+                return ('bin', 'H', x, y)
             if self.accept('('):
                 args = []
                 if not self.accept(')'):
@@ -271,6 +280,8 @@ def fold(e):
             v = {'+': x + y, '-': x - y, '*': x * y, '&': x & y,
                  '|': x | y, '^': x ^ y}[e[1]]
             return ('num', v & MASK)
+        if l[0] == 'num' and r[0] == 'num' and e[1] == 'H':
+            return ('num', ((l[1] & MASK) * (r[1] & MASK)) >> 64)
         if l[0] == 'num' and r[0] == 'num' and e[1] in ('/', '%') and \
                 r[1] & MASK:
             x, y = l[1] & MASK, r[1] & MASK
@@ -602,14 +613,14 @@ class Func:
         h = self.var_home(l[1])
         if h[0] != 'reg' or h[1] == dst or r[0] in ('num', 'var', 'reg'):
             return False
-        if op == '*' and r[0] == 'num':
+        if op in ('*', 'H') and r[0] == 'num':
             return False
         calls = []
         walk_expr(r, lambda x: calls.append(x) if x[0] == 'call' else None)
         if calls or self.uses_reg(r, dst):
             return False
         name = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or', '^': 'xor',
-                '*': 'mul', '/': 'div'}[op]
+                '*': 'mul', '/': 'div', 'H': 'mulh'}[op]
         t = self.temp()
         self.gen(r, t)
         self.emit('mov', dst, h[1])
@@ -618,7 +629,7 @@ class Func:
         return True
 
     def general(self, dst, name, e):
-        """dst = dst name e for name in mul, div (register operand)."""
+        """dst = dst name e for name in mul, mulh, div (register operand)."""
         o = self.operand(e, 'add') if e[0] != 'num' else None
         if o is not None and o[0] == 'reg' and o[1] != dst:
             self.emit(name, dst, o)
@@ -674,7 +685,7 @@ class Func:
             self.call(e, dst)
         elif k == 'bin':
             op, l, r = e[1], e[2], e[3]
-            if op in ('+', '-', '&', '|', '^', '*', '/') and \
+            if op in ('+', '-', '&', '|', '^', '*', '/', 'H') and \
                     self.late_left(op, l, r, dst):
                 return
             if op in ('+', '-', '&', '|', '^'):
@@ -695,6 +706,11 @@ class Func:
                     self.hold(dst)
                     self.general(dst, 'mul', r)
                     self.unhold(dst)
+            elif op == 'H':
+                self.gen(l, dst)
+                self.hold(dst)
+                self.general(dst, 'mulh', r)
+                self.unhold(dst)
             elif op == '/':
                 self.gen(l, dst)
                 if r[0] == 'num' and r[1] and r[1] & (r[1] - 1) == 0:
@@ -1146,7 +1162,7 @@ class Func:
             if op == 'const':
                 d = {ins[1]}
             elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr',
-                        'mul', 'div'):
+                        'mul', 'mulh', 'div'):
                 d = {ins[1]}
                 u = {ins[1]}
                 if ins[2][0] == 'reg':
@@ -1303,7 +1319,7 @@ def check(code):
                 assert ins[2][1] in regs, ins
         elif op == 'mov':
             assert ins[1] in regs and ins[2] in regs, ins
-        elif op in ('mul', 'div'):
+        elif op in ('mul', 'mulh', 'div'):
             assert ins[1] in regs and ins[2][0] == 'reg' and \
                 ins[2][1] in regs, ins
         elif op in ('lsl', 'lsr'):
@@ -1340,7 +1356,7 @@ def print_asm(code):
         elif op == 'const':
             out.append('  const r%d, %d' % (ins[1], ins[2]))
         elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul',
-                    'div'):
+                    'mulh', 'div'):
             out.append('  %s r%d, r%d, %s' % (op, ins[1], ins[1], o(ins[2])))
         elif op == 'mov':
             out.append('  mov r%d, r%d' % (ins[1], ins[2]))
@@ -1371,7 +1387,8 @@ def three_reg(code):
     """AArch64 peephole (default, off with --two-reg): mov t, s directly
     followed by op t, t, x becomes op t, s, x (op3), with x != t, which
     maps to x86 as mov t, s; op t, x."""
-    ops = ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul', 'div')
+    ops = ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul', 'mulh',
+           'div')
     out = []
     i = 0
     while i < len(code):
@@ -1401,8 +1418,8 @@ def print_arm(code):
         if op == 'label':
             out.append(ins[1] + ':')
         elif op == 'op3':
-            name = {'or': 'orr', 'xor': 'eor', 'div': 'udiv'}.get(ins[1],
-                                                                 ins[1])
+            name = {'or': 'orr', 'xor': 'eor', 'div': 'udiv',
+                    'mulh': 'umulh'}.get(ins[1], ins[1])
             x = ins[4]
             o = ('#%d' % x[1]) if x[0] == 'imm' else 'x%d' % x[1]
             out.append('  %s x%d, x%d, %s' % (name, ins[2], ins[3], o))
@@ -1415,8 +1432,8 @@ def print_arm(code):
             out.append('  %s x%d, x%d, %s' % (name, ins[1], ins[1], o))
         elif op == 'mov':
             out.append('  mov x%d, x%d' % (ins[1], ins[2]))
-        elif op in ('mul', 'div'):
-            name = 'mul' if op == 'mul' else 'udiv'
+        elif op in ('mul', 'mulh', 'div'):
+            name = {'mul': 'mul', 'mulh': 'umulh', 'div': 'udiv'}[op]
             out.append('  %s x%d, x%d, x%d' % (name, ins[1], ins[1],
                                                 ins[2][1]))
         elif op in ('lsl', 'lsr'):

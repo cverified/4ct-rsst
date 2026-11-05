@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the code on the chart: every code block of chart-body.tex
 (except the shell commands and the hand encodings) must assemble and be
-in the subset; the routines are run on many values against Python.
+in the subset; the routines (pow, sdiv, isqrt) are run on many values against
+Python.
 
 Usage: blockcheck.py (in intro/, after make wrapper.o)
 """
@@ -84,7 +85,7 @@ def sdiv(a, b):
     return (-q if (signed(a) < 0) != (signed(b) < 0) else q) % M
 
 
-EXPECT = {'mulhi': lambda a, b: (a * b) >> 64,
+EXPECT = {'pow': lambda a, b: pow(a, b, M),
           'sdiv': lambda a, b: sdiv(a, b) if b else None,
           'isqrt': lambda a, b: math.isqrt(a)}
 

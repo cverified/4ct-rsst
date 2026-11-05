@@ -300,10 +300,19 @@ values (1899 lines), and all four on 12 mutated inputs.
   had no multiply or divide, and the ports never needed
   more).  Since zeta/ cc.py compiles them generally, with mul
   and udiv added to the machine subset (the user allowed
-  extending it; CakeML asm's LongMul and Div; on x86 they
-  need rax/rdx, like the shift count in rcx); `%` is udiv,
-  mul, sub; `*` by a constant with at most 2 bits set and
-  `/`, `%` by powers of 2 stay shifts/and.
+  extending it; on x86 they need rax/rdx, like the shift
+  count in rcx); `%` is udiv, mul, sub; `*` by a constant with
+  at most 2 bits set and `/`, `%` by powers of 2 stay
+  shifts/and.  The builtin mulhi(x, y) (the user asked for
+  the upper half of a product) is umulh; the gcc driver
+  defines it with unsigned __int128.
+  CakeML's asm (checked): multiplication only as LongMul
+  (both halves; arm8: umulh + mul, x64: mul with rdx:rax), Div
+  is signed (HOL4's word `/`; arm8 sdiv; not on x64), LongDiv
+  (unsigned 128/64) only on x64.  So mul alone and udiv are
+  in L3 (the rule's semantics) but not in CakeML's asm; the
+  pair umulh + mul is LongMul.  (I first claimed udiv was
+  CakeML's Div: wrong.)
   Three-register forms (default since the user agreed; the
   old output with --two-reg): an AArch64 peephole merging
   `mov t, s; op t, t, x` into `op t, s, x`, with the right
@@ -397,7 +406,7 @@ the same order).  `make` builds the programs and both PDFs
 (no LaTeX warnings), `make test` runs the samples against
 their expected output, `make check` also runs blockcheck.py
 (every code block of the chart assembles and is in the
-subset; the routines mulhi, sdiv, isqrt run against Python)
+subset; the routines pow, sdiv, isqrt run against Python)
 and panelcheck.py (no panel overflows: LaTeX does not warn).
 `make decodecheck` (top directory, a few minutes) compares
 insubset.py with ARM_DECODE in HOL Light (7829 words: the
@@ -427,8 +436,9 @@ Facts not to regress on (corrections by the user):
   cleanly to x86; the details (two-register form, register 1
   for shift counts, ...) were my choices.  The output is now
   three-register by default (mov + op on x86).
-- The subset contains mul and udiv (added for zeta/, with the
-  user's agreement).
+- The subset contains mul, umulh and udiv (mul and udiv added
+  for zeta/ with the user's agreement, umulh at the user's
+  request; the user finds signed division less necessary).
 
 # The zeta program
 
@@ -466,6 +476,26 @@ running indices in mpmul's inner loop, grid 1/8 instead of
 1/16, start at 14, lazy Bernoulli table; product scanning
 was slower with both compilers).  89% of the time is in
 mpmul, mostly in the 64-bit scan.
+Size: zeta.c 1007 lines (879 without comments and blank
+lines, 38 functions); cc.py output 4476 lines, 3756
+instructions.  zeta/hand/: mpmul written by hand and spliced
+into the cc.py output (hand/splice.py, hand/timehand.py):
+within the subset (byte pointers, sign handling inline; inner
+loop 12 instructions against 15) and in full AArch64
+(post-increment, madd; 9).  User time per run (one series,
+load ~1.0-1.8; longmul = cc.py with an umulh before every
+mul, the cost of multiplying only with LongMul):
+
+               cc.py  longmul  hand sub  hand full  gcc-O2  gcc-O3
+  10, 100    3.3 ms   3.4 ms    2.7 ms     2.8 ms  2.3 ms  2.3 ms
+  100, 1000  0.239 s  0.249 s   0.223 s    0.255 s 0.220 s 0.216 s
+  1000, 1000 1.143 s  1.158 s   0.899 s    0.917 s 0.748 s 0.763 s
+
+So hand-written subset code gets close to gcc (-O3 = -O2);
+full AArch64 adds nothing; always computing the upper half
+costs 1-4%.  zeta.c does not use umulh (32-bit limbs).
+In decimal the 100 bits give t = 49.7738324776723021819167846785
+(28 decimals; the next digits are 63724...).
 
 # Long-term plan (user)
 
@@ -550,19 +580,20 @@ Decisions of the user (in order):
   encodings where register 31 is sp are rejected; state
   without sp, N and V).  cc.py's add/sub/cmp immediates are
   0..4095 (the shifted form was allowed but never used).
-- Extended with mul and udiv (Multiply, Division: L3's
-  MultiplyAddSub with Ra = xzr and unsigned Division, x / 0 =
-  0), for the zeta program: 103 theorems, 62 constants.
+- Extended with mul, umulh and udiv (Multiply, MultiplyHigh,
+  Division: L3's MultiplyAddSub with Ra = xzr, unsigned
+  MultiplyHigh and unsigned Division, x / 0 = 0): 104
+  theorems, 63 constants.
 
 hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
 activating or running; a module Arm_rule with a signature):
 arm_types (bool fun num prod list option ainstr astate),
-arm_constants (62 names with types), and the 103 statements:
+arm_constants (63 names with types), and the 104 statements:
 arm_spec_logic (bool.ml's eight definitions, COND, LET,
 LET_END, FST, SND), arm_spec_num (29, phrased with _0,
 including <=, EXP, DIV/MOD as conditional recursions),
-arm_spec_defs (58 equations of the simple semantics) and
+arm_spec_defs (59 equations of the simple semantics) and
 arm_spec_steps (the two introduction rules of ARM_STEPS).
 The semantics: state ARM_STATE pc reg z c mem (all nums
 and the flags Z and C, mem a = word at aligned address a);
@@ -571,7 +602,7 @@ L3's arm8, 64-bit only) of a word of the subset: movz/movk,
 add/sub/adds/subs (12-bit immediate or register; cmp, cmn),
 and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
 DecodeBitMasks) or registers (mov, tst), lslv/lsrv, mul,
-udiv, ubfm
+umulh, udiv, ubfm
 (lsl/lsr immediate, ubfx, ...), adr, b.eq/ne/hs/lo, b, br,
 ldr/str (unsigned offset) and ldur/stur; register 31 is xzr,
 the encodings where it would be sp are rejected.  ARM_RUN

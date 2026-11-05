@@ -191,7 +191,7 @@ $ python3 insubset.py 03-sum.o
 $ as -o notsubset.o notsubset.s
 $ python3 insubset.py notsubset.o
 notsubset.o: offset 0: 92800000  mov x0, #0xffffffffffffffff: not in ...
-notsubset.o: offset 4: 9bc07c00  umulh x0, x0, x0: not in the subset
+notsubset.o: offset 4: 9b000400  madd x0, x0, x0, x1: not in the subset
 ...
 \end{Verbatim}
 
@@ -352,7 +352,7 @@ registers, and at the end \verb|ldr| gets them back and
 \verb|add x28, x28, #16| removes them from the stack.  In between,
 \verb|mul x0, x1, x0| multiplies $n$ by the result of the recursive
 call.  (\verb|mul| computes the product modulo $2^{64}$: only the lower
-64 bits are kept.)
+64 bits are kept; \verb|umulh| gives the upper 64 bits.)
 
 The depth of the recursion is 21 calls of \verb|fact|, using 320 bytes
 of the stack.  The program prints $20! = 2432902008176640000$, the
@@ -428,6 +428,8 @@ instruction & meaning \\
 \verb|mov d, n| & $d := n$ (an \verb|orr| with \verb|xzr|) \\
 \verb|mul d, n, m| & $d := n \cdot m \bmod 2^{64}$ (the lower 64 bits
   of the product) \\
+\verb|umulh d, n, m| & $d := \lfloor n \cdot m / 2^{64} \rfloor$ (the
+  upper 64 bits, unsigned) \\
 \verb|udiv d, n, m| & $d := \lfloor n / m \rfloor$, unsigned; $0$ if
   $m = 0$ \\
 \verb|lsl d, n, m|, \verb|lsr d, n, m| & shift left/right by
@@ -459,9 +461,9 @@ less strict).
 \item \emph{Remainder}: \verb|udiv|, \verb|mul| and \verb|sub|, as in
   \texttt{05-gcd.s}.  For a power of 2, \verb|and| with $2^k - 1$
   (and \verb|lsr| for the quotient) is cheaper.
-\item \emph{The upper 64 bits of a product} (\verb|umulh|) and
-  \emph{signed division} (\verb|sdiv|): build them from \verb|mul| and
-  \verb|udiv|; the chart (Appendix~\ref{chart}) has routines.
+\item \emph{Signed division} (\verb|sdiv|): divide the absolute values
+  with \verb|udiv| and fix the sign; the chart (Appendix~\ref{chart})
+  has a routine.
 \item \emph{Signed comparisons}: flip the top bits, as in
   \texttt{08-signed.s}.
 \item \emph{Calls and returns} (\verb|bl|, \verb|ret|): \verb|adr| and

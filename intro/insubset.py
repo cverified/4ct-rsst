@@ -68,6 +68,8 @@ def decode(w):
         return 'lsl/lsr register'
     if field(w, 21, 11) == 1240 and field(w, 10, 6) == 31:
         return 'mul'
+    if field(w, 21, 11) == 1246 and field(w, 10, 6) == 31:
+        return 'umulh'
     if field(w, 21, 11) == 1238 and field(w, 10, 6) == 2:
         return 'udiv'
     if bit(w, 31) and field(w, 29, 2) == 2 and field(w, 23, 6) == 38 and \

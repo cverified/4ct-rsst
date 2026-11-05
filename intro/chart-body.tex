@@ -24,8 +24,7 @@ the instruction subset of\\
 \ref{s:idioms}--\ref{s:tricks} & idioms, bit tricks \\
 \ref{s:control} & control structures \\
 \ref{s:sub} & subroutines, a register convention \\
-\ref{s:routines} & routines: upper half of a product, signed
-  division, square root \\
+\ref{s:routines} & routines: power, signed division, square root \\
 \ref{s:bits}--\ref{s:bits2} & bit layout, by hand, bitmask fields \\
 \ref{s:enc} & encodings, aliases \\
 \ref{s:hex} & number tables, ASCII, index
@@ -149,6 +148,8 @@ make; make run; make test     # the samples
 \verb|cmp n, m| & set flags for $n - m$ \\
 \verb|cmn n, #i| & set flags for $n + i$ (\verb|adds xzr, n, #i|) \\
 \verb|mul d, n, m| & $d := n \cdot m \bmod 2^{64}$ (the lower half) \\
+\verb|umulh d, n, m| & $d := \lfloor n \cdot m / 2^{64} \rfloor$ (the
+  upper half) \\
 \verb|udiv d, n, m| & $d := \lfloor n / m \rfloor$ unsigned; 0 if
   $m = 0$
 \end{tabular}
@@ -282,7 +283,7 @@ assembler turns \verb|ldr|/\verb|str| with a negative offset into
 \verb|lsl lsr| & $0 \dots 63$ \\
 \verb|ldr str| & $0 \dots 32760$, multiples of 8 \\
 \verb|ldur stur| & $-256 \dots 255$ \\
-\verb|mul udiv| & none: registers only
+\verb|mul umulh udiv| & none: registers only
 \end{tabular}
 
 \smallskip
@@ -309,8 +310,8 @@ valid & not valid \\
 
 \chartsection{Not in the subset}\chartlabel{s:not}
 
-The upper half of a product (\verb|umulh|), signed division
-(\verb|sdiv|), multiply-add (\verb|madd|), signed conditions,
+Signed division and upper half (\verb|sdiv|, \verb|smulh|),
+multiply-add (\verb|madd|), signed conditions,
 \verb|bl|/\verb|ret|,
 the stack pointer \verb|sp|, byte and 32-bit loads and stores,
 32-bit registers (\verb|w0|\dots), \verb|movn|, shifted operands,
@@ -352,6 +353,7 @@ to do instead.
 \idiom{Multiply, divide, remainder (unsigned)}
 \begin{Verbatim}
   mul x0, x1, x2                // x0 := x1 * x2
+  umulh x3, x1, x2              // x3:x0 = the product
   udiv x0, x1, x2               // x0 := x1 / x2
   udiv x3, x1, x2
   mul x3, x3, x2
@@ -598,25 +600,22 @@ frame, so the depth is limited only by the stack size.
 
 \chartsection{Routines}\chartlabel{s:routines}
 
-\idiom{$x_0 :=$ the upper half of $x_1 \cdot x_2$; changes x3--x7}
+\idiom{$x_0 := x_1^{x_2} \bmod 2^{64}$ (repeated squaring); changes
+x1, x2}
 \begin{Verbatim}
-mulhi:
-  lsr x3, x1, #32               // x1 = 2^32 x3 + x4
-  and x4, x1, #0xffffffff
-  lsr x5, x2, #32               // x2 = 2^32 x5 + x6
-  and x6, x2, #0xffffffff
-  mul x7, x4, x6
-  lsr x7, x7, #32
-  mul x0, x3, x6
-  add x7, x7, x0                // t := x3x6+x4x6/2^32
-  mul x4, x4, x5
-  and x6, x7, #0xffffffff
-  add x4, x4, x6                // u := x4x5 + low(t)
-  mul x0, x3, x5
-  lsr x7, x7, #32
-  add x0, x0, x7
-  lsr x4, x4, #32
-  add x0, x0, x4                // x3x5+t/2^32+u/2^32
+pow:
+  mov x0, #1
+1:
+  cmp x2, #0
+  b.eq 3f
+  tst x2, #1                    // lowest bit of x2
+  b.eq 2f
+  mul x0, x0, x1
+2:
+  mul x1, x1, x1                // square
+  lsr x2, x2, #1
+  b 1b
+3:
   br x30
 \end{Verbatim}
 \idiom{$x_0 := x_1 / x_2$ signed, rounded toward 0; changes x1, x2, x4}
@@ -825,7 +824,8 @@ Also (hexadecimal): \texttt{0} \textsc{nul}, \texttt{9} tab,
 \texttt{ubfiz} & \ref{s:shift}, \ref{fmt:bf} &
 \texttt{ubfm} & \ref{s:shift}, \ref{fmt:bf} \\
 \texttt{ubfx} & \ref{s:shift}, \ref{fmt:bf} &
-\texttt{udiv} & \ref{s:arith}, \ref{fmt:dp2} & &
+\texttt{udiv} & \ref{s:arith}, \ref{fmt:dp2} &
+\texttt{umulh} & \ref{s:arith}, \ref{fmt:mul}
 \end{tabular}
 
 \smallskip

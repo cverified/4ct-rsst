@@ -23,6 +23,7 @@ let ainstr_INDUCT,ainstr_RECURSION = define_type
           | LogicImm num num num num
           | ShiftReg num num num num
           | Multiply num num num
+          | MultiplyHigh num num num
           | Division num num num
           | Bitfield num num num num num
           | Address num num

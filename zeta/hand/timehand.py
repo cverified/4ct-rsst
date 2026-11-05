@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Time zeta.c compiled by cc.py, with mpmul hand-written (subset and full
-AArch64) spliced in, and the gcc build (user time per run, batches).
+AArch64) spliced in, cc.py with an umulh before every mul (the cost of
+multiplying only with CakeML's LongMul), and the gcc builds -O2 and -O3
+(build/zeta-gcc3); user time per run, batches.
 
 Usage: hand/timehand.py (in zeta/, after make)
 """
 
 import os
+import re
 import subprocess
 
 
@@ -15,7 +18,12 @@ def build(n, m, hand):
     open(x + '.c', 'w').write(src)
     subprocess.run(['python3', '-I', '../tools/cc.py', x + '.c', x + '.s'],
                    check=True)
-    if hand != 'cc':
+    if hand == 'longmul':
+        s = open(x + '.s').read()
+        s = re.sub(r'^  mul (x\d+), (x\d+), (x\d+)$',
+                   r'  umulh x26, \2, \3\n  mul \1, \2, \3', s, flags=re.M)
+        open(x + '.s', 'w').write(s)
+    elif hand != 'cc':
         subprocess.run(['python3', 'hand/splice.py', x + '.s',
                         'hand/mpmul-%s.s' % hand, x + '.s'], check=True)
     subprocess.run(['as', '-o', x + '.o', x + '.s'], check=True)
@@ -47,13 +55,14 @@ def user_time(cmd, runs):
 
 
 for n, m, runs in ((10, 100, 50), (100, 1000, 3), (1000, 1000, 1)):
-    cmds = {h: build(n, m, h) for h in ('cc', 'subset', 'full')}
-    cmds['gcc'] = ['build/zeta-gcc', str(n), str(m)]
-    ref = result(cmds['gcc'])
+    cmds = {h: build(n, m, h) for h in ('cc', 'longmul', 'subset', 'full')}
+    cmds['gcc-O2'] = ['build/zeta-gcc', str(n), str(m)]
+    cmds['gcc-O3'] = ['build/zeta-gcc3', str(n), str(m)]
+    ref = result(cmds['gcc-O2'])
     line = []
-    for k in ('cc', 'subset', 'full', 'gcc'):
+    for k in ('cc', 'longmul', 'subset', 'full', 'gcc-O2', 'gcc-O3'):
         assert result(cmds[k]) == ref, k
         line.append('%s %.4f s' % (k, user_time(cmds[k], runs)))
-    for k in ('cc', 'subset', 'full'):
+    for k in ('cc', 'longmul', 'subset', 'full'):
         os.remove(cmds[k][0])
     print('n=%d m=%d: ' % (n, m) + ', '.join(line))

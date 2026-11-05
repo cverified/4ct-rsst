@@ -62,6 +62,8 @@ main:
   lsl x21, x1, x21
   mul x5, x1, x2
   mul xzr, x1, x2
+  umulh x6, x1, x2
+  umulh x12, x2, x2
   udiv x7, x1, x19
   udiv x8, x1, xzr
   movz x26, #1000
@@ -253,7 +255,7 @@ let test_rejected_text = {|
   cbz x1, .
   madd x1, x1, x2, x3
   mneg x1, x1, x2
-  umulh x1, x1, x2
+  smulh x1, x1, x2
   sdiv x1, x1, x2
   csel x1, x1, x2, eq
   svc #0
