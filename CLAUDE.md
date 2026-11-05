@@ -374,36 +374,61 @@ instruction count.
 
 intro/ (on the side, asked for by the user; the text must not
 mention the project context: no 4CT, HOL, CakeML, Candle,
-cc.py): intro.tex (a beginner's introduction to AArch64
-assembly with only the subset, with the programmer's chart as
-appendix), chart.tex (the chart: two sides of seven panels of
-8.9 x 20.3 cm, page 2 the back, print double-sided flipping on
-the short edge; folded like an accordion), both including
-chart-body.tex (\panel separates the panels, \newside starts
-the back, \chartonly is only in the chart, \chartlabel gives
-panel numbers for the contents and the index).  chartgen.py
+cc.py; it must match the current subset): intro.tex (a
+beginner's introduction to AArch64 assembly with only the
+subset, with the programmer's chart as appendix), chart.tex
+(the chart: two sides of seven panels of 8.9 x 20.3 cm, page 2
+the back, print double-sided flipping on the short edge;
+folded like an accordion), both including chart-body.tex
+(\panel separates the panels, \newside starts the back,
+\chartonly is only in the chart, \chartlabel gives panel
+numbers for the contents and the index).  chartgen.py
 generates chart-enc.tex (encodings), chart-fmt.tex (bit layout
-diagrams of the 13 formats) and chart-ascii.tex, after
-checking every bit pattern against GNU as (1170 instructions:
-30 random ones per form, 300 bitmask immediates) and that each
-instruction fits exactly one format.  A panel that overflows
-gives no LaTeX warning: check that the text stays above the
-panel numbers (pdftotext -bbox).  Eight sample programs
-01-answer.s ... 08-signed.s (constants, loop, array,
-subroutine, recursion with a stack in memory, bitmask
-popcount, signed comparison) and notsubset.s, wrapper.s
-(_start: x0 = the label mem, jump to main; halt: print x0 in
-decimal), insubset.py (the tests of ARM_DECODE in the same
-order, from before mul and udiv were added: the introduction
-describes the subset without them; agreed with the HOL
-decoder of then on 6674 words: the cc.py programs, test.ml,
-4000 bit-flipped and 1000 random words).
-`make` builds the programs and both PDFs (no LaTeX warnings),
-`make test` runs the samples against their expected output.
-The code on the chart (idioms, bit tricks, control
-structures, subroutines, mul, udiv) was assembled, checked
-with insubset.py and run on concrete values (udiv on 70
-cases, including divisors >= 2^63).
+diagrams of the 14 formats) and chart-ascii.tex, after
+checking every bit pattern against GNU as (30 random
+instructions per form, 300 bitmask immediates) and that each
+instruction fits exactly one format.  Eight sample programs
+01-answer.s ... 08-signed.s (constants, loop, array, a
+subroutine (gcd with udiv/mul), recursion with a stack in
+memory, bitmask popcount, signed comparison) and notsubset.s,
+wrapper.s (_start: x0 = the label mem, jump to main; halt:
+print x0 in decimal), insubset.py (the tests of ARM_DECODE in
+the same order).  `make` builds the programs and both PDFs
+(no LaTeX warnings), `make test` runs the samples against
+their expected output, `make check` also runs blockcheck.py
+(every code block of the chart assembles and is in the
+subset; the routines mulhi, sdiv, isqrt run against Python)
+and panelcheck.py (no panel overflows: LaTeX does not warn).
+`make decodecheck` (top directory, a few minutes) compares
+insubset.py with ARM_DECODE in HOL Light (7829 words: the
+cc.py programs, the samples, test.ml, neighbours of mul and
+udiv, bit-flipped and random words).
+
+# Consistency (to avoid regressions)
+
+The instruction subset is defined by ARM_DECODE in
+hol/arm_rule.ml.  When it changes, change in the same step:
+cc.py (check(), the printers), hol/test.ml (the forms and the
+rejected list), intro/insubset.py, intro/chartgen.py (ROWS,
+FORMATS), intro/intro.tex (the subset table, what is missing,
+pitfalls, samples) and intro/chart-body.tex (tables, idioms,
+routines, not in the subset, index); then run `make doc`, the
+HOL tests (test, example, reduce; rule loaded early with
+tools/holarm.sh and late), `make decodecheck`, `make -C intro
+check` and `make -C zeta test`.  When cc.py changes: compare
+its output for the four reducibility programs with the
+previous one, and run `make -C zeta test`.
+Facts not to regress on (corrections by the user):
+- The C subset restricts only the datatype (unsigned) and the
+  memory (locals, one static array): all C operators on
+  unsigned are in it, including general *, / and %.  cc.py
+  restrictions are cc.py's, not the subset's.
+- The user's x86 requirement is only that the ARM subset maps
+  cleanly to x86; the details (two-register form, register 1
+  for shift counts, ...) were my choices.  The output is now
+  three-register by default (mov + op on x86).
+- The subset contains mul and udiv (added for zeta/, with the
+  user's agreement).
 
 # The zeta program
 
@@ -593,7 +618,7 @@ hol/test.ml: a program with every instruction form (108
 steps), the rule with the relocatable safety theorem assumed
 against step-by-step evaluation in the logic at the placement
 the rule chose: all 31 registers and 16 memory words agree;
-42 instructions outside the subset (the dropped forms,
+44 instructions outside the subset (the dropped forms,
 register 31 as sp, 32-bit, other instructions) decode to
 NONE (test_rejected).  reduce.ml's cc_undecoded: every code
 word of the four cc.py programs and of zeta decodes;

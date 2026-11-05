@@ -3,6 +3,8 @@
 #   make          programs, intro.pdf and chart.pdf
 #   make run      run all programs
 #   make test     run all programs and compare with the expected output
+#   make check    test, and check the chart: code blocks (assembled, in the
+#                 subset, routines run against Python), panels (no overflow)
 #   make clean
 
 PROGS = 01-answer 02-constant 03-sum 04-array 05-gcd 06-factorial \
@@ -12,7 +14,7 @@ PROGS = 01-answer 02-constant 03-sum 04-array 05-gcd 06-factorial \
 EXPECTED = 42 81985529216486895 5050 159 21 2432902008176640000 32 3
 
 .SUFFIXES:
-.PHONY: all run test clean
+.PHONY: all run test check clean
 
 all: $(PROGS) intro.pdf chart.pdf
 
@@ -34,6 +36,10 @@ test: $(PROGS)
 	  else echo "$$p: $$out, expected $$1"; fail=1; fi; \
 	  shift; \
 	done; exit $$fail
+
+check: test wrapper.o chart.pdf
+	python3 -I blockcheck.py
+	python3 -I panelcheck.py chart.pdf
 
 # the generated parts of the chart (the encodings checked against the
 # assembler)

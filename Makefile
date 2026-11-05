@@ -79,6 +79,10 @@ build/m/%: port/reduce%.c tools/cc.py build/m/wrapper.o $(WRAP)/link.ld \
 # human-readable activation conditions of the HOL Light rule ARM_COMPUTE
 doc: doc/armspec.pdf
 
+# intro/insubset.py against ARM_DECODE in HOL Light (a few minutes)
+decodecheck:
+	python3 -I tools/decodecheck.py
+
 doc/armspec.pdf: tools/armspec.py hol/arm_rule.ml hol/arm_machine.ml
 	python3 -I tools/armspec.py hol/arm_rule.ml hol/arm_machine.ml \
 	  doc/armspec.tex
@@ -128,4 +132,4 @@ time: all $(BIG)
 clean:
 	rm -rf build
 
-.PHONY: all check time fast work sweep list clean doc
+.PHONY: all check time fast work sweep list clean doc decodecheck
