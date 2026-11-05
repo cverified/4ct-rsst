@@ -1,0 +1,44 @@
+% The programmer's chart: a strip of seven panels (8.9 cm by 20.3 cm) to
+% be folded like an accordion, the first panel on the front.  The
+% content is in chart-body.tex (also the appendix of intro.tex).
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[papersize={62.3cm,20.3cm},margin=0cm]{geometry}
+\usepackage{fancyvrb}
+\usepackage{array}
+\usepackage{tikz}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6ex}
+\setlength{\tabcolsep}{0pt}
+\renewcommand{\arraystretch}{1.05}
+\fvset{fontsize=\footnotesize}
+
+\newcommand{\fld}[1]{\textsl{#1}}
+\newcommand{\encsize}{\scriptsize}
+\newcommand{\chartonly}[1]{#1}
+\newcommand{\chartsection}[1]{\par\vspace{1.2ex}%
+  {\normalsize\bfseries #1}\par\vspace{0.4ex}\hrule\vspace{0.6ex}}
+\newcommand{\idiom}[1]{\par\vspace{0.3ex}\textit{#1}\par}
+
+% a panel: 8.9 cm wide, the text 8.1 cm wide, 4 mm from the top
+\newcommand{\panelstart}{\hspace*{4mm}%
+  \begin{minipage}[t]{8.1cm}\vspace{0pt}\footnotesize}
+\newcommand{\panelend}{\end{minipage}\hspace*{4mm}}
+\newcommand{\panel}{\panelend\panelstart}
+
+\setlength{\topskip}{0pt}
+
+\begin{document}
+\noindent
+\begin{tikzpicture}[remember picture,overlay]
+  \foreach \k in {1,...,6}
+    \draw[gray!60,dashed] ([xshift=\k*8.9cm]current page.north west) --
+      ([xshift=\k*8.9cm]current page.south west);
+\end{tikzpicture}%
+\vspace*{4mm}\par\noindent
+\panelstart
+\input{chart-body}
+\panelend
+\end{document}

@@ -4,9 +4,9 @@
 Usage: insubset.py prog.o ...
 
 The instructions are the .text section of each object file (assembled by
-GNU as).  Each instruction word is decoded as by ARM_DECODE in
-hol/arm_rule.ml (the same tests in the same order); words it does not
-accept are reported with their disassembly, and the exit status is then 1.
+GNU as).  Each instruction word is decoded; words that are not one of
+the forms of the subset are reported with their disassembly, and the exit
+status is then 1.
 """
 
 import os
@@ -26,7 +26,7 @@ def bit(w, k):
 
 
 def hsb(x):
-    """ARM_HSB: the index of the highest set bit (for x < 128)."""
+    """The index of the highest set bit of x (for x < 128)."""
     for k, bound in enumerate((2, 4, 8, 16, 32, 64)):
         if x < bound:
             return k
@@ -34,7 +34,8 @@ def hsb(x):
 
 
 def bitmasks_ok(n, imms, immr, imm):
-    """Whether ARM_BITMASKS (DecodeBitMasks) gives SOME."""
+    """Whether the fields N, imms, immr give a bitmask (for a logical
+    immediate if imm, otherwise for ubfm)."""
     x = n * 64 + (63 - imms)
     if x < 2:
         return False
@@ -44,7 +45,8 @@ def bitmasks_ok(n, imms, immr, imm):
 
 
 def decode(w):
-    """The kind of instruction ARM_DECODE gives for the word w, or None."""
+    """The kind of instruction of the word w, or None if w is not in the
+    subset."""
     rd, rn = field(w, 0, 5), field(w, 5, 5)
     if bit(w, 31) and bit(w, 30) and field(w, 23, 6) == 37:
         return 'movz/movk'

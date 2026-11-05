@@ -5,10 +5,20 @@
 \usepackage{fancyvrb}
 \usepackage{booktabs}
 \usepackage{longtable}
+\usepackage{needspace}
 \usepackage{array}
 \usepackage{parskip}
 \fvset{fontsize=\small}
 \setlength{\emergencystretch}{3em}
+% the programmer's chart as appendix (chart-body.tex, shared with
+% chart.tex)
+\newcommand{\fld}[1]{\textsl{#1}}
+\newcommand{\encsize}{}
+\newcommand{\chartonly}[1]{}
+\newcommand{\chartsection}[1]{\needspace{10\baselineskip}%
+  \subsection*{#1}}
+\newcommand{\idiom}[1]{\par\smallskip\textit{#1}\par}
+\newcommand{\panel}{}
 % a sample program, not broken across pages
 \newcommand{\sample}[1]{\par\noindent
   \begin{minipage}{\linewidth}\VerbatimInput{#1}\end{minipage}\par}
@@ -25,17 +35,20 @@
 
 This machine (a Debian box with a 64-bit ARM processor) runs AArch64
 machine code: the instruction set of 64-bit ARM.  The full instruction
-set is large.  This introduction uses only a small part of it: the
-\emph{subset} that our compiler \texttt{tools/cc.py} produces and that
-the HOL Light rule \texttt{ARM\_COMPUTE} (\texttt{hol/arm\_rule.ml})
-accepts.  Everything here also works as ordinary AArch64 code, and the
-programs run directly on this machine.
+set is large, with hundreds of instructions and many variants of each.
+This introduction uses only a small \emph{subset}: about twenty
+instructions, few enough to learn quickly, but enough to write real
+programs.  The subset is ordinary AArch64 code, and the programs run
+directly on this machine.  A programmer's chart that summarizes the
+subset is in Appendix~\ref{chart}, and as a foldable chart in
+\texttt{chart.pdf}.
 
 The files, all in the directory \texttt{intro/}:
 
 \smallskip
 \begin{tabular}{@{\hspace{2em}}ll}
 \texttt{intro.tex} & this text \\
+\texttt{chart.tex} & the programmer's chart \\
 \texttt{01-answer.s} \dots\ \texttt{08-signed.s} & the sample programs \\
 \texttt{notsubset.s} & a program that is \emph{not} in the subset \\
 \texttt{wrapper.s} & the environment: starts a program, prints
@@ -169,10 +182,8 @@ notsubset.o: offset 4: 9b007c00  mul x0, x0, x0: not in the subset
 ...
 \end{Verbatim}
 
-It decodes the instruction words with exactly the tests of the
-decoder \texttt{ARM\_DECODE} of the HOL Light semantics (they were
-compared on 6674 words, including all code that \texttt{cc.py}
-produces).
+It decodes each instruction word and checks that it is one of the forms
+of Section~\ref{subset}.
 
 \paragraph{Looking at the machine code.}  \texttt{objdump -d} shows
 the instruction words with the assembler's reading of them:
@@ -192,7 +203,7 @@ $ objdump -d 03-sum.o
 
 (\verb|b.cc| is another name for \verb|b.lo|; the \verb|b halt| shows
 as a branch to 0 because \verb|halt| is only filled in by the linker.)
-Just the instruction words, as the HOL Light rule wants them:
+Just the instruction words of the program, as hexadecimal numbers:
 
 \begin{Verbatim}
 $ objcopy -O binary -j .text 03-sum.o 03-sum.bin
@@ -217,10 +228,10 @@ x1             0x1                 1
 (gdb) quit
 \end{Verbatim}
 
-(\verb|x/7gd &mem| is for programs with data, like
-\texttt{04-array}.)  In gdb, \verb|layout asm| followed by
-\verb|layout regs| gives a view of the code and the registers that is
-updated at each \verb|stepi|.
+The command \verb|x/7gd &mem| is for programs with data, such as
+\texttt{04-array}.  The commands \verb|layout asm| and then
+\verb|layout regs| give a view of the code and of the registers, which
+is updated at each \verb|stepi|.
 
 \section{Sample programs}
 
@@ -421,10 +432,9 @@ instruction & meaning \\
 \bottomrule
 \end{longtable}
 
-For loads and stores, \verb|n| must not be \verb|xzr|, and the address
-must be a multiple of 8.  (The processor would also accept other
-addresses, but the HOL Light semantics regards them as errors, and the
-programs that it reasons about never use them.)
+For loads and stores, \verb|n| must not be \verb|xzr|, and in this
+subset the address must be a multiple of 8 (the processor itself is
+less strict).
 
 \section{What is missing, and what to do instead}
 
@@ -470,20 +480,21 @@ catches these.
   end by jumping to \verb|halt|.
 \end{itemize}
 
-\section{Where this fits in}
+\section{Further reading}
 
-\texttt{tools/cc.py} compiles programs in a small subset of C to this
-instruction subset; the reducibility program for the four colour
-theorem runs as such machine code (see \texttt{CLAUDE.md}).  The HOL
-Light rule \texttt{ARM\_COMPUTE} runs a program in the subset natively
-and returns a theorem about its result, given a theorem that the
-program never goes wrong; \texttt{hol/test.ml} and
-\texttt{hol/example.ml} show how.  There, the program is just its list
-of instruction words (no wrapper), data and initial registers are
-given separately, and the program ends by jumping to the address just
-after its last instruction: put a label \verb|halt:| as the last line
-and end with \verb|b halt|, as \texttt{cc.py} does.  The precise
-meaning of every instruction is in \texttt{doc/armspec.pdf}
-(\texttt{make doc} in the top directory).
+The \emph{Arm Architecture Reference Manual for A-profile
+architecture} (Arm document DDI 0487, free from the Arm web site)
+describes every instruction exactly, in the full instruction set.  The
+manual of the GNU assembler (\texttt{info as}, the chapter on AArch64)
+describes the assembler's syntax and directives.
+
+\appendix
+
+\section{Programmer's chart}\label{chart}
+
+The same information as the foldable chart \texttt{chart.pdf}.
+
+{\setlength{\tabcolsep}{3pt}
+\input{chart-body}}
 
 \end{document}

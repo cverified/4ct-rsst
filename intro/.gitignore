@@ -5,3 +5,5 @@ intro.out
 /[0-9][0-9]-*
 !/[0-9][0-9]-*.s
 __pycache__/
+chart.pdf
+chart-enc.tex

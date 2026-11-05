@@ -1,0 +1,468 @@
+% The programmer's chart: included by chart.tex (seven panels, \panel
+% starts the next one) and by intro.tex (appendix, \panel does nothing).
+% \chartonly{...} is only shown in the chart.
+
+\chartonly{%
+\begin{center}
+{\Large\bfseries AArch64}\\[1mm]
+{\large\bfseries Programmer's Chart}\\[2mm]
+the instruction subset of\\
+\emph{A beginner's introduction to ARM assembly}
+\end{center}
+\vspace{2mm}}
+
+\chartsection{Registers}
+
+\begin{tabular}{@{}p{0.2\linewidth}p{0.76\linewidth}@{}}
+\verb|x0|--\verb|x30| & 64-bit general registers \\
+\verb|xzr| & zero register (number 31): reads as 0, writes are
+  ignored \\
+\verb|pc| & address of the current instruction \\
+Z, C & flags: zero, carry (set by \verb|cmp|, \verb|cmn|, \verb|tst|,
+  \verb|adds|, \verb|subs|, \verb|ands|)
+\end{tabular}
+
+\chartsection{Memory}
+
+Byte addresses; 64-bit words, little endian (lowest byte at the lowest
+address).  Loads and stores: whole words at addresses that are
+multiples of 8.  Instructions: 32 bits, 4 bytes apart; normally the
+next one is at $\verb|pc| + 4$.
+
+\chartsection{Numbers}
+
+Arithmetic is modulo $2^{64}$.  A register holds
+$0 \dots 2^{64} - 1$ unsigned, or $-2^{63} \dots 2^{63} - 1$ signed
+(two's complement: $-x$ is $2^{64} - x$).  Addition, subtraction,
+\verb|and|, \verb|orr|, \verb|eor| and \verb|lsl| do not depend on the
+reading; the conditions \verb|hs| and \verb|lo| and \verb|lsr| are
+unsigned.
+
+\chartsection{Notation}
+
+\begin{tabular}{@{}p{0.2\linewidth}p{0.76\linewidth}@{}}
+\verb|d n m t| & registers \verb|x0|--\verb|x30| or \verb|xzr| (with
+  exceptions) \\
+\verb|#i| & unsigned immediate (a constant in the instruction) \\
+\verb|#b| & bitmask immediate (see Bitmask immediates) \\
+\verb|#o| & offset of a load or store \\
+\verb|label| & address of a label in the code \\
+$n[a{:}b]$ & bits $b$ to $a$ of $n$ (bit 0 is the lowest)
+\end{tabular}
+
+\chartsection{Program skeleton}
+
+\begin{Verbatim}
+  .text
+  .global main
+main:                     // x0 = address of mem
+  ...                     // result in x0
+  b halt                  // print x0, exit
+  .data
+  .balign 8
+  .global mem
+mem:
+  .quad 1, 2, 3
+\end{Verbatim}
+
+\panel
+
+\chartsection{Moves and arithmetic}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|movz d, #i, lsl #s| & $d := i \cdot 2^s$; $i < 2^{16}$,
+  $s = 0, 16, 32, 48$ \\
+\verb|movk d, #i, lsl #s| & $d[s{+}15{:}s] := i$, rest kept \\
+\verb|mov d, #i| & $d := i$; becomes \verb|movz| or \verb|orr|
+  (or \verb|movn|: not in the subset) \\
+\verb|mov d, n| & $d := n$ (\verb|orr d, xzr, n|) \\
+\verb|add d, n, #i| & $d := n + i$; $0 \leq i \leq 4095$ \\
+\verb|add d, n, m| & $d := n + m$ \\
+\verb|sub d, n, #i| & $d := n - i$; $0 \leq i \leq 4095$ \\
+\verb|sub d, n, m| & $d := n - m$ \\
+\verb|adds|, \verb|subs| & as \verb|add|, \verb|sub|, and set Z, C \\
+\verb|cmp n, #i| & set flags for $n - i$ (\verb|subs xzr, n, #i|) \\
+\verb|cmp n, m| & set flags for $n - m$ \\
+\verb|cmn n, #i| & set flags for $n + i$ (\verb|adds xzr, n, #i|)
+\end{tabular}
+
+\smallskip
+With an immediate, \verb|n| is not \verb|xzr|, and \verb|d| is only
+\verb|xzr| for \verb|adds|/\verb|subs| (as in \verb|cmp|, \verb|cmn|).
+
+\chartsection{Logic}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|and d, n, m| & $d := n$ \textsc{and} $m$, bit by bit \\
+\verb|orr d, n, m| & $d := n$ \textsc{or} $m$ \\
+\verb|eor d, n, m| & $d := n$ \textsc{xor} $m$ \\
+\verb|and d, n, #b| & the same with a bitmask \\
+\verb|orr|, \verb|eor| \verb|d, n, #b| & (also: \verb|d| not
+  \verb|xzr|) \\
+\verb|ands d, n, m| & $d := n$ \textsc{and} $m$, set Z, clear C \\
+\verb|ands d, n, #b| & the same with a bitmask \\
+\verb|tst n, m| & flags for $n$ \textsc{and} $m$
+  (\verb|ands xzr, n, m|) \\
+\verb|tst n, #b| & flags for $n$ \textsc{and} $b$
+\end{tabular}
+
+\chartsection{Shifts and bit fields}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|lsl d, n, m| & $d := n \cdot 2^{m \bmod 64} \bmod 2^{64}$ \\
+\verb|lsr d, n, m| & $d := \lfloor n / 2^{m \bmod 64} \rfloor$ \\
+\verb|lsl d, n, #k| & $d := n \cdot 2^k \bmod 2^{64}$;
+  $0 \leq k \leq 63$ \\
+\verb|lsr d, n, #k| & $d := \lfloor n / 2^k \rfloor$ \\
+\verb|ubfx d, n, #l, #w| & $d := n[l{+}w{-}1{:}l]$, extract $w$ bits
+  at $l$ \\
+\verb|ubfiz d, n, #l, #w| & $d := n[w{-}1{:}0] \cdot 2^l$, insert
+  at $l$ \\
+\verb|ubfm d, n, #r, #s| & the general form of these four
+\end{tabular}
+
+\smallskip
+For \verb|ubfx| and \verb|ubfiz|: $w \geq 1$ and $l + w \leq 64$.
+
+\chartsection{Flags}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|subs|, \verb|cmp| \verb|n, x| & Z: $n = x$;\quad C: $n \geq x$
+  (no borrow) \\
+\verb|adds|, \verb|cmn| \verb|n, x| & Z: $n + x \equiv 0$;\quad C:
+  $n + x \geq 2^{64}$ (carry) \\
+\verb|ands|, \verb|tst| \verb|n, x| & Z: $n$ \textsc{and} $x = 0$;\quad
+  C: 0
+\end{tabular}
+
+\smallskip
+All other instructions leave the flags unchanged.
+
+\panel
+
+\chartsection{Branches}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|b label| & jump to \verb|label| (within $\pm$128 MB) \\
+\verb|b.eq label| & jump if Z (within $\pm$1 MB) \\
+\verb|b.ne label| & jump if not Z \\
+\verb|b.hs label| & jump if C (also written \verb|b.cs|) \\
+\verb|b.lo label| & jump if not C (also written \verb|b.cc|) \\
+\verb|br n| & jump to the address in $n$ \\
+\verb|adr d, label| & $d :=$ address of \verb|label| (within
+  $\pm$1 MB)
+\end{tabular}
+
+\chartsection{Conditions}
+
+\begin{tabular}{@{}p{0.13\linewidth}p{0.11\linewidth}p{0.3\linewidth}%
+p{0.38\linewidth}@{}}
+& flags & after \verb|cmp a, b| & after \verb|tst a, b| \\
+\verb|eq| & Z & $a = b$ & no common 1 bits \\
+\verb|ne| & not Z & $a \neq b$ & some common 1 bit \\
+\verb|hs| & C & $a \geq b$ unsigned & --- \\
+\verb|lo| & not C & $a < b$ unsigned & ---
+\end{tabular}
+
+\smallskip
+$a > b$: \verb|cmp b, a| and \verb|b.lo|; \ $a \leq b$:
+\verb|cmp b, a| and \verb|b.hs|.  Signed: see Idioms.
+
+\chartsection{Loads and stores}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|ldr t, [n, #o]| & $t :=$ the word at address $n + o$ \\
+\verb|str t, [n, #o]| & the word at address $n + o := t$ \\
+& $o = 0, 8, 16, \dots, 32760$ \\
+\verb|ldr t, [n]| & the same with $o = 0$ \\
+\verb|ldur t, [n, #o]| & as \verb|ldr|, with $-256 \leq o \leq 255$ \\
+\verb|stur t, [n, #o]| & as \verb|str|, with $-256 \leq o \leq 255$
+\end{tabular}
+
+\smallskip
+\verb|n| is not \verb|xzr|; $n + o$ must be a multiple of 8.  The
+assembler turns \verb|ldr|/\verb|str| with a negative offset into
+\verb|ldur|/\verb|stur|.
+
+\chartsection{Immediates}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|movz|, \verb|movk| & 16 bits, shifted by 0, 16, 32 or 48 \\
+\verb|add sub adds subs| & $0 \dots 4095$ \\
+\verb|cmp cmn| & $0 \dots 4095$ \\
+\verb|and orr eor ands tst| & bitmask immediates \\
+\verb|lsl lsr| & $0 \dots 63$ \\
+\verb|ldr str| & $0 \dots 32760$, multiples of 8 \\
+\verb|ldur stur| & $-256 \dots 255$
+\end{tabular}
+
+\smallskip
+Other constants: build them in a register with \verb|movz| and up to
+three \verb|movk|.
+
+\chartsection{Bitmask immediates}
+
+A 64-bit pattern of $64/e$ equal elements of $e = 2$, 4, 8, 16, 32 or
+64 bits, each element a block of $k$ consecutive ones
+($1 \leq k \leq e - 1$), rotated right by $r$ ($0 \leq r < e$).  So
+never 0 or all ones.
+
+\smallskip
+\begin{tabular}{@{}p{0.48\linewidth}p{0.48\linewidth}@{}}
+valid & not valid \\
+\verb|0x1|, \verb|0xff|, \verb|0xff00| & \verb|0|, \verb|5|,
+  \verb|0x1234| \\
+\verb|0x5555555555555555| & \verb|0x101|, \verb|0xff0f| \\
+\verb|0x0f0f0f0f0f0f0f0f| & \verb|0xffffffffffffffff| \\
+\verb|0x8000000000000000| & \\
+\verb|0xfffffffffffffffe| &
+\end{tabular}
+
+\panel
+
+\chartsection{Encodings}
+
+{\encsize
+\begin{tabular}{@{}p{0.33\linewidth}p{0.65\linewidth}@{}}
+\input{chart-enc}
+\end{tabular}}
+
+\smallskip
+Fields (bits in \fld{italics}, highest bit first):
+\fld{d}~\fld{n}~\fld{m}~\fld{t} registers (31 is \verb|xzr|);
+\fld{i}~immediate; \fld{h}~shift$/16$;
+\fld{o}~offset (unsigned$/8$ for \verb|ldr|/\verb|str|, 9-bit two's
+complement for \verb|ldur|/\verb|stur|); branch and \verb|adr|
+distances from the instruction in two's complement: \fld{i}~(in
+instructions, 4 bytes), \fld{a}~the low two bits of the \verb|adr|
+distance in bytes; \fld{c}~condition: \verb|eq|~0, \verb|ne|~1,
+\verb|hs|~2, \verb|lo|~3; \fld{N}~\fld{r}~\fld{s} bitmask fields.
+
+\chartsection{Aliases}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|mov d, n| & \verb|orr d, xzr, n| \\
+\verb|cmp n, x| & \verb|subs xzr, n, x| \\
+\verb|cmn n, #i| & \verb|adds xzr, n, #i| \\
+\verb|tst n, x| & \verb|ands xzr, n, x| \\
+\verb|lsl d, n, #k| & \verb|ubfm d, n, #(64-k)%64, #63-k| \\
+\verb|lsr d, n, #k| & \verb|ubfm d, n, #k, #63| \\
+\verb|ubfx d, n, #l, #w| & \verb|ubfm d, n, #l, #l+w-1| \\
+\verb|ubfiz d, n, #l, #w| & \verb|ubfm d, n, #(64-l)%64, #w-1|
+\end{tabular}
+
+\chartsection{Bitmask fields}
+
+For elements of $e$ bits with $k$ ones rotated right by $r$, the
+field \fld{r} is $r$, and \fld{N} and \fld{s} are:
+
+\smallskip
+\begin{tabular}{@{}p{0.13\linewidth}p{0.08\linewidth}p{0.75\linewidth}@{}}
+$e$ & \fld{N} & \fld{s} (6 bits) \\
+64 & 1 & $k - 1$ \\
+32 & 0 & \texttt{0} and $k - 1$ in 5 bits \\
+16 & 0 & \texttt{10} and $k - 1$ in 4 bits \\
+8 & 0 & \texttt{110} and $k - 1$ in 3 bits \\
+4 & 0 & \texttt{1110} and $k - 1$ in 2 bits \\
+2 & 0 & \texttt{11110} and $k - 1$ in 1 bit
+\end{tabular}
+
+\panel
+
+\chartsection{Idioms}
+
+\idiom{Constant}
+\begin{Verbatim}
+  movz x0, #0x5678
+  movk x0, #0x1234, lsl #16     // x0 := 0x12345678
+\end{Verbatim}
+\idiom{Negate, complement}
+\begin{Verbatim}
+  sub x0, xzr, x1               // x0 := -x1
+  sub x0, x0, #1                // x0 := ~x1 = -x1 - 1
+\end{Verbatim}
+\idiom{Multiply by a constant: shifts and adds}
+\begin{Verbatim}
+  lsl x2, x1, #3                // x2 := 8 * x1
+  add x0, x2, x1
+  add x0, x0, x1                // x0 := 10 * x1
+\end{Verbatim}
+\idiom{Divide by $2^k$, remainder}
+\begin{Verbatim}
+  lsr x0, x1, #4                // x0 := x1 / 16
+  and x2, x1, #15               // x2 := x1 mod 16
+\end{Verbatim}
+\idiom{Test, set, clear, flip bit 5}
+\begin{Verbatim}
+  tst x1, #0x20
+  b.ne isset
+  orr x1, x1, #0x20
+  and x1, x1, #0xffffffffffffffdf
+  eor x1, x1, #0x20
+\end{Verbatim}
+\idiom{Byte 2 of a word}
+\begin{Verbatim}
+  ubfx x0, x1, #16, #8          // bits 16 to 23
+\end{Verbatim}
+\idiom{Loop $n$ times ($n \geq 1$)}
+\begin{Verbatim}
+  mov x1, #10
+loop:
+  ...
+  subs x1, x1, #1               // also sets the flags
+  b.ne loop
+\end{Verbatim}
+\idiom{Unsigned maximum}
+\begin{Verbatim}
+  cmp x1, x2
+  b.hs 1f
+  mov x1, x2                    // x1 := max(x1, x2)
+1:
+\end{Verbatim}
+\idiom{Signed comparison: flip the top bits}
+\begin{Verbatim}
+  eor x3, x1, #0x8000000000000000
+  eor x4, x2, #0x8000000000000000
+  cmp x3, x4
+  b.lo less                     // x1 < x2 signed
+\end{Verbatim}
+\idiom{Overflow of unsigned addition, subtraction}
+\begin{Verbatim}
+  adds x0, x1, x2
+  b.hs overflow                 // carry: sum >= 2^64
+  subs x0, x1, x2
+  b.lo borrow                   // x1 < x2
+\end{Verbatim}
+
+\panel
+
+\idiom{Array element $x_2$ of an array at $x_1$}
+\begin{Verbatim}
+  lsl x3, x2, #3
+  add x3, x1, x3
+  ldr x0, [x3]                  // x0 := x1[x2]
+\end{Verbatim}
+\idiom{Call and return}
+\begin{Verbatim}
+  adr x30, back                 // return address
+  b f
+back:
+  ...
+f:
+  ...
+  br x30                        // return
+\end{Verbatim}
+\idiom{A stack in memory, growing down from x28}
+\begin{Verbatim}
+  sub x28, x28, #16             // push x30, x19
+  str x30, [x28]
+  str x19, [x28, #8]
+  ...
+  ldr x19, [x28, #8]            // pop them
+  ldr x30, [x28]
+  add x28, x28, #16
+\end{Verbatim}
+\idiom{Jump table}
+\begin{Verbatim}
+  adr x3, table
+  lsl x4, x2, #2                // 4 bytes per entry
+  add x3, x3, x4
+  br x3                         // go to case x2
+table:
+  b case0
+  b case1
+\end{Verbatim}
+
+\chartsection{Assembler syntax}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|name:| & label: the address of what follows \\
+\verb|1:| \dots\ \verb|1b|, \verb|1f| & local label: the nearest
+  \verb|1:| backwards, forwards \\
+\verb|// text| & comment \\
+\verb|.text|, \verb|.data| & code, data follow \\
+\verb|.global name| & make \verb|name| visible to the linker \\
+\verb|.balign 8| & continue at a multiple of 8 \\
+\verb|.quad 1, 2, 3| & 64-bit words \\
+\verb|.zero 1024| & 1024 zero bytes \\
+\verb|.equ N, 100| & a name for a constant (\verb|#N|)
+\end{tabular}
+
+\chartsection{Building and running}
+
+\begin{Verbatim}
+as -o prog.o prog.s
+as -o wrapper.o wrapper.s
+ld -o prog wrapper.o prog.o
+./prog
+python3 insubset.py prog.o    # in the subset?
+objdump -d prog.o             # disassemble
+make; make run; make test     # the samples
+\end{Verbatim}
+
+\panel
+
+\chartsection{gdb}
+
+\begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
+\verb|gdb -q ./prog| & start gdb \\
+\verb|break loop| & stop at \verb|loop| \\
+\verb|run| & start the program \\
+\verb|stepi|, \verb|si| & execute one instruction \\
+\verb|continue|, \verb|c| & run until the next stop \\
+\verb|info registers x0 x1| & show registers \\
+\verb|p/x $x0| & print \verb|x0| in hexadecimal \\
+\verb|x/4gd $x0| & 4 words at the address in \verb|x0| \\
+\verb|x/8i $pc| & the next 8 instructions \\
+\verb|display/i $pc| & show the next instruction at each stop \\
+\verb|layout asm| & a window with the code \\
+\verb|layout regs| & and one with the registers \\
+\verb|quit| & leave gdb
+\end{tabular}
+
+\chartsection{Hexadecimal}
+
+\begin{tabular}{@{}*{4}{p{0.04\linewidth}p{0.17\linewidth}}@{}}
+\texttt{0} & \texttt{0000} & \texttt{4} & \texttt{0100} &
+\texttt{8} & \texttt{1000} & \texttt{c} & \texttt{1100} \\
+\texttt{1} & \texttt{0001} & \texttt{5} & \texttt{0101} &
+\texttt{9} & \texttt{1001} & \texttt{d} & \texttt{1101} \\
+\texttt{2} & \texttt{0010} & \texttt{6} & \texttt{0110} &
+\texttt{a} & \texttt{1010} & \texttt{e} & \texttt{1110} \\
+\texttt{3} & \texttt{0011} & \texttt{7} & \texttt{0111} &
+\texttt{b} & \texttt{1011} & \texttt{f} & \texttt{1111}
+\end{tabular}
+
+\chartsection{Powers of two}
+
+\begin{tabular}{@{}p{0.12\linewidth}p{0.4\linewidth}p{0.4\linewidth}@{}}
+$2^{8}$ & 256 & \texttt{0x100} \\
+$2^{10}$ & 1024 (K) & \texttt{0x400} \\
+$2^{12}$ & 4096 & \texttt{0x1000} \\
+$2^{16}$ & 65536 & \texttt{0x10000} \\
+$2^{20}$ & 1048576 (M) & \texttt{0x100000} \\
+$2^{30}$ & 1073741824 (G) & \texttt{0x40000000} \\
+$2^{32}$ & 4294967296 & \texttt{0x100000000} \\
+$2^{48}$ & 281474976710656 & \\
+$2^{63}$ & 9223372036854775808 & \\
+$2^{64}$ & 18446744073709551616 &
+\end{tabular}
+
+\chartsection{Limits}
+
+\begin{tabular}{@{}p{0.34\linewidth}p{0.62\linewidth}@{}}
+unsigned & $0 \dots 2^{64} - 1$ \\
+signed & $-2^{63} \dots 2^{63} - 1$ \\
+$2^{64} - 1$ & 18446744073709551615 \\
+$2^{63} - 1$ & 9223372036854775807 \\
+$-1$ & \verb|0xffffffffffffffff| \\
+$-2^{63}$ & \verb|0x8000000000000000|
+\end{tabular}
+
+\chartsection{Not in the subset}
+
+Multiplication, division, signed conditions, \verb|bl|/\verb|ret|,
+the stack pointer \verb|sp|, byte and 32-bit loads and stores,
+32-bit registers (\verb|w0|\dots), \verb|movn|, shifted operands,
+indexed addressing, system calls.  The idioms show what to do
+instead.

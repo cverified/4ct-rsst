@@ -1,6 +1,6 @@
 # The sample programs (assembled, checked against the subset, linked with
 # the wrapper) and the introduction.
-#   make          programs and intro.pdf
+#   make          programs, intro.pdf and chart.pdf
 #   make run      run all programs
 #   make test     run all programs and compare with the expected output
 #   make clean
@@ -14,7 +14,7 @@ EXPECTED = 42 81985529216486895 5050 159 7006652 2432902008176640000 32 3
 .SUFFIXES:
 .PHONY: all run test clean
 
-all: $(PROGS) intro.pdf
+all: $(PROGS) intro.pdf chart.pdf
 
 %.o: %.s
 	as -o $@ $<
@@ -35,9 +35,19 @@ test: $(PROGS)
 	  shift; \
 	done; exit $$fail
 
-intro.pdf: intro.tex wrapper.s $(addsuffix .s,$(PROGS)) notsubset.s
+# the encodings, checked against the assembler
+chart-enc.tex: encodings.py
+	python3 -I encodings.py $@
+
+intro.pdf: intro.tex chart-body.tex chart-enc.tex wrapper.s \
+           $(addsuffix .s,$(PROGS)) notsubset.s
 	pdflatex -interaction=nonstopmode intro.tex > /dev/null
 	pdflatex -interaction=nonstopmode intro.tex > /dev/null
 
+chart.pdf: chart.tex chart-body.tex chart-enc.tex
+	pdflatex -interaction=nonstopmode chart.tex > /dev/null
+	pdflatex -interaction=nonstopmode chart.tex > /dev/null
+
 clean:
-	rm -f $(PROGS) *.o intro.pdf intro.aux intro.log intro.out
+	rm -f $(PROGS) *.o intro.pdf intro.aux intro.log intro.out \
+	  chart.pdf chart.aux chart.log chart-enc.tex
