@@ -384,6 +384,29 @@ def walk_stmt(s, fs, fe, depth=0):
             fe(s[1], depth)
 
 
+COMMUTATIVE = ('+', '&', '|', '^', '*', 'H')
+
+
+def need(e):
+    """Registers needed to evaluate e (Sethi-Ullman numbers, roughly)."""
+    if e[0] in ('num', 'var', 'reg'):
+        return 1
+    if e[0] == 'bin':
+        a, b = need(e[2]), need(e[3])
+        if e[1] in COMMUTATIVE:
+            a, b = max(a, b), min(a, b)
+        return max(a, b + 1)
+    if e[0] == 'idx':
+        return max(need(e[1]), 1)
+    return 8
+
+
+def has_call(e):
+    found = []
+    walk_expr(e, lambda x: found.append(x) if x[0] == 'call' else None)
+    return bool(found)
+
+
 def split_index(e):
     """Split an index expression into (constant, [(sign, expr)])."""
     c = 0
@@ -599,6 +622,11 @@ class Func:
         name = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or',
                 '^': 'xor'}[op]
         o = self.operand(e, name)
+        if op == '^' and e == ('num', MASK) and o is None:
+            # ~x: two bitmask immediates instead of a register
+            self.emit('xor', dst, ('imm', MASK ^ 0xffffffff))
+            self.emit('xor', dst, ('imm', 0xffffffff))
+            return
         if o is not None and not (o[0] == 'reg' and o[1] == dst):
             self.emit(name, dst, o)
             return
@@ -624,6 +652,10 @@ class Func:
             return False
         name = {'+': 'add', '-': 'sub', '&': 'and', '|': 'or', '^': 'xor',
                 '*': 'mul', '/': 'div', 'H': 'mulh'}[op]
+        if op in COMMUTATIVE:
+            self.gen(r, dst)
+            self.emit(name, dst, ('reg', h[1]))
+            return True
         t = self.temp()
         self.gen(r, t)
         self.emit('mov', dst, h[1])
@@ -688,6 +720,9 @@ class Func:
             self.call(e, dst)
         elif k == 'bin':
             op, l, r = e[1], e[2], e[3]
+            if op in COMMUTATIVE and need(r) > need(l) and \
+                    not has_call(l) and not has_call(r):
+                l, r = r, l
             if op in ('+', '-', '&', '|', '^', '*', '/', 'H') and \
                     self.late_left(op, l, r, dst):
                 return

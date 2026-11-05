@@ -496,6 +496,25 @@ full AArch64 adds nothing; always computing the upper half
 costs 1-4%.  zeta.c does not use umulh (32-bit limbs).
 In decimal the 100 bits give t = 49.7738324776723021819167846785
 (28 decimals; the next digits are 63724...).
+zeta64.c (driver64.c, compare64.py, `make test` and `make time`
+cover both): the same program with 64-bit limbs (L = F + 1,
+products with mul and mulhi, carries by the branch-free
+formulas ((x & y) | ((x | y) & ~s)) >> 63 and for borrows
+((~x & y) | ((~x | y) & d)) >> 63, division by k < 2^32 in two
+32-bit steps per limb).  Correct on 158 cases (gcc) and 41
+(both builds).  User time, 32-bit against 64-bit limbs (cc.py
+with the register-offset addressing and the compiler fixes):
+
+               cc.py 32  cc.py 64  gcc 32   gcc 64
+  10, 100      2.9 ms    2.8 ms    2.3 ms   2.2 ms
+  100, 1000    0.224 s   0.150 s   0.211 s  0.127 s
+  1000, 1000   0.963 s   0.714 s   0.723 s  0.499 s
+
+The benchmark gains little: it is dominated by the scan at
+64-bit precision (4 against 2 limbs), where a 64-bit product
+with its carries costs about as much as four 32-bit ones and
+the per-call costs dominate (instructions: 40.5M against
+39.9M with cc.py, 29.1M against 28.7M with gcc).
 
 # Long-term plan (user)
 
