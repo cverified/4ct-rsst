@@ -56,6 +56,9 @@ def decode(w):
     if bit(w, 31) and field(w, 24, 5) == 11 and field(w, 21, 3) == 0 and \
        field(w, 10, 6) == 0:
         return 'add/sub register'
+    if bit(w, 31) and not bit(w, 30) and field(w, 21, 8) == 208 and \
+       field(w, 10, 6) == 0:
+        return 'adc/adcs'
     if bit(w, 31) and field(w, 24, 5) == 10 and field(w, 21, 3) == 0 and \
        field(w, 10, 6) == 0:
         return 'logical register'

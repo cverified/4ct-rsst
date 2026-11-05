@@ -11,8 +11,12 @@ statements =, op=, ++, --, if/else, while, for, break, continue,
 return, blocks, and expressions with + - * / % & | ^ ~ << >>
 comparisons && ||.  All values are 64-bit words.  The builtin
 `mulhi(x, y)` is the upper half of the product x y (umulh; a gcc build
-defines it with unsigned __int128), `__trace(k, e)` (test builds only)
-calls the wrapper routine __trace.
+defines it with unsigned __int128), `carry(x, y, z)` the upper word of
+the sum x + y + z (0, 1 or 2; gcc: unsigned __int128 again),
+`__trace(k, e)` (test builds only) calls the wrapper routine __trace.
+A statement s = x + y + z directly followed by one with carry(x, y, z)
+(x, y, z variables or numbers, s not among them; a term 0 may be left
+out of the sum) is compiled as one adds/adc chain.
 
 The output instructions (labLang style: asm plus labels):
   const r, w
@@ -21,6 +25,10 @@ The output instructions (labLang style: asm plus labels):
   lsl/lsr r, r, #n|SHC              (shift count in register 1)
   mul/mulh/div r, r, s              (lower and upper half of the product,
                                     unsigned division)
+  adds r, r, s|#i  adc r, r, s|zero  carry r
+                                    (add setting the carry flag C, add
+                                    with C, r = C: adds, adc, adc r, xzr,
+                                    xzr on AArch64, add, adc on x86)
   load r, [b, #off]  store r, [b, #off]
   jump L   jcmp c, r, s|#i, L   loc r, L   jumpreg r
 with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.  In the AArch64
@@ -39,6 +47,7 @@ T = [5, 6, 7, 8]           # temporaries for expressions
 BASE = 9                   # address of a[0]
 SP = 10                    # our stack pointer (into the array)
 LINK = 30                  # return address
+ZERO = 31                  # the zero register (only as operand of adc)
 TLINK = 16                 # return address of __trace
 ALLOC = [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29]
 FIXED = set(A) | {SHC} | set(T) | {LINK}
@@ -254,6 +263,13 @@ class Parser:
                 y = self.expr()
                 self.expect(')')
                 return ('bin', 'H', x, y)
+            if t[1] == 'carry' and self.accept('('):
+                args = [self.expr()]
+                for _ in range(2):
+                    self.expect(',')
+                    args.append(self.expr())
+                self.expect(')')
+                return ('carry', args)
             if self.accept('('):
                 args = []
                 if not self.accept(')'):
@@ -292,6 +308,11 @@ def fold(e):
         return ('idx', fold(e[1]))
     if e[0] == 'call':
         return ('call', e[1], [fold(x) for x in e[2]])
+    if e[0] == 'carry':
+        args = [fold(x) for x in e[1]]
+        if all(x[0] == 'num' for x in args):
+            return ('num', sum(x[1] & MASK for x in args) >> 64)
+        return ('carry', args)
     return e
 
 
@@ -344,6 +365,9 @@ def walk_expr(e, f):
         walk_expr(e[1], f)
     elif e[0] == 'call':
         for x in e[2]:
+            walk_expr(x, f)
+    elif e[0] == 'carry':
+        for x in e[1]:
             walk_expr(x, f)
 
 
@@ -398,6 +422,8 @@ def need(e):
         return max(a, b + 1)
     if e[0] == 'idx':
         return max(need(e[1]), 1)
+    if e[0] == 'carry':
+        return max(need(x) for x in e[1]) + 2
     return 8
 
 
@@ -674,6 +700,149 @@ class Func:
         self.emit(name, dst, ('reg', t))
         self.free(t)
 
+    def carry_seq(self, args, v, sreg, kreg):
+        """sreg = x + y + z and kreg = v + carry(x, y, z) (v a variable,
+        a number or None) for args = [x, y, z], as an adds/adc chain:
+        adds s, x, y; adc k, v, xzr; adds s, s, z; adc k, k, xzr.  sreg
+        and kreg differ, and sreg is not used by x, y, z, v."""
+        temps = []
+
+        def reg_of(e):
+            o = self.operand(e, 'add') if e[0] != 'num' else None
+            if o is not None and o[0] == 'reg':
+                return o[1]
+            t = self.temp()
+            temps.append(t)
+            self.gen(e, t)
+            self.hold(t)
+            return t
+
+        def opnd(e):
+            if e[0] == 'num' and imm_arith(e[1] & MASK):
+                return ('imm', e[1] & MASK)
+            return ('reg', reg_of(e))
+        ops = [a for a in args if a != ('num', 0)]
+        if ops and ops[0][0] == 'num':
+            ops = ops[1:] + ops[:1]
+        if v == ('num', 0):
+            v = None
+        if len(ops) < 2:
+            if ops:
+                self.gen(ops[0], sreg)
+            else:
+                self.emit('const', sreg, 0)
+            if v is None:
+                self.emit('const', kreg, 0)
+            else:
+                self.gen(v, kreg)
+            return
+        ra = reg_of(ops[0])
+        ob = opnd(ops[1])
+        oc = opnd(ops[2]) if len(ops) == 3 else None
+        rv = reg_of(v) if v is not None else None
+        tk = kreg
+        if oc is not None and oc == ('reg', kreg):
+            tk = self.temp()
+        if sreg != ra:
+            self.emit('mov', sreg, ra)
+        self.emit('adds', sreg, ob)
+        if rv is None:
+            self.emit('carry', tk)
+        else:
+            if tk != rv:
+                self.emit('mov', tk, rv)
+            self.emit('adc', tk, ('reg', ZERO))
+        if oc is not None:
+            self.emit('adds', sreg, oc)
+            if tk != kreg:
+                self.emit('mov', kreg, tk)
+            self.emit('adc', kreg, ('reg', ZERO))
+        if tk != kreg:
+            self.free(tk)
+        for t in temps:
+            self.unhold(t)
+            self.free(t)
+
+    def fused(self, s1, s2):
+        """s1: s = x + y + z (or x + y), s2 a statement with carry(x, y,
+        z): one adds/adc chain for both (see carry_seq).  False if the
+        statements do not have this form."""
+        if s1[0] != 'assign' or s1[1][0] != 'var' or s1[2] != '=' or \
+                s2[0] != 'assign':
+            return False
+        terms = []
+
+        def flat(e):
+            if e[0] == 'bin' and e[1] == '+':
+                flat(e[2])
+                flat(e[3])
+            else:
+                terms.append(e)
+        flat(fold(s1[3]))
+        if not 2 <= len(terms) <= 3 or \
+                any(t[0] not in ('var', 'num') for t in terms):
+            return False
+        rhs = fold(s2[3])
+        found = []
+        walk_expr(rhs, lambda x: found.append(x) if x[0] == 'carry' else None)
+        if len(found) != 1:
+            return False
+
+        def key(l):
+            return sorted(repr(t) for t in l if t != ('num', 0))
+        args = found[0][1]
+        name = s1[1][1]
+        if key(args) != key(terms) or ('var', name) in terms:
+            return False
+        hs = self.var_home(name)
+        sreg = hs[1] if hs[0] == 'reg' else self.temp()
+        lhs, op = s2[1], s2[2]
+        v = False
+        if lhs[0] == 'var' and op == '=':
+            if rhs[0] == 'carry':
+                v = None
+            elif rhs[0] == 'bin' and rhs[1] == '+' and \
+                    'carry' in (rhs[2][0], rhs[3][0]):
+                other = rhs[3] if rhs[2][0] == 'carry' else rhs[2]
+                if other[0] in ('var', 'num') and other != ('var', name):
+                    v = other
+        if v is not False:
+            hk = self.var_home(lhs[1])
+            kreg = hk[1] if hk[0] == 'reg' and hk[1] != sreg \
+                else self.temp()
+            self.carry_seq(args, v, sreg, kreg)
+            if hs[0] != 'reg':
+                self.emit('store', sreg, SP, W * hs[1])
+                self.free(sreg)
+            if hk[0] != 'reg':
+                self.emit('store', kreg, SP, W * hk[1])
+            elif kreg != hk[1]:
+                self.emit('mov', hk[1], kreg)
+            if hk[0] != 'reg' or kreg != hk[1]:
+                self.free(kreg)
+            return True
+        tk = self.temp()
+        self.carry_seq(args, None, sreg, tk)
+        if hs[0] != 'reg':
+            self.emit('store', sreg, SP, W * hs[1])
+            self.free(sreg)
+        self.hold(tk)
+
+        def subst(e):
+            if e[0] == 'carry':
+                return ('reg', tk)
+            if e[0] == 'bin':
+                return ('bin', e[1], subst(e[2]), subst(e[3]))
+            if e[0] == 'idx':
+                return ('idx', subst(e[1]))
+            if e[0] == 'call':
+                return ('call', e[1], [subst(x) for x in e[2]])
+            return e
+        self.assign(lhs, op, subst(rhs))
+        self.unhold(tk)
+        self.free(tk)
+        return True
+
     def mul_const(self, dst, c):
         c &= MASK
         if c == 0:
@@ -718,6 +887,10 @@ class Func:
             self.emit('load', dst, b, off)
         elif k == 'call':
             self.call(e, dst)
+        elif k == 'carry':
+            s = self.temp()
+            self.carry_seq(e[1], None, s, dst)
+            self.free(s)
         elif k == 'bin':
             op, l, r = e[1], e[2], e[3]
             if op in COMMUTATIVE and need(r) > need(l) and \
@@ -1084,8 +1257,13 @@ class Func:
     def stmt(self, s):
         k = s[0]
         if k == 'block':
-            for x in s[1]:
-                self.stmt(x)
+            i = 0
+            while i < len(s[1]):
+                if i + 1 < len(s[1]) and self.fused(s[1][i], s[1][i + 1]):
+                    i += 2
+                    continue
+                self.stmt(s[1][i])
+                i += 1
         elif k == 'decl':
             for name, init in s[1]:
                 if init is not None:
@@ -1226,13 +1404,15 @@ class Func:
             if op == 'const':
                 d = {ins[1]}
             elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr',
-                        'mul', 'mulh', 'div'):
+                        'mul', 'mulh', 'div', 'adds', 'adc'):
                 d = {ins[1]}
                 u = {ins[1]}
                 if ins[2][0] == 'reg':
                     u.add(ins[2][1])
             elif op == 'mov':
                 d, u = {ins[1]}, {ins[2]}
+            elif op == 'carry':
+                d = {ins[1]}
             elif op == 'load':
                 d, u = {ins[1]}, {ins[2]}
                 if isinstance(ins[3], tuple):
@@ -1412,6 +1592,17 @@ def check(code):
         elif op in ('mul', 'mulh', 'div'):
             assert ins[1] in regs and ins[2][0] == 'reg' and \
                 ins[2][1] in regs, ins
+        elif op == 'adds':
+            assert ins[1] in regs, ins
+            if ins[2][0] == 'imm':
+                assert imm_arith(ins[2][1]), ins
+            else:
+                assert ins[2][1] in regs, ins
+        elif op == 'adc':
+            assert ins[1] in regs and ins[2][0] == 'reg' and \
+                (ins[2][1] in regs or ins[2][1] == ZERO), ins
+        elif op == 'carry':
+            assert ins[1] in regs, ins
         elif op in ('lsl', 'lsr'):
             if ins[2][0] == 'imm':
                 assert 0 < ins[2][1] < 64, ins
@@ -1449,8 +1640,13 @@ def print_asm(code):
         elif op == 'const':
             out.append('  const r%d, %d' % (ins[1], ins[2]))
         elif op in ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul',
-                    'mulh', 'div'):
+                    'mulh', 'div', 'adds'):
             out.append('  %s r%d, r%d, %s' % (op, ins[1], ins[1], o(ins[2])))
+        elif op == 'adc':
+            x = 'zero' if ins[2][1] == ZERO else 'r%d' % ins[2][1]
+            out.append('  adc r%d, r%d, %s' % (ins[1], ins[1], x))
+        elif op == 'carry':
+            out.append('  carry r%d' % ins[1])
         elif op == 'mov':
             out.append('  mov r%d, r%d' % (ins[1], ins[2]))
         elif op in ('load', 'store') and isinstance(ins[3], tuple):
@@ -1484,7 +1680,7 @@ def three_reg(code):
     followed by op t, t, x becomes op t, s, x (op3), with x != t, which
     maps to x86 as mov t, s; op t, x."""
     ops = ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul', 'mulh',
-           'div')
+           'div', 'adds', 'adc')
     out = []
     i = 0
     while i < len(code):
@@ -1518,6 +1714,8 @@ def print_arm(code):
                     'mulh': 'umulh'}.get(ins[1], ins[1])
             x = ins[4]
             o = ('#%d' % x[1]) if x[0] == 'imm' else 'x%d' % x[1]
+            if x == ('reg', ZERO):
+                o = 'xzr'
             out.append('  %s x%d, x%d, %s' % (name, ins[2], ins[3], o))
         elif op == 'const':
             out += arm_const(ins[1], ins[2])
@@ -1528,6 +1726,15 @@ def print_arm(code):
             out.append('  %s x%d, x%d, %s' % (name, ins[1], ins[1], o))
         elif op == 'mov':
             out.append('  mov x%d, x%d' % (ins[1], ins[2]))
+        elif op == 'adds':
+            s = ins[2]
+            o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
+            out.append('  adds x%d, x%d, %s' % (ins[1], ins[1], o))
+        elif op == 'adc':
+            x = 'xzr' if ins[2][1] == ZERO else 'x%d' % ins[2][1]
+            out.append('  adc x%d, x%d, %s' % (ins[1], ins[1], x))
+        elif op == 'carry':
+            out.append('  adc x%d, xzr, xzr' % ins[1])
         elif op in ('mul', 'mulh', 'div'):
             name = {'mul': 'mul', 'mulh': 'umulh', 'div': 'udiv'}[op]
             out.append('  %s x%d, x%d, x%d' % (name, ins[1], ins[1],

@@ -9,12 +9,11 @@ static unsigned a[300000] = {10, 100};
 
   Numbers are fixed point: L = a[2000] limbs of 64 bits, least
   significant first, two's complement, of which F = a[2001] are the
-  fraction (and one the integer part).  Carries are computed without
-  comparisons: for s = x + y + c the carry is
-  ((x & y) | ((x | y) & ~s)) >> 63.  mulhi(x, y) is the upper half of
-  the product x y.  A number is the index of
-  its first limb in a; variables are slots of 40 words.  A complex
-  number is two consecutive slots (real part first).
+  fraction (and one the integer part).  Two builtins (compiler
+  extensions) give the upper words: mulhi(x, y) of the product x y and
+  carry(x, y, z) of the sum x + y + z.  A number is the index of its
+  first limb in a; variables are slots of 40 words.  A complex number
+  is two consecutive slots (real part first).
 
   Method: Z(t) = exp(i theta(t)) zeta(1/2 + i t) is real; zeta by
   Euler-Maclaurin summation, theta by the Stirling series.  The zeros
@@ -63,8 +62,8 @@ unsigned mpneg(unsigned z, unsigned x)
   for (i = 0; i < l; i++) {
     u = ~a[x + i];
     s = u + c;
+    c = carry(u, c, 0);
     a[z + i] = s;
-    c = ((u & c) | ((u | c) & ~s)) >> 63;
   }
   return 0;
 }
@@ -78,23 +77,25 @@ unsigned mpadd(unsigned z, unsigned x, unsigned y)
     u = a[x + i];
     v = a[y + i];
     s = u + v + c;
+    c = carry(u, v, c);
     a[z + i] = s;
-    c = ((u & v) | ((u | v) & ~s)) >> 63;
   }
   return 0;
 }
 
+/* x - y = x + ~y + 1 */
+
 unsigned mpsub(unsigned z, unsigned x, unsigned y)
 {
-  unsigned i, l, c, u, v, d;
+  unsigned i, l, c, u, v, s;
   l = a[2000];
-  c = 0;
+  c = 1;
   for (i = 0; i < l; i++) {
     u = a[x + i];
-    v = a[y + i];
-    d = u - v - c;
-    a[z + i] = d;
-    c = ((~u & v) | ((~u | v) & d)) >> 63;
+    v = ~a[y + i];
+    s = u + v + c;
+    c = carry(u, v, c);
+    a[z + i] = s;
   }
   return 0;
 }
@@ -153,7 +154,7 @@ unsigned mpbit(unsigned x, unsigned b)
 
 unsigned mpmul(unsigned z, unsigned x, unsigned y)
 {
-  unsigned l, f, i, j0, sg, xi, c, t, lo, hi, s, s2, c1, c2, p, q, qe, v;
+  unsigned l, f, i, j0, sg, xi, c, t, lo, hi, s, p, q, qe, v;
   l = a[2000];
   f = a[2001];
   sg = 0;
@@ -185,12 +186,9 @@ unsigned mpmul(unsigned z, unsigned x, unsigned y)
       lo = xi * v;
       hi = mulhi(xi, v);
       t = a[p];
-      s = t + lo;
-      c1 = ((t & lo) | ((t | lo) & ~s)) >> 63;
-      s2 = s + c;
-      c2 = ((s & c) | ((s | c) & ~s2)) >> 63;
-      a[p] = s2;
-      c = hi + c1 + c2;
+      s = t + lo + c;
+      c = hi + carry(t, lo, c);
+      a[p] = s;
       p++;
       q++;
     }
@@ -215,8 +213,8 @@ unsigned mpmulu(unsigned z, unsigned x, unsigned k)
     lo = v * k;
     hi = mulhi(v, k);
     s = lo + c;
+    c = hi + carry(lo, c, 0);
     a[z + i] = s;
-    c = hi + (((lo & c) | ((lo | c) & ~s)) >> 63);
   }
   return 0;
 }

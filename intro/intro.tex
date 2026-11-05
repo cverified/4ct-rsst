@@ -95,8 +95,11 @@ branches change it, and \verb|adr| reads it.
 the conditional branches look at.  Our subset uses two of them:
 \textbf{Z} (the result was zero) and \textbf{C} (carry).  After
 \verb|cmp a, b| (which computes $a - b$): Z is set when $a = b$, and C
-is set when $a \geq b$ as unsigned numbers.  (ARM also has the flags N
-and V, for signed comparisons; the subset does not use them.)
+is set when $a \geq b$ as unsigned numbers.  After an addition with
+\verb|adds|, C is the carry: it is set when the true sum is $2^{64}$
+or more, and \verb|adc| adds it into a next sum (for numbers of several
+words).  (ARM also has the flags N and V, for signed comparisons; the
+subset does not use them.)
 
 \paragraph{Memory.}  Memory is a large array of bytes, with addresses
 that are 64-bit numbers.  Our programs only load and store whole
@@ -418,6 +421,8 @@ instruction & meaning \\
   Z and C) \\
 \verb|adds|, \verb|subs|, \verb|cmn| & \verb|add|/\verb|sub| that also
   set the flags; \verb|cmn n, #i| compares $n$ with $-i$ \\
+\verb|adc d, n, m|, \verb|adcs| & $d := n + m + \mathrm{C}$ (add with
+  carry; \verb|adcs| also sets the flags) \\
 \verb|and d, n, m|, \verb|orr|, \verb|eor| & bitwise \textsc{and},
   \textsc{or}, \textsc{xor} \\
 \verb|and d, n, #b|, \verb|orr|, \verb|eor| & the same with a bitmask

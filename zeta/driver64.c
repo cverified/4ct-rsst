@@ -9,6 +9,11 @@ static unsigned long mulhi(unsigned long x, unsigned long y)
   return (unsigned long)(((unsigned __int128)x * y) >> 64);
 }
 
+static unsigned long carry(unsigned long x, unsigned long y, unsigned long z)
+{
+  return (unsigned long)(((unsigned __int128)x + y + z) >> 64);
+}
+
 #define unsigned unsigned long
 #define main zeta_main
 #include "zeta64.c"

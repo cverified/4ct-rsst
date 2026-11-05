@@ -1,11 +1,13 @@
 # The first m bits of the imaginary part of the n-th zero of zeta:
 # zeta.c (the restricted C program, n = 10 and m = 100 in the array
-# initializer; 32-bit limbs) and zeta64.c (64-bit limbs, mulhi) compiled
-# by tools/cc.py and by gcc.
-#   make        build/zeta (cc.py) and build/zeta-gcc (gcc -O2)
-#   make run    run both for n = 10, m = 100
-#   make test   compare both with mpmath for many n and m
-#   make time   time both (user time, minimum of 5 runs)
+# initializer; 32-bit limbs) and zeta64.c (64-bit limbs, the builtins
+# mulhi and carry) compiled by tools/cc.py and by gcc.
+#   make        build/zeta, build/zeta64 (cc.py) and build/zeta-gcc,
+#               build/zeta64-gcc (gcc -O2)
+#   make run    run all four for n = 10, m = 100
+#   make test   compare them with mpmath for many n and m
+#   make time   time cc.py, cc.py with mpmul by hand (hand/), gcc and
+#               clang for both (bench.py, a few minutes)
 
 CCPY = ../tools/cc.py
 LINK = ../machine/aarch64/link.ld
@@ -49,8 +51,7 @@ test: all
 	python3 test.py 64
 
 time: all
-	python3 timeit.py
-	python3 compare64.py
+	python3 bench.py
 
 clean:
 	rm -rf build

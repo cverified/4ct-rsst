@@ -40,7 +40,7 @@ the instruction subset of\\
   ignored \\
 \verb|pc| & address of the current instruction \\
 Z, C & flags: zero, carry (set by \verb|cmp|, \verb|cmn|, \verb|tst|,
-  \verb|adds|, \verb|subs|, \verb|ands|)
+  \verb|adds|, \verb|adcs|, \verb|subs|, \verb|ands|)
 \end{tabular}
 
 \chartsection{Memory}
@@ -144,6 +144,8 @@ make; make run; make test     # the samples
 \verb|sub d, n, #i| & $d := n - i$; $0 \leq i \leq 4095$ \\
 \verb|sub d, n, m| & $d := n - m$ \\
 \verb|adds|, \verb|subs| & as \verb|add|, \verb|sub|, and set Z, C \\
+\verb|adc d, n, m| & $d := n + m + \mathrm{C}$ (add with carry) \\
+\verb|adcs d, n, m| & the same, and set Z, C \\
 \verb|cmp n, #i| & set flags for $n - i$ (\verb|subs xzr, n, #i|) \\
 \verb|cmp n, m| & set flags for $n - m$ \\
 \verb|cmn n, #i| & set flags for $n + i$ (\verb|adds xzr, n, #i|) \\
@@ -181,6 +183,7 @@ With an immediate, \verb|n| is not \verb|xzr|, and \verb|d| is only
   (no borrow) \\
 \verb|adds|, \verb|cmn| \verb|n, x| & Z: $n + x \equiv 0$;\quad C:
   $n + x \geq 2^{64}$ (carry) \\
+\verb|adcs n, m| & the same for $n + m + \mathrm{C}$ \\
 \verb|ands|, \verb|tst| \verb|n, x| & Z: $n$ \textsc{and} $x = 0$;\quad
   C: 0
 \end{tabular}
@@ -285,7 +288,7 @@ assembler turns \verb|ldr|/\verb|str| with a negative offset into
 \verb|lsl lsr| & $0 \dots 63$ \\
 \verb|ldr str| & $0 \dots 32760$, multiples of 8 \\
 \verb|ldur stur| & $-256 \dots 255$ \\
-\verb|mul umulh udiv| & none: registers only
+\verb|adc adcs mul umulh udiv| & none: registers only
 \end{tabular}
 
 \smallskip
@@ -313,7 +316,8 @@ valid & not valid \\
 \chartsection{Not in the subset}\chartlabel{s:not}
 
 Signed division and upper half (\verb|sdiv|, \verb|smulh|),
-multiply-add (\verb|madd|), signed conditions, \verb|bl|/\verb|ret|,
+multiply-add (\verb|madd|), subtract with borrow (\verb|sbc|), signed
+conditions, \verb|bl|/\verb|ret|,
 the stack pointer \verb|sp|, byte and 32-bit loads and stores,
 32-bit registers (\verb|w0|\dots), \verb|movn|, shifted operands,
 other addressing modes, system calls.  The idioms and routines show
@@ -398,6 +402,12 @@ loop:
   eor x4, x2, #0x8000000000000000
   cmp x3, x4
   b.lo less                     // x1 < x2 signed
+\end{Verbatim}
+\idiom{Add numbers of two words, with the carry out}
+\begin{Verbatim}
+  adds x0, x2, x4               // x1:x0 := x3:x2 + x5:x4
+  adcs x1, x3, x5
+  adc x6, xzr, xzr              // x6 := C (0 or 1)
 \end{Verbatim}
 \idiom{Overflow of unsigned addition, subtraction}
 \begin{Verbatim}
@@ -794,39 +804,42 @@ Also (hexadecimal): \texttt{0} \textsc{nul}, \texttt{9} tab,
 \chartsection{Index}
 
 \begin{tabular}{@{}*{3}{p{0.13\linewidth}p{0.19\linewidth}}@{}}
-\texttt{add} & \ref{s:arith}, \ref{fmt:asi} &
+\texttt{adc} & \ref{s:arith}, \ref{fmt:adc} &
+\texttt{adcs} & \ref{s:arith}, \ref{fmt:adc} &
+\texttt{add} & \ref{s:arith}, \ref{fmt:asi} \\
 \texttt{adds} & \ref{s:arith}, \ref{fmt:asi} &
-\texttt{adr} & \ref{s:branch}, \ref{fmt:adr} \\
-\texttt{and} & \ref{s:logic}, \ref{fmt:lr} &
+\texttt{adr} & \ref{s:branch}, \ref{fmt:adr} &
+\texttt{and} & \ref{s:logic}, \ref{fmt:lr} \\
 \texttt{ands} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{b} & \ref{s:branch}, \ref{fmt:b} \\
-\texttt{b.eq} & \ref{s:branch}, \ref{fmt:bc} &
+\texttt{b} & \ref{s:branch}, \ref{fmt:b} &
+\texttt{b.eq} & \ref{s:branch}, \ref{fmt:bc} \\
 \texttt{b.hs} & \ref{s:branch}, \ref{fmt:bc} &
-\texttt{b.lo} & \ref{s:branch}, \ref{fmt:bc} \\
-\texttt{b.ne} & \ref{s:branch}, \ref{fmt:bc} &
+\texttt{b.lo} & \ref{s:branch}, \ref{fmt:bc} &
+\texttt{b.ne} & \ref{s:branch}, \ref{fmt:bc} \\
 \texttt{br} & \ref{s:branch}, \ref{fmt:br} &
-\texttt{cmn} & \ref{s:arith}, \ref{fmt:asi} \\
-\texttt{cmp} & \ref{s:arith}, \ref{fmt:asi} &
+\texttt{cmn} & \ref{s:arith}, \ref{fmt:asi} &
+\texttt{cmp} & \ref{s:arith}, \ref{fmt:asi} \\
 \texttt{eor} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{ldr} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} \\
-\texttt{ldur} & \ref{s:mem}, \ref{fmt:lsu} &
+\texttt{ldr} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} &
+\texttt{ldur} & \ref{s:mem}, \ref{fmt:lsu} \\
 \texttt{lsl} & \ref{s:shift}, \ref{fmt:dp2} &
-\texttt{lsr} & \ref{s:shift}, \ref{fmt:dp2} \\
-\texttt{mov} & \ref{s:arith}, \ref{fmt:lr} &
+\texttt{lsr} & \ref{s:shift}, \ref{fmt:dp2} &
+\texttt{mov} & \ref{s:arith}, \ref{fmt:lr} \\
 \texttt{movk} & \ref{s:arith}, \ref{fmt:mw} &
-\texttt{movz} & \ref{s:arith}, \ref{fmt:mw} \\
-\texttt{mul} & \ref{s:arith}, \ref{fmt:mul} &
+\texttt{movz} & \ref{s:arith}, \ref{fmt:mw} &
+\texttt{mul} & \ref{s:arith}, \ref{fmt:mul} \\
 \texttt{orr} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{str} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} \\
-\texttt{stur} & \ref{s:mem}, \ref{fmt:lsu} &
+\texttt{str} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} &
+\texttt{stur} & \ref{s:mem}, \ref{fmt:lsu} \\
 \texttt{sub} & \ref{s:arith}, \ref{fmt:asi} &
-\texttt{subs} & \ref{s:arith}, \ref{fmt:asi} \\
-\texttt{tst} & \ref{s:logic}, \ref{fmt:lr} &
+\texttt{subs} & \ref{s:arith}, \ref{fmt:asi} &
+\texttt{tst} & \ref{s:logic}, \ref{fmt:lr} \\
 \texttt{ubfiz} & \ref{s:shift}, \ref{fmt:bf} &
-\texttt{ubfm} & \ref{s:shift}, \ref{fmt:bf} \\
-\texttt{ubfx} & \ref{s:shift}, \ref{fmt:bf} &
+\texttt{ubfm} & \ref{s:shift}, \ref{fmt:bf} &
+\texttt{ubfx} & \ref{s:shift}, \ref{fmt:bf} \\
 \texttt{udiv} & \ref{s:arith}, \ref{fmt:dp2} &
-\texttt{umulh} & \ref{s:arith}, \ref{fmt:mul}
+\texttt{umulh} & \ref{s:arith}, \ref{fmt:mul} &
+&
 \end{tabular}
 
 \smallskip

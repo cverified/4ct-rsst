@@ -2,7 +2,7 @@
 """Compare intro/insubset.py with ARM_DECODE of hol/arm_rule.ml (evaluated
 in HOL Light) on many instruction words: the code of the cc.py programs
 (build/m/*.hol, zeta/build/zeta.hol), the intro samples, the programs of
-hol/test.ml, neighbours of mul and udiv, 4000 bit-flipped variants of
+hol/test.ml, neighbours of mul, udiv and adc, 4000 bit-flipped variants of
 words in the subset and 1000 random words.  Exit status 1 on a
 disagreement.  Takes a few minutes (it starts HOL Light with hol.sh).
 
@@ -39,6 +39,14 @@ EXTRA = '''
   mul w1, w2, w3
   lslv x1, x2, x3
   rorv x1, x2, x3
+  adc x1, x2, x3
+  adcs xzr, xzr, x30
+  sbc x1, x2, x3
+  sbcs x1, x2, x3
+  adc w1, w2, w3
+  ngc x1, x2
+  cset x1, hs
+  csinc x1, x2, x3, lo
 '''
 
 

@@ -19,6 +19,7 @@ let ainstr_INDUCT,ainstr_RECURSION = define_type
   "ainstr = MoveWide num num num num
           | AddSubImm bool bool num num num
           | AddSubReg bool bool num num num
+          | AddCarry bool num num num
           | LogicReg num num num num
           | LogicImm num num num num
           | ShiftReg num num num num

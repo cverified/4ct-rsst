@@ -68,6 +68,24 @@ main:
   udiv x8, x1, xzr
   movz x26, #1000
   udiv x26, x26, x19
+  adds x18, x1, x2
+  adc x18, x18, xzr
+  adcs x27, x2, x2
+  b.lo 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  str x27, [x0, #80]
+  adc x27, xzr, xzr
+  str x27, [x0, #88]
+  adcs x27, xzr, xzr
+  b.hs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  adcs x27, x27, x27
+  adc x27, x27, x1
+  str x27, [x0, #96]
+  adcs xzr, x2, x25
+  adc x18, x18, x18
   adr x13, main
   adr x14, func
   sub x13, x13, x14
@@ -265,6 +283,12 @@ let test_rejected_text = {|
   mneg x1, x1, x2
   smulh x1, x1, x2
   sdiv x1, x1, x2
+  sbc x1, x1, x2
+  sbcs x1, x1, x2
+  ngc x1, x2
+  adc w1, w1, w2
+  adcs w1, w1, w2
+  cset x1, hs
   csel x1, x1, x2, eq
   svc #0
 |};;

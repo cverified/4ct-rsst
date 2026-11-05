@@ -15,20 +15,20 @@
 (* list of AArch64 instruction words of a subset, instruction k at address   *)
 (* c + 4k; any other pc is a fault.  The subset is what tools/cc.py emits:   *)
 (* movz/movk, add/sub (also setting the flags, as in cmp) with a 12-bit      *)
-(* immediate or a register, and/orr/eor/ands (tst) with a bitmask immediate  *)
-(* or a register (mov), lslv/lsrv, mul, umulh, udiv, ubfm (lsl/lsr imm.),   *)
-(* adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset, ldur/stur     *)
-(* and ldr/str [xn, xm, lsl #3], all 64-bit; register 31 is the zero         *)
-(* register, and the encodings where it                                      *)
-(* would be the stack pointer are not in the subset.  The state (ARM_STATE   *)
-(* pc reg z c mem) has the pc, the registers X0-X30 (reg i), the flags Z and *)
-(* C (N and V are never read) and the data memory (mem a is the 64-bit word  *)
-(* at the aligned address a).  Loads and stores must be aligned and inside   *)
-(* the data region [b, b + 8 * size).  ARM_DECODE gives the instruction of a *)
-(* word of the subset (with the fields of the L3 arm8 model), ARM_RUN        *)
-(* executes it, ARM_STEP is the step relation, ARM_STEPS its reflexive       *)
-(* transitive closure (only its two introduction rules are specified).  A    *)
-(* state is halted when the pc is just after the code.                       *)
+(* immediate or a register, adc/adcs, and/orr/eor/ands (tst) with a bitmask  *)
+(* immediate or a register (mov), lslv/lsrv, mul, umulh, udiv, ubfm (lsl/lsr *)
+(* immediate), adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset,   *)
+(* ldur/stur and ldr/str [xn, xm, lsl #3], all 64-bit; register 31 is the    *)
+(* zero register, and the encodings where it would be the stack pointer are  *)
+(* not in the subset.  The state (ARM_STATE pc reg z c mem) has the pc, the  *)
+(* registers X0-X30 (reg i), the flags Z and C (N and V are never read) and  *)
+(* the data memory (mem a is the 64-bit word at the aligned address a).     *)
+(* Loads and stores must be aligned and inside the data region               *)
+(* [b, b + 8 * size).  ARM_DECODE gives the instruction of a word of the     *)
+(* subset (with the fields of the L3 arm8 model), ARM_RUN executes it,       *)
+(* ARM_STEP is the step relation, ARM_STEPS its reflexive transitive closure *)
+(* (only its two introduction rules are specified).  A state is halted when  *)
+(* the pc is just after the code.                                            *)
 (*                                                                           *)
 (* The rule:                                                                 *)
 (*                                                                           *)
@@ -117,6 +117,7 @@ let arm_constants =
    "MoveWide","num->num->num->num->ainstr";
    "AddSubImm","bool->bool->num->num->num->ainstr";
    "AddSubReg","bool->bool->num->num->num->ainstr";
+   "AddCarry","bool->num->num->num->ainstr";
    "LogicReg","num->num->num->num->ainstr";
    "LogicImm","num->num->num->num->ainstr";
    "ShiftReg","num->num->num->num->ainstr";
@@ -293,6 +294,10 @@ let arm_spec_defs =
              ARM_FIELD w 21 3 = 0 /\ ARM_FIELD w 10 6 = 0
      then SOME (AddSubReg (ARM_BIT w 30) (ARM_BIT w 29) (ARM_FIELD w 16 5)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ~ARM_BIT w 30 /\ ARM_FIELD w 21 8 = 208 /\
+             ARM_FIELD w 10 6 = 0
+     then SOME (AddCarry (ARM_BIT w 29) (ARM_FIELD w 16 5) (ARM_FIELD w 5 5)
+                  (ARM_FIELD w 0 5))
      else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 10 /\
              ARM_FIELD w 21 3 = 0 /\ ARM_FIELD w 10 6 = 0
      then SOME (LogicReg (ARM_FIELD w 29 2) (ARM_FIELD w 16 5)
@@ -358,6 +363,10 @@ let arm_spec_defs =
    (!sub sf m n d b size s. ARM_RUN (AddSubReg sub sf m n d) b size s =
       let x = ARM_X s m in
       let r = ARM_AWC (ARM_X s n) (if sub then ARM_NOT x else x) sub in
+      SOME (ARM_NEXTPC (ARM_WRITE_X d (FST r)
+                          (if sf then ARM_FLAGS (SND r) s else s)))) /\
+   (!sf m n d b size s. ARM_RUN (AddCarry sf m n d) b size s =
+      let r = ARM_AWC (ARM_X s n) (ARM_X s m) (ARM_C s) in
       SOME (ARM_NEXTPC (ARM_WRITE_X d (FST r)
                           (if sf then ARM_FLAGS (SND r) s else s)))) /\
    (!opc m n d b size s. ARM_RUN (LogicReg opc m n d) b size s =

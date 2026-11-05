@@ -12,7 +12,7 @@ f_mpmul:
   lsl x3, x3, #3
   add x3, x3, x9
   lsl x21, x17, #3              // 8 l
-  movz x28, #0                  // the sign of the product
+  movz x4, #0                   // the sign of the product
   movz x19, #32000
   add x19, x19, x9              // the product a[4000 ..]
   add x5, x2, x21
@@ -37,7 +37,7 @@ f_mpmul:
   b.lo 2b
   movz x2, #40000
   add x2, x2, x9
-  eor x28, x28, #1
+  eor x4, x4, #1
 3:
   add x5, x3, x21
   ldur x5, [x5, #-8]
@@ -61,7 +61,7 @@ f_mpmul:
   b.lo 4b
   movz x3, #40320
   add x3, x3, x9
-  eor x28, x28, #1
+  eor x4, x4, #1
 5:
   mov x11, x19
   add x13, x19, x21
@@ -115,7 +115,7 @@ f_mpmul:
   add x11, x19, x5              // the product limbs f .. f + l - 1
   mov x12, x0
   add x13, x0, x21
-  cmp x28, #0
+  cmp x4, #0
   b.ne 13f
 12:
   ldr x5, [x11]                 // into z

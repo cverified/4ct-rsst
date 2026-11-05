@@ -305,7 +305,17 @@ values (1899 lines), and all four on 12 mutated inputs.
   at most 2 bits set and `/`, `%` by powers of 2 stay
   shifts/and.  The builtin mulhi(x, y) (the user asked for
   the upper half of a product) is umulh; the gcc driver
-  defines it with unsigned __int128.
+  defines it with unsigned __int128.  The builtin carry(x, y,
+  z) = (x + y + z) >> 64 (0, 1 or 2; the user asked for a C
+  extension giving the carry; three arguments so that a full
+  carry word fits, as in a multiply-accumulate) is adds/adc;
+  cc.py fuses `s = x + y + z;` with a directly following
+  statement containing carry(x, y, z) (x, y, z variables or
+  numbers, s not one of them) into adds s, x, y; adc k, v,
+  xzr; adds s, s, z; adc k, k, xzr (with k = v + carry, v
+  added for free).  Internal instructions adds, adc (operand
+  a register or ZERO = xzr) and carry r (adc r, xzr, xzr); on
+  x86 add, adc, mov r, 0 + adc r, 0.
   CakeML's asm (checked): multiplication only as LongMul
   (both halves; arm8: umulh + mul, x64: mul with rdx:rax), Div
   is signed (HOL4's word `/`; arm8 sdiv; not on x64), LongDiv
@@ -438,7 +448,12 @@ Facts not to regress on (corrections by the user):
   three-register by default (mov + op on x86).
 - The subset contains mul, umulh and udiv (mul and udiv added
   for zeta/ with the user's agreement, umulh at the user's
-  request; the user finds signed division less necessary).
+  request; the user finds signed division less necessary),
+  and adc/adcs (the user asked for C with a carry builtin and
+  instructions giving the carry; sbc/sbcs are not in it).
+- The C subset has the builtins mulhi(x, y) and carry(x, y, z)
+  (compiler extensions the user asked for; gcc/clang get them
+  from driver64.c via unsigned __int128).
 
 # The zeta program
 
@@ -602,7 +617,11 @@ Decisions of the user (in order):
 - Extended with mul, umulh and udiv (Multiply, MultiplyHigh,
   Division: L3's MultiplyAddSub with Ra = xzr, unsigned
   MultiplyHigh and unsigned Division, x / 0 = 0): 104
-  theorems, 63 constants.
+  theorems, 63 constants.  Then ldr/str [xn, xm, lsl #3]
+  (LoadStoreReg, for cc.py's indexed addressing) and adc/adcs
+  (AddCarry: L3's AddSubCarry with sub = F; CakeML's arm8
+  target uses adcs and adc for its AddCarry), at the user's
+  request for an instruction giving the carry.
 
 hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
@@ -619,11 +638,12 @@ and the flags Z and C, mem a = word at aligned address a);
 ARM_DECODE gives the instruction (type ainstr, the fields of
 L3's arm8, 64-bit only) of a word of the subset: movz/movk,
 add/sub/adds/subs (12-bit immediate or register; cmp, cmn),
-and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
+adc/adcs, and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
 DecodeBitMasks) or registers (mov, tst), lslv/lsrv, mul,
 umulh, udiv, ubfm
 (lsl/lsr immediate, ubfx, ...), adr, b.eq/ne/hs/lo, b, br,
-ldr/str (unsigned offset) and ldur/stur; register 31 is xzr,
+ldr/str (unsigned offset), ldur/stur and ldr/str [xn, xm,
+lsl #3]; register 31 is xzr,
 the encodings where it would be sp are rejected.  ARM_RUN
 executes (NONE for an unaligned access or one outside
 [b, b + 8 * size)), ARM_FETCH/ARM_EXEC/ARM_STEP, ARM_INITIAL
