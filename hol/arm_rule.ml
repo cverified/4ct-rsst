@@ -17,8 +17,9 @@
 (* movz/movk, add/sub (also setting the flags, as in cmp) with a 12-bit      *)
 (* immediate or a register, and/orr/eor/ands (tst) with a bitmask immediate  *)
 (* or a register (mov), lslv/lsrv, mul, umulh, udiv, ubfm (lsl/lsr imm.),   *)
-(* adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset and ldur/stur, *)
-(* all 64-bit; register 31 is the zero register, and the encodings where it  *)
+(* adr, b, b.eq/ne/hs/lo, br, ldr/str with an unsigned offset, ldur/stur     *)
+(* and ldr/str [xn, xm, lsl #3], all 64-bit; register 31 is the zero         *)
+(* register, and the encodings where it                                      *)
 (* would be the stack pointer are not in the subset.  The state (ARM_STATE   *)
 (* pc reg z c mem) has the pc, the registers X0-X30 (reg i), the flags Z and *)
 (* C (N and V are never read) and the data memory (mem a is the 64-bit word  *)
@@ -127,6 +128,7 @@ let arm_constants =
    "BranchCond","num->num->ainstr"; "BranchImm","num->ainstr";
    "BranchReg","num->ainstr";
    "LoadStore","bool->num->num->num->ainstr";
+   "LoadStoreReg","bool->num->num->num->ainstr";
    "ARM_STATE","num->(num->num)->bool->bool->(num->num)->astate";
    "ARM_PC","astate->num"; "ARM_REG","astate->num->num";
    "ARM_Z","astate->bool"; "ARM_C","astate->bool";
@@ -336,6 +338,11 @@ let arm_spec_defs =
              ~(ARM_FIELD w 5 5 = 31)
      then SOME (LoadStore (ARM_BIT w 22) (ARM_SX 9 (ARM_FIELD w 12 9))
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_FIELD w 24 8 = 248 /\ ARM_FIELD w 22 2 < 2 /\
+             ARM_BIT w 21 /\ ARM_FIELD w 10 6 = 30 /\
+             ~(ARM_FIELD w 5 5 = 31)
+     then SOME (LoadStoreReg (ARM_BIT w 22) (ARM_FIELD w 16 5)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
      else NONE|};
   {|!s. ARM_NEXTPC s = ARM_GOTO (ARM_ADD (ARM_PC s) 4) s|};
   {|(!opc hw imm d b size s. ARM_RUN (MoveWide opc hw imm d) b size s =
@@ -391,6 +398,13 @@ let arm_spec_defs =
       SOME (ARM_GOTO (ARM_X s n) s)) /\
    (!load off n t b size s. ARM_RUN (LoadStore load off n t) b size s =
       let a = ARM_ADD (ARM_X s n) off in
+      if a MOD 8 = 0 /\ b <= a /\ a + 8 <= b + 8 * size
+      then SOME (ARM_NEXTPC (if load then ARM_WRITE_X t (ARM_MEM s a) s
+                             else ARM_STORE a (ARM_X s t) s))
+      else NONE) /\
+   (!load m n t b size s. ARM_RUN (LoadStoreReg load m n t) b size s =
+      let a = ARM_ADD (ARM_X s n)
+                ((ARM_X s m * 8) MOD 18446744073709551616) in
       if a MOD 8 = 0 /\ b <= a /\ a + 8 <= b + 8 * size
       then SOME (ARM_NEXTPC (if load then ARM_WRITE_X t (ARM_MEM s a) s
                              else ARM_STORE a (ARM_X s t) s))

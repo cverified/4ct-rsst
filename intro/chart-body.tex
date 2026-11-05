@@ -244,7 +244,9 @@ For \verb|ubfx| and \verb|ubfiz|: $w \geq 1$ and $l + w \leq 64$.
 & $o = 0, 8, 16, \dots, 32760$ \\
 \verb|ldr t, [n]| & the same with $o = 0$ \\
 \verb|ldur t, [n, #o]| & as \verb|ldr|, with $-256 \leq o \leq 255$ \\
-\verb|stur t, [n, #o]| & as \verb|str|, with $-256 \leq o \leq 255$
+\verb|stur t, [n, #o]| & as \verb|str|, with $-256 \leq o \leq 255$ \\
+\verb|ldr t, [n, m, lsl #3]| & $t :=$ the word at address $n + 8m$ \\
+\verb|str t, [n, m, lsl #3]| & the word at address $n + 8m := t$
 \end{tabular}
 
 \smallskip
@@ -311,12 +313,11 @@ valid & not valid \\
 \chartsection{Not in the subset}\chartlabel{s:not}
 
 Signed division and upper half (\verb|sdiv|, \verb|smulh|),
-multiply-add (\verb|madd|), signed conditions,
-\verb|bl|/\verb|ret|,
+multiply-add (\verb|madd|), signed conditions, \verb|bl|/\verb|ret|,
 the stack pointer \verb|sp|, byte and 32-bit loads and stores,
 32-bit registers (\verb|w0|\dots), \verb|movn|, shifted operands,
-indexed addressing, system calls.  The idioms and routines show what
-to do instead.
+other addressing modes, system calls.  The idioms and routines show
+what to do instead.
 
 \chartsection{gdb}\chartlabel{s:gdb}
 
@@ -410,9 +411,9 @@ loop:
 
 \idiom{Array element $x_2$ of an array at $x_1$}
 \begin{Verbatim}
-  lsl x3, x2, #3
-  add x3, x1, x3
-  ldr x0, [x3]                  // x0 := x1[x2]
+  ldr x0, [x1, x2, lsl #3]      // x0 := x1[x2]
+  add x3, x2, #5
+  str x0, [x1, x3, lsl #3]      // x1[x2 + 5] := x0
 \end{Verbatim}
 \idiom{A stack in memory, growing down from x28}
 \begin{Verbatim}
@@ -807,7 +808,7 @@ Also (hexadecimal): \texttt{0} \textsc{nul}, \texttt{9} tab,
 \texttt{cmn} & \ref{s:arith}, \ref{fmt:asi} \\
 \texttt{cmp} & \ref{s:arith}, \ref{fmt:asi} &
 \texttt{eor} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{ldr} & \ref{s:mem}, \ref{fmt:ls} \\
+\texttt{ldr} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} \\
 \texttt{ldur} & \ref{s:mem}, \ref{fmt:lsu} &
 \texttt{lsl} & \ref{s:shift}, \ref{fmt:dp2} &
 \texttt{lsr} & \ref{s:shift}, \ref{fmt:dp2} \\
@@ -816,7 +817,7 @@ Also (hexadecimal): \texttt{0} \textsc{nul}, \texttt{9} tab,
 \texttt{movz} & \ref{s:arith}, \ref{fmt:mw} \\
 \texttt{mul} & \ref{s:arith}, \ref{fmt:mul} &
 \texttt{orr} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{str} & \ref{s:mem}, \ref{fmt:ls} \\
+\texttt{str} & \ref{s:mem}, \ref{fmt:ls}, \ref{fmt:lsx} \\
 \texttt{stur} & \ref{s:mem}, \ref{fmt:lsu} &
 \texttt{sub} & \ref{s:arith}, \ref{fmt:asi} &
 \texttt{subs} & \ref{s:arith}, \ref{fmt:asi} \\

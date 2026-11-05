@@ -77,6 +77,11 @@ main:
   add x22, x0, #64
   stur x3, [x22, #-40]
   ldur x16, [x0, #24]
+  mov x28, #2
+  ldr x17, [x0, x28, lsl #3]
+  mov x29, #5
+  str x15, [x22, x29, lsl #3]
+  ldr x29, [x0, xzr, lsl #3]
   str xzr, [x0, #72]
   ldr xzr, [x0]
   cmp x1, x2
@@ -249,6 +254,9 @@ let test_rejected_text = {|
   ldr x1, [x0, #8]!
   ldr x1, [x0], #8
   ldr x1, [x0, x2]
+  ldr x1, [x0, w2, uxtw #3]
+  ldr x1, [sp, x2, lsl #3]
+  ldr w1, [x0, x2, lsl #2]
   add w1, w1, #1
   ldr w1, [x0]
   ldrb w1, [x0]

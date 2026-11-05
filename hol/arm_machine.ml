@@ -30,7 +30,8 @@ let ainstr_INDUCT,ainstr_RECURSION = define_type
           | BranchCond num num
           | BranchImm num
           | BranchReg num
-          | LoadStore bool num num num";;
+          | LoadStore bool num num num
+          | LoadStoreReg bool num num num";;
 
 let astate_INDUCT,astate_RECURSION = define_type
   "astate = ARM_STATE num (num->num) bool bool (num->num)";;

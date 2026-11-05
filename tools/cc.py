@@ -44,6 +44,7 @@ ALLOC = [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29]
 FIXED = set(A) | {SHC} | set(T) | {LINK}
 
 THREE = True               # three-register forms (off with --two-reg)
+REGIDX = True              # [base, index, lsl #3] addressing (--no-regidx)
 W = 8                      # bytes per word
 MASK = (1 << 64) - 1
 
@@ -294,7 +295,8 @@ def fold(e):
     return e
 
 
-# --- immediates accepted by both arm8 and x64 (CakeML asm_ok) ---
+# --- immediates: arithmetic ones that both arm8 and x64 accept, logical ones
+# as AArch64 bitmask immediates ---
 
 def imm_arith(c):
     return 0 <= c <= 4095
@@ -320,8 +322,9 @@ def bitmask(c):
 
 
 def imm_logic(c):
-    x64 = c < (1 << 31) or c >= (1 << 64) - (1 << 31)
-    return bitmask(c) and x64
+    """AArch64 bitmask immediates (on x86 those that are no sign-extended
+    32-bit immediate go through a register: still a clean mapping)."""
+    return bitmask(c)
 
 
 def imm_ok(op, c):
@@ -782,6 +785,15 @@ class Func:
             return scratch, W * (c - region_of(c))
         pos = [t for s, t in terms if s > 0]
         neg = [t for s, t in terms if s < 0]
+        if REGIDX and len(terms) == 1 and pos and pos[0][0] == 'var' and \
+                c >= 0:
+            # a[v + c] with v in a register: [rb, v, lsl #3] directly
+            hv = self.var_home(pos[0][1])
+            rk = region_of(c)
+            hr = self.home.get(('region', rk)) if rk else None
+            if hv[0] == 'reg' and c == rk and \
+                    (rk == 0 or (hr is not None and hr[0] == 'reg')):
+                return (BASE if rk == 0 else hr[1]), ('reg', hv[1])
         if pos:
             self.gen(pos[0], scratch)
             self.hold(scratch)
@@ -797,6 +809,23 @@ class Func:
                 self.apply('+', scratch, t)
             sign = -1
         self.unhold(scratch)
+        if sign > 0 and REGIDX:
+            # the scaled register offset [rb, scratch, lsl #3]
+            rk = region_of(c) if c >= 0 else 0
+            h = self.home.get(('region', rk)) if rk else None
+            if rk == 0 or (h is not None and h[0] == 'reg'):
+                rb = BASE if rk == 0 else h[1]
+                d = c - rk
+                if d > 0:
+                    self.emit('add', scratch, ('imm', d))
+                elif d < 0 and -d <= 4095:
+                    self.emit('sub', scratch, ('imm', -d))
+                elif d < 0:
+                    t = self.temp()
+                    self.const(t, -d)
+                    self.emit('sub', scratch, ('reg', t))
+                    self.free(t)
+                return rb, ('reg', scratch)
         self.emit('lsl', scratch, ('imm', 3))
         if -32 <= c < 0:
             rk = 0
@@ -1171,8 +1200,12 @@ class Func:
                 d, u = {ins[1]}, {ins[2]}
             elif op == 'load':
                 d, u = {ins[1]}, {ins[2]}
+                if isinstance(ins[3], tuple):
+                    u.add(ins[3][1])
             elif op == 'store':
                 u = {ins[1], ins[2]}
+                if isinstance(ins[3], tuple):
+                    u.add(ins[3][1])
             elif op == 'jcmp':
                 u = {ins[2]}
                 if ins[3][0] == 'reg':
@@ -1298,7 +1331,29 @@ class Program:
                 ('add', T[0], ('reg', BASE)), ('const', T[1], 1),
                 ('store', T[1], T[0], 0), ('const', A[0], 98),
                 ('jump', 'halt')]
-        return out
+        return branches(out)
+
+
+NEGATE = {'eq': 'ne', 'ne': 'eq', 'lo': 'hs', 'hs': 'lo', 'tst': 'ntst',
+          'ntst': 'tst'}
+
+
+def branches(code):
+    """jcmp c, r, s, L1; jump L2; L1: becomes jcmp (not c), r, s, L2; L1:
+    (one branch less)."""
+    out = []
+    i = 0
+    while i < len(code):
+        ins = code[i]
+        if ins[0] == 'jcmp' and i + 2 < len(code) and \
+                code[i + 1][0] == 'jump' and code[i + 2] == ('label', ins[4]):
+            out.append(('jcmp', NEGATE[ins[1]], ins[2], ins[3],
+                        code[i + 1][1]))
+            i += 2
+            continue
+        out.append(ins)
+        i += 1
+    return out
 
 
 # --- checker: every instruction in the subset ---
@@ -1330,8 +1385,11 @@ def check(code):
         elif op in ('load', 'store'):
             off = ins[3]
             assert ins[1] in regs and ins[2] in regs, ins
-            assert -256 <= off <= 255 or \
-                (0 <= off <= 32760 and off % 8 == 0), ins
+            if isinstance(off, tuple):
+                assert off[0] == 'reg' and off[1] in regs, ins
+            else:
+                assert -256 <= off <= 255 or \
+                    (0 <= off <= 32760 and off % 8 == 0), ins
         elif op == 'jcmp':
             assert ins[1] in ('eq', 'ne', 'lo', 'hs', 'tst', 'ntst'), ins
             if ins[3][0] == 'imm':
@@ -1360,6 +1418,9 @@ def print_asm(code):
             out.append('  %s r%d, r%d, %s' % (op, ins[1], ins[1], o(ins[2])))
         elif op == 'mov':
             out.append('  mov r%d, r%d' % (ins[1], ins[2]))
+        elif op in ('load', 'store') and isinstance(ins[3], tuple):
+            out.append('  %s r%d, [r%d, r%d, lsl 3]' % (op, ins[1], ins[2],
+                                                      ins[3][1]))
         elif op in ('load', 'store'):
             out.append('  %s r%d, [r%d, #%d]' % (op, ins[1], ins[2], ins[3]))
         elif op == 'jcmp':
@@ -1440,6 +1501,10 @@ def print_arm(code):
             s = ins[2]
             o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
             out.append('  %s x%d, x%d, %s' % (op, ins[1], ins[1], o))
+        elif op in ('load', 'store') and isinstance(ins[3], tuple):
+            out.append('  %s x%d, [x%d, x%d, lsl #3]'
+                       % ('ldr' if op == 'load' else 'str', ins[1], ins[2],
+                          ins[3][1]))
         elif op == 'load':
             out.append('  ldr x%d, [x%d, #%d]' % (ins[1], ins[2], ins[3]))
         elif op == 'store':
@@ -1506,7 +1571,13 @@ def main():
     stack = 65536
     hol = None
     global THREE
-    while args[0] in ('--stack', '--hol', '--x86-registers', '--two-reg'):
+    global REGIDX
+    while args[0] in ('--stack', '--hol', '--x86-registers', '--two-reg',
+                      '--no-regidx'):
+        if args[0] == '--no-regidx':
+            REGIDX = False
+            args = args[1:]
+            continue
         if args[0] == '--x86-registers':
             x86_registers()
             args = args[1:]

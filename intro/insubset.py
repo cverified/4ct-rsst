@@ -90,6 +90,9 @@ def decode(w):
     if field(w, 24, 8) == 248 and field(w, 22, 2) < 2 and \
        not bit(w, 21) and field(w, 10, 2) == 0 and rn != 31:
         return 'ldur/stur'
+    if field(w, 24, 8) == 248 and field(w, 22, 2) < 2 and bit(w, 21) and \
+       field(w, 10, 6) == 30 and rn != 31:
+        return 'ldr/str register'
     return None
 
 

@@ -135,6 +135,14 @@ def load_store(name):
     return g
 
 
+def load_store_r(name):
+    def g():
+        t, n, m = regz(), reg(), regz()
+        return ('%s %s, [x%d, %s, lsl #3]' % (name, xr(t), n, xr(m)),
+                dict(t=t, n=n, m=m))
+    return g
+
+
 def load_store_u(name):
     def g():
         t, n, o = regz(), reg(), random.randrange(-256, 256)
@@ -191,6 +199,10 @@ ROWS = [
      load_store_u('ldur')),
     ('stur t, [n, #o]', '11111000000ooooooooo00nnnnnttttt',
      load_store_u('stur')),
+    ('ldr t, [n, m, lsl#3]', '11111000011mmmmm011110nnnnnttttt',
+     load_store_r('ldr')),
+    ('str t, [n, m, lsl#3]', '11111000001mmmmm011110nnnnnttttt',
+     load_store_r('str')),
 ]
 
 
@@ -313,6 +325,9 @@ FORMATS = [
     ('lsu', 'Load/store (unscaled offset)', 'ldur stur',
      '11111000|opc:2|0|imm9:9|00|Rn:5|Rt:5',
      'opc as above; offset imm9 (two\'s complement).'),
+    ('lsx', 'Load/store (register offset)', 'ldr str',
+     '11111000|opc:2|1|Rm:5|011110|Rn:5|Rt:5',
+     'opc as above; address Rn + 8 Rm.'),
 ]
 
 

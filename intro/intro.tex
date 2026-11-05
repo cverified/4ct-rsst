@@ -448,6 +448,8 @@ instruction & meaning \\
 \verb|ldur d, [n, #o]|, \verb|stur d, [n, #o]| & the same,
   $-256 \leq o \leq 255$ (the assembler chooses these for
   \verb|ldr|/\verb|str| with such offsets) \\
+\verb|ldr d, [n, m, lsl #3]|, \verb|str d, [n, m, lsl #3]| &
+  load/store the word at $n + 8m$: element $m$ of an array at $n$ \\
 \bottomrule
 \end{longtable}
 
@@ -473,14 +475,10 @@ less strict).
 \item \emph{Bytes and 32-bit values} (\verb|ldrb|, \verb|w| registers):
   load the 64-bit word and extract the part with \verb|lsr| and
   \verb|and|, or with \verb|ubfx|.
-\item \emph{Indexed addressing} (\verb|ldr x1, [x0, x2, lsl #3]|,
-  the word with index $x_2$ in an array at $x_0$): compute the address
-  first.
-\begin{Verbatim}
-  lsl x3, x2, #3          // x3 := 8 * x2
-  add x3, x0, x3          // x3 := x0 + 8 * x2
-  ldr x1, [x3]
-\end{Verbatim}
+\item \emph{Other addressing modes}, such as increments of the base
+  register or an index register plus an offset: compute the index
+  first.  For element $x_2 + 5$ of an array at $x_0$:
+  \verb|add x3, x2, #5| and then \verb|ldr x1, [x0, x3, lsl #3]|.
 \item \emph{Arbitrary constants} in instructions: build them in a
   register with \verb|movz| and \verb|movk|.
 \end{itemize}
