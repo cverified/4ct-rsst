@@ -50,10 +50,13 @@
 (* be given in terms of c and b (numerals, + and *, for instance x9 = b),    *)
 (* regs' and lo' are their instances; data are the initial words at b (the   *)
 (* rest of the data region is 0), outs the registers to report and len the   *)
-(* number of words at lo.  ARM_COMPUTATION is defined as F, so the rule is   *)
-(* trivially sound in HOL Light (no kernel change); activation is about      *)
-(* meaning: from the specified theorems (and the logic) the result can in    *)
-(* principle be proved.                                                      *)
+(* number of words at lo.  ARM_COMPUTE_PREFIXED outs lo is the same rule     *)
+(* for output of a length not known in advance: the word at lo (in the       *)
+(* halted state) is a count n, and the result has the n + 1 words            *)
+(* [n; w1; ...; wn] at lo (the rule fails if they are not inside the data    *)
+(* region).  ARM_COMPUTATION is defined as F, so the rule is trivially sound *)
+(* in HOL Light (no kernel change); activation is about meaning: from the    *)
+(* specified theorems (and the logic) the result can in principle be proved. *)
 (*                                                                           *)
 (* The implementation (prototype): the data are put at b0 = 4 MB, the code   *)
 (* words at c0 above them, a prologue at c0 - 4096 sets the registers and    *)
@@ -82,6 +85,7 @@ module type Arm_rule = sig
   val arm_activate : thm list -> unit
   val arm_active : unit -> bool
   val ARM_COMPUTE : thm -> term -> term -> term -> thm
+  val ARM_COMPUTE_PREFIXED : thm -> term -> term -> thm
   val arm_times : unit -> float * float * float
 end;;
 
@@ -591,7 +595,10 @@ let arm_dest_pair tm =
 (* and the requested words to stdout.                                        *)
 (* ------------------------------------------------------------------------- *)
 
-let arm_asm regs code data size lo len =
+(* len: Some n for n words at lo, None for a count at lo followed by that   *)
+(* many words (at most maxn; otherwise the binary exits with 4)            *)
+
+let arm_asm regs code data size lo len maxn =
   let b = Buffer.create 65536 in
   let emit s = Buffer.add_string b s; Buffer.add_char b '\n' in
   let const r v =
@@ -628,7 +635,15 @@ let arm_asm regs code data size lo len =
   emit "  mov x2, #248";
   emit "  bl writeall";
   const 1 lo;
-  const 2 (Int64.mul 8L len);
+  (match len with
+     Some n -> const 2 (Int64.mul 8L n)
+   | None ->
+       emit "  ldr x2, [x1]";
+       const 3 maxn;
+       emit "  cmp x2, x3";
+       emit "  b.hi toolong";
+       emit "  add x2, x2, #1";
+       emit "  lsl x2, x2, #3");
   emit "  bl writeall";
   emit "  mov x0, #0";
   emit "  mov x8, #93";
@@ -646,6 +661,10 @@ let arm_asm regs code data size lo len =
   emit "  cbnz x2, 1b";
   emit "2:";
   emit "  ret";
+  emit "toolong:";
+  emit "  mov x0, #4";
+  emit "  mov x8, #93";
+  emit "  svc #0";
   emit "fault:";
   emit "  mov x0, #3";
   emit "  mov x8, #93";
@@ -693,7 +712,7 @@ let arm_write file s =
 
 let times = ref (0.0,0.0,0.0)
 
-let arm_run regs code data base size c lo len =
+let arm_run regs code data base size c lo len maxn =
   let t0 = Unix.gettimeofday () in
   let p = Filename.temp_file "arm" "" in
   let q = Filename.quote in
@@ -701,7 +720,7 @@ let arm_run regs code data base size c lo len =
   let clean () = List.iter (fun f -> try Sys.remove f with Sys_error _ -> ())
                    files in
   try
-    arm_write (p ^ ".s") (arm_asm regs code data size lo len);
+    arm_write (p ^ ".s") (arm_asm regs code data size lo len maxn);
     arm_write (p ^ ".ld")
       (arm_script base c (Array.length data) (Array.length code));
     let build = Printf.sprintf "as -o %s %s && ld -static -T %s -o %s %s"
@@ -717,13 +736,20 @@ let arm_run regs code data base size c lo len =
     let ch = open_in_bin (p ^ ".out") in
     let s = really_input_string ch (in_channel_length ch) in
     close_in ch;
-    let n = 31 + Int64.to_int len in
+    let k = match len with
+        Some n -> Int64.to_int n
+      | None ->
+          if String.length s < 8 * 32 then arm_fail "wrong output size";
+          let n = String.get_int64_le s (8 * 31) in
+          if n < 0L || n > maxn then arm_fail "wrong output size";
+          Int64.to_int n + 1 in
+    let n = 31 + k in
     if String.length s <> 8 * n then arm_fail "wrong output size";
     let words = Array.init n (fun i ->
       arm_of_int64 (String.get_int64_le s (8 * i))) in
     clean ();
     Array.sub words 0 31,
-    Array.to_list (Array.sub words 31 (Int64.to_int len))
+    Array.to_list (Array.sub words 31 k)
   with e -> clean (); raise e
 
 (* ------------------------------------------------------------------------- *)
@@ -738,7 +764,7 @@ let rec arm_value tm =
   | Comb(Comb(Const("*",_),x),y) -> arm_value x */ arm_value y
   | _ -> arm_num tm
 
-let ARM_COMPUTE th outs_tm lo_tm len_tm =
+let arm_compute th outs_tm lo_tm len_tm =
   if not !active then arm_fail "not activated";
   let fail_if b s = if b then arm_fail s in
   let app name n tm =
@@ -776,7 +802,8 @@ let ARM_COMPUTE th outs_tm lo_tm len_tm =
   let code = Array.map (fun t -> Num.int_of_num (num_lt w32 (arm_num t)))
                (Array.of_list (arm_list code_tm)) in
   let data = Array.map arm_word (Array.of_list (arm_list data_tm)) in
-  let size = arm_num size_tm and len = arm_num len_tm in
+  let size = arm_num size_tm in
+  let len = match len_tm with Some t -> arm_num t | None -> num 1 in
   let outs = map (fun t -> Num.int_of_num (num_lt (num 31) (arm_num t)))
                (arm_list outs_tm) in
   (* the placement: data at 4 MB, the code above it (with room for the       *)
@@ -806,8 +833,12 @@ let ARM_COMPUTE th outs_tm lo_tm len_tm =
   let lo = arm_value lo_tm in
   fail_if (lo </ b || lo +/ num 8 */ len >/ top ||
            not (mod_num lo (num 8) =/ num 0)) "requested part";
+  let maxn = quo_num (top -/ lo) (num 8) -/ num 1 in
   let rs,ws = arm_run regs code data (arm_int64 b) (arm_int64 size)
-                (arm_int64 c) (arm_int64 lo) (arm_int64 len) in
+                (arm_int64 c) (arm_int64 lo)
+                (match len_tm with Some _ -> Some (arm_int64 len)
+                                 | None -> None)
+                (arm_int64 maxn) in
   let num_ty = mk_type("num",[]) in
   let outs_list = arm_mk_list (mk_type("prod",[num_ty;num_ty]))
     (map (fun i -> arm_mk_pair (arm_mk_num (num i)) (arm_mk_num rs.(i)))
@@ -823,6 +854,12 @@ let ARM_COMPUTE th outs_tm lo_tm len_tm =
      outs_list,var "outs" pairs; lo_tm,var "lo" num_ty;
      ws_list,var "ws" nums] !template in
   EQ_MP (arm_contr (mk_eq(concl th,tm))) th
+
+let ARM_COMPUTE th outs_tm lo_tm len_tm =
+  arm_compute th outs_tm lo_tm (Some len_tm)
+
+let ARM_COMPUTE_PREFIXED th outs_tm lo_tm =
+  arm_compute th outs_tm lo_tm None
 
 let arm_times () = !times
 

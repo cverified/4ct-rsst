@@ -13,7 +13,9 @@ comparisons && ||.  All values are 64-bit words.  The builtin
 `mulhi(x, y)` is the upper half of the product x y (umulh; a gcc build
 defines it with unsigned __int128), `carry(x, y, z)` the upper word of
 the sum x + y + z (0, 1 or 2; gcc: unsigned __int128 again),
-`__trace(k, e)` (test builds only) calls the wrapper routine __trace.
+`__trace(k, e)` (test builds only) calls the wrapper routine __trace,
+`halt(e)` halts at once with the value of e in register 0 (as main's
+return does).
 A statement s = x + y + z directly followed by one with carry(x, y, z)
 (x, y, z variables or numbers, s not among them; a term 0 may be left
 out of the sum) is compiled as one adds/adc chain.
@@ -506,7 +508,7 @@ class Func:
                             not (x[1] in ('==', '!=') and v == 0):
                         key = ('const', v & MASK)
                         weight[key] = weight.get(key, 0) + wt(d)
-                elif x[0] == 'call' and x[1] != '__trace':
+                elif x[0] == 'call' and x[1] not in ('__trace', 'halt'):
                     self.calls.append((x[1], wt(d)))
                 if x[0] == 'bin' and x[1] in ('<<', '>>') and \
                         x[3][0] != 'num':
@@ -1146,6 +1148,12 @@ class Func:
     def call(self, e, dst=None):
         """Call; the result ends up in dst (or stays in A[0])."""
         name, args = e[1], e[2]
+        if name == 'halt':
+            if len(args) != 1:
+                raise CompileError('%s: bad call to halt' % self.name)
+            self.gen(args[0], A[0])
+            self.emit('jump', 'halt')
+            return
         if name == '__trace':
             self.gen(args[1], T[0])
             self.emit('const', T[1], args[0][1])
