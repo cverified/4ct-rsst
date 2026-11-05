@@ -108,7 +108,7 @@ let ARM_STEPS_STEP = prove
 
 let example_s0 =
   `ARM_STATE c (\i. if i = 0 then b else if i = 1 then 10 else 0)
-     0 F F F F (\a. if a = b then 3 else if a = b + 8 then 4 else 0)`;;
+     F F (\a. if a = b then 3 else if a = b + 8 then 4 else 0)`;;
 
 let EXAMPLE_INITIAL = prove
  (example_inst (subst [example_s0,`s:astate`]
@@ -149,12 +149,12 @@ let example_hyps =
   [`(r:num->num) 0 = b`; `(r:num->num) 1 = 10`; `(m:num->num) b = 3`;
    `(m:num->num) (b + 8) = 4`];;
 
-let example_sym = `ARM_STATE c r sp n z cf v m`;;
+let example_sym = `ARM_STATE c r z cf m`;;
 
 let EXAMPLE_INITIAL_FORM = prove
  (example_inst
    `!s. ARM_INITIAL code c [0,b; 1,10] [3; 4] b 3 s
-        ==> ?r sp n z cf v m. s = ARM_STATE c r sp n z cf v m /\
+        ==> ?r z cf m. s = ARM_STATE c r z cf m /\
               r 0 = b /\ r 1 = 10 /\ m b = 3 /\ m (b + 8) = 4`,
   GEN_TAC THEN STRUCT_CASES_TAC (ISPEC `s:astate` (cases "astate")) THEN
   REWRITE_TAC[arm_def "ARM_INITIAL"; arm_def "ARM_REGS"; arm_def "ARM_WORDS";
@@ -188,8 +188,7 @@ let EXAMPLE_SAFE_SYM =
     (butlast run) last_th;;
 
 let EXAMPLE_SAFE =
-  let sym = GENL [`r:num->num`; `sp:num`; `n:bool`; `z:bool`; `cf:bool`;
-                  `v:bool`; `m:num->num`]
+  let sym = GENL [`r:num->num`; `z:bool`; `cf:bool`; `m:num->num`]
               (itlist DISCH (example_place :: example_hyps)
                  EXAMPLE_SAFE_SYM) in
   prove
@@ -203,8 +202,7 @@ let EXAMPLE_SAFE =
       (MP_TAC o MATCH_MP EXAMPLE_INITIAL_FORM) ASSUME_TAC) THEN
     STRIP_TAC THEN
     FIRST_X_ASSUM (SUBST_ALL_TAC o check ((=) `s:astate` o lhs o concl)) THEN
-    MP_TAC (SPECL [`r:num->num`; `sp:num`; `n:bool`; `z:bool`; `cf:bool`;
-                   `v:bool`; `m:num->num`] sym) THEN
+    MP_TAC (SPECL [`r:num->num`; `z:bool`; `cf:bool`; `m:num->num`] sym) THEN
     ASM_REWRITE_TAC[] THEN DISCH_THEN (MP_TAC o SPEC `s':astate`) THEN
     ASM_REWRITE_TAC[]);;
 

@@ -10,14 +10,17 @@
 (* print)                                                                    *)
 (*                                                                           *)
 (*   let th,r,m,t = cc_compute "../build/m/sweeppacked.hol" in r,m,t;;       *)
+(*                                                                           *)
+(* cc_undecoded gives the code words that the decoder of the subset rejects  *)
+(* (none for the output of cc.py).                                           *)
 (* ========================================================================= *)
 
-needs "arm_machine.ml";;
+needs "arm_tools.ml";;
 
 let cc_mk_list ty tms =
   List.fold_left (fun t h -> mk_cons h t) (mk_list([],ty)) (List.rev tms);;
 
-let cc_load file =
+let cc_read file =
   let c = open_in file in
   let line () = input_line c in
   let size = int_of_string (line ()) in
@@ -27,6 +30,16 @@ let cc_load file =
   let data = Array.init (int_of_string (line ()))
                (fun _ -> mk_numeral (num_of_string (line ()))) in
   close_in c;
+  size,flag,code,data;;
+
+let cc_undecoded file =
+  let _,_,code,_ = cc_read file in
+  filter (fun w -> rhs (concl (ARM_EVAL_CONV (mk_comb(`ARM_DECODE`,w)))) =
+                   `NONE:ainstr option`)
+    (setify (Array.to_list code));;
+
+let cc_load file =
+  let size,flag,code,data = cc_read file in
   let size_tm = mk_small_numeral size in
   let regs = cc_mk_list `:num#num`
     [`9,(b:num)`; mk_pair(`10`,mk_binop `(+)` `b:num`

@@ -418,27 +418,35 @@ Decisions of the user (in order):
   tie behaviour to the page of the pc).
 - 107 activation theorems are fine (making it ~80 would not
   be worth the uglification).
+- The decoder is slimmed to the forms cc.py emits (now 101
+  theorems, 60 constants): no movn, shifted add/sub
+  immediates, shifted or inverted register operands (bic,
+  orn, eon), asrv/rorv, sbfm/bfm, bl/blr/ret, conditions
+  other than eq/ne/hs/lo, and no stack pointer (the
+  encodings where register 31 is sp are rejected; state
+  without sp, N and V).  cc.py's add/sub/cmp immediates are
+  0..4095 (the shifted form was allowed but never used).
 
 hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
 activating or running; a module Arm_rule with a signature):
 arm_types (bool fun num prod list option ainstr astate),
-arm_constants (66 names with types), and the 107 statements:
+arm_constants (60 names with types), and the 101 statements:
 arm_spec_logic (bool.ml's eight definitions, COND, LET,
 LET_END, FST, SND), arm_spec_num (29, phrased with _0,
 including <=, EXP, DIV/MOD as conditional recursions),
-arm_spec_defs (62 equations of the simple semantics) and
+arm_spec_defs (56 equations of the simple semantics) and
 arm_spec_steps (the two introduction rules of ARM_STEPS).
-The semantics: state ARM_STATE pc reg sp n z c v mem (all
-nums, mem a = word at aligned address a); ARM_DECODE gives
-the instruction (type ainstr, the fields of L3's arm8,
-64-bit only) of a word of the subset: movz/movk/movn,
-add/sub (immediate, shifted register, flags), and/orr/eor/
-ands with immediates (ARM_BITMASKS = DecodeBitMasks) or
-shifted registers (also bic etc.), lslv/lsrv/asrv/rorv,
-sbfm/bfm/ubfm (lsl/lsr/asr immediate, ubfx, bfi, ...), adr,
-b.cond, b/bl, br/blr/ret, ldr/str (unsigned offset) and
-ldur/stur; register 31 is xzr or sp as in L3.  ARM_RUN
+The semantics: state ARM_STATE pc reg z c mem (all nums
+and the flags Z and C, mem a = word at aligned address a);
+ARM_DECODE gives the instruction (type ainstr, the fields of
+L3's arm8, 64-bit only) of a word of the subset: movz/movk,
+add/sub/adds/subs (12-bit immediate or register; cmp, cmn),
+and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
+DecodeBitMasks) or registers (mov, tst), lslv/lsrv, ubfm
+(lsl/lsr immediate, ubfx, ...), adr, b.eq/ne/hs/lo, b, br,
+ldr/str (unsigned offset) and ldur/stur; register 31 is xzr,
+the encodings where it would be sp are rejected.  ARM_RUN
 executes (NONE for an unaligned access or one outside
 [b, b + 8 * size)), ARM_FETCH/ARM_EXEC/ARM_STEP, ARM_INITIAL
 code c regs data b size s (pc = c, ARM_REGS s regs,
@@ -460,8 +468,8 @@ regs and lo may mention c and b (numerals, +, *); regs', lo'
 their instances.  Native run: data at b0 = 4 MB, code at c0
 (64K-aligned, above the data), prologue at c0 - 4096 sets the
 registers and branches to c0, epilogue at c0 + 4 * LENGTH
-code saves the registers (tpidr_el0 as scratch, the program
-may have changed sp) and writes them and the requested words
+code saves the registers (tpidr_el0 as scratch for x0) and
+writes them and the requested words
 to stdout; linker script with separate segments; as + ld +
 run via Sys.command.  ARM_COMPUTATION is F unfolded, built
 with the primitives; results via ASSUME, EQ_MP, MK_COMB,
@@ -478,10 +486,14 @@ loaded early (tools/holarm.sh) and late (repl session).
 hol/arm_tools.ml (untrusted): ARM_EVAL_CONV (computeLib, lazy
 conditionals; numeral arithmetic by NUM_*_CONV) and
 arm_assemble (GNU as + objcopy to instruction words).
-hol/test.ml: a program with every instruction form (97
+hol/test.ml: a program with every instruction form (102
 steps), the rule with the relocatable safety theorem assumed
 against step-by-step evaluation in the logic at the placement
-the rule chose: all 31 registers and 16 memory words agree.
+the rule chose: all 31 registers and 16 memory words agree;
+42 instructions outside the subset (the dropped forms,
+register 31 as sp, 32-bit, other instructions) decode to
+NONE (test_rejected).  reduce.ml's cc_undecoded: every code
+word of the four cc.py programs decodes.
 hol/example.ml: a 7-instruction program; the rule's theorem
 (EXAMPLE_RESULT_ALL) and the safety theorem (EXAMPLE_SAFE)
 proved by hand for every placement: symbolic evaluation with
@@ -495,7 +507,9 @@ hol/reduce.ml: cc_compute on the output of cc.py --hol (make
 builds build/m/NAME.hol: memory size, flag index, the code
 words assembled by as with halt at the end, data), safety
 theorem assumed, x9 = b, x10 = b + 8 * size, flag at
-b + 8 * flag.  sweeppacked: x0 = 0, flag 0, native 45.4 s
+b + 8 * flag.  sweeppacked: x0 = 0, flag 0 (again after the
+slimming, identical code, native 99.6 s under load 3.4 with
+another HOL Light at 100%), native 45.4 s
 (as fast as the standalone binary, about 45 s; the prototype
 with instruction indices and a jump table for returns was
 10% slower), writing files 0.05 s, as + ld 0.02 s, 46.8 s in

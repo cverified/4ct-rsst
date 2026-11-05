@@ -276,7 +276,7 @@ def fold(e):
 # --- immediates accepted by both arm8 and x64 (CakeML asm_ok) ---
 
 def imm_arith(c):
-    return 0 <= c <= 4095 or (c & 0xFFF == 0 and c < (1 << 24))
+    return 0 <= c <= 4095
 
 
 def bitmask(c):

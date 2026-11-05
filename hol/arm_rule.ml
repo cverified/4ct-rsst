@@ -13,15 +13,21 @@
 (*                                                                           *)
 (* The semantics (the simple layer: everything is a num): a program is a     *)
 (* list of AArch64 instruction words of a subset, instruction k at address   *)
-(* c + 4k; any other pc is a fault.  The state (ARM_STATE pc reg sp n z c v  *)
-(* mem) has the pc, the registers X0-X30 (reg i), the stack pointer, the     *)
-(* flags and the data memory (mem a is the 64-bit word at the aligned        *)
-(* address a).  Loads and stores must be aligned and inside the data region  *)
-(* [b, b + 8 * size).  ARM_DECODE gives the instruction of a word of the     *)
-(* subset (same fields as the L3 arm8 model, 64-bit only), ARM_RUN executes  *)
-(* it, ARM_STEP is the step relation, ARM_STEPS its reflexive transitive     *)
-(* closure (only its two introduction rules are specified).  A state is      *)
-(* halted when the pc is just after the code.                                *)
+(* c + 4k; any other pc is a fault.  The subset is what tools/cc.py emits:   *)
+(* movz/movk, add/sub (also setting the flags, as in cmp) with a 12-bit      *)
+(* immediate or a register, and/orr/eor/ands (tst) with a bitmask immediate  *)
+(* or a register (mov), lslv/lsrv, ubfm (lsl/lsr immediate), adr, b,         *)
+(* b.eq/ne/hs/lo, br, ldr/str with an unsigned offset and ldur/stur, all     *)
+(* 64-bit; register 31 is the zero register, and the encodings where it      *)
+(* would be the stack pointer are not in the subset.  The state (ARM_STATE   *)
+(* pc reg z c mem) has the pc, the registers X0-X30 (reg i), the flags Z and *)
+(* C (N and V are never read) and the data memory (mem a is the 64-bit word  *)
+(* at the aligned address a).  Loads and stores must be aligned and inside   *)
+(* the data region [b, b + 8 * size).  ARM_DECODE gives the instruction of a *)
+(* word of the subset (with the fields of the L3 arm8 model), ARM_RUN        *)
+(* executes it, ARM_STEP is the step relation, ARM_STEPS its reflexive       *)
+(* transitive closure (only its two introduction rules are specified).  A    *)
+(* state is halted when the pc is just after the code.                       *)
 (*                                                                           *)
 (* The rule:                                                                 *)
 (*                                                                           *)
@@ -109,38 +115,35 @@ let arm_constants =
    "LENGTH","A list->num"; "EL","num->A list->A";
    "MoveWide","num->num->num->num->ainstr";
    "AddSubImm","bool->bool->num->num->num->ainstr";
-   "AddSubReg","bool->bool->num->num->num->num->num->ainstr";
-   "LogicReg","num->bool->num->num->num->num->num->ainstr";
+   "AddSubReg","bool->bool->num->num->num->ainstr";
+   "LogicReg","num->num->num->num->ainstr";
    "LogicImm","num->num->num->num->ainstr";
    "ShiftReg","num->num->num->num->ainstr";
-   "Bitfield","num->num->num->num->num->num->num->ainstr";
-   "Address","bool->num->num->ainstr";
-   "BranchCond","num->num->ainstr"; "BranchImm","num->bool->ainstr";
-   "BranchReg","num->bool->ainstr";
+   "Bitfield","num->num->num->num->num->ainstr";
+   "Address","num->num->ainstr";
+   "BranchCond","num->num->ainstr"; "BranchImm","num->ainstr";
+   "BranchReg","num->ainstr";
    "LoadStore","bool->num->num->num->ainstr";
-   "ARM_STATE",
-   "num->(num->num)->num->bool->bool->bool->bool->(num->num)->astate";
+   "ARM_STATE","num->(num->num)->bool->bool->(num->num)->astate";
    "ARM_PC","astate->num"; "ARM_REG","astate->num->num";
-   "ARM_SP","astate->num"; "ARM_N","astate->bool"; "ARM_Z","astate->bool";
-   "ARM_C","astate->bool"; "ARM_V","astate->bool";
+   "ARM_Z","astate->bool"; "ARM_C","astate->bool";
    "ARM_MEM","astate->num->num";
    "ARM_ADD","num->num->num"; "ARM_NOT","num->num";
    "ARM_BITS","(bool->bool->bool)->num->num->num->num";
    "ARM_SX","num->num->num"; "ARM_ROR","num->num->num->num";
-   "ARM_REP","num->num->num->num"; "ARM_SHIFT","num->num->num->num";
+   "ARM_REP","num->num->num->num";
    "ARM_HSB","num->num";
    "ARM_BITMASKS","num->num->num->bool->(num#num)option";
    "ARM_FIELD","num->num->num->num"; "ARM_BIT","num->num->bool";
-   "ARM_X","astate->num->num"; "ARM_XSP","astate->num->num";
+   "ARM_X","astate->num->num";
    "ARM_WRITE_X","num->num->astate->astate";
-   "ARM_WRITE_XSP","num->num->astate->astate";
-   "ARM_FLAGS","bool#bool#bool#bool->astate->astate";
+   "ARM_FLAGS","bool#bool->astate->astate";
    "ARM_GOTO","num->astate->astate";
    "ARM_STORE","num->num->astate->astate";
-   "ARM_AWC","num->num->bool->num#bool#bool#bool#bool";
+   "ARM_AWC","num->num->bool->num#bool#bool";
    "ARM_LOGIC","num->num->num->num"; "ARM_COND","num->astate->bool";
    "ARM_LOGIMM","num->num->num->(num#num)option->ainstr option";
-   "ARM_BFM","num->num->num->num->num->(num#num)option->ainstr option";
+   "ARM_BFM","num->num->num->(num#num)option->ainstr option";
    "ARM_DECODE","num->ainstr option"; "ARM_NEXTPC","astate->astate";
    "ARM_RUN","ainstr->num->num->astate->astate option";
    "ARM_FETCH","num list->num->num->num option";
@@ -210,14 +213,11 @@ let arm_spec_num =
   "!n h:A t. EL (SUC n) (CONS h t) = EL n t"]
 
 let arm_spec_defs =
- [{|!pc r sp n z c v m. ARM_PC (ARM_STATE pc r sp n z c v m) = pc|};
-  {|!pc r sp n z c v m. ARM_REG (ARM_STATE pc r sp n z c v m) = r|};
-  {|!pc r sp n z c v m. ARM_SP (ARM_STATE pc r sp n z c v m) = sp|};
-  {|!pc r sp n z c v m. ARM_N (ARM_STATE pc r sp n z c v m) = n|};
-  {|!pc r sp n z c v m. ARM_Z (ARM_STATE pc r sp n z c v m) = z|};
-  {|!pc r sp n z c v m. ARM_C (ARM_STATE pc r sp n z c v m) = c|};
-  {|!pc r sp n z c v m. ARM_V (ARM_STATE pc r sp n z c v m) = v|};
-  {|!pc r sp n z c v m. ARM_MEM (ARM_STATE pc r sp n z c v m) = m|};
+ [{|!pc r z c m. ARM_PC (ARM_STATE pc r z c m) = pc|};
+  {|!pc r z c m. ARM_REG (ARM_STATE pc r z c m) = r|};
+  {|!pc r z c m. ARM_Z (ARM_STATE pc r z c m) = z|};
+  {|!pc r z c m. ARM_C (ARM_STATE pc r z c m) = c|};
+  {|!pc r z c m. ARM_MEM (ARM_STATE pc r z c m) = m|};
   {|!x y. ARM_ADD x y =
      if x + y < 18446744073709551616 then x + y
      else (x + y) - 18446744073709551616|};
@@ -231,11 +231,6 @@ let arm_spec_defs =
   {|!e x r. ARM_ROR e x r = x DIV 2 EXP r + (x MOD 2 EXP r) * 2 EXP (e - r)|};
   {|(!e x. ARM_REP e x 0 = 0) /\
    (!e x k. ARM_REP e x (SUC k) = x + 2 EXP e * ARM_REP e x k)|};
-  {|!t x k. ARM_SHIFT t x k =
-     if t = 0 then (x * 2 EXP k) MOD 18446744073709551616
-     else if t = 1 then x DIV 2 EXP k
-     else if t = 2 then ARM_SX (64 - k) (x DIV 2 EXP k)
-     else ARM_ROR 64 x k|};
   {|!x. ARM_HSB x =
      if x < 2 then 0 else if x < 4 then 1 else if x < 8 then 2
      else if x < 16 then 3 else if x < 32 then 4 else if x < 64 then 5
@@ -254,163 +249,127 @@ let arm_spec_defs =
   {|!w lo len. ARM_FIELD w lo len = (w DIV 2 EXP lo) MOD 2 EXP len|};
   {|!w k. ARM_BIT w k <=> ODD (w DIV 2 EXP k)|};
   {|!s n. ARM_X s n = if n = 31 then 0 else ARM_REG s n|};
-  {|!s n. ARM_XSP s n = if n = 31 then ARM_SP s else ARM_REG s n|};
-  {|!pc r sp n z c v m d x. ARM_WRITE_X d x (ARM_STATE pc r sp n z c v m) =
-     if d = 31 then ARM_STATE pc r sp n z c v m
-     else ARM_STATE pc (\i. if i = d then x else r i) sp n z c v m|};
-  {|!pc r sp n z c v m d x. ARM_WRITE_XSP d x (ARM_STATE pc r sp n z c v m) =
-     if d = 31 then ARM_STATE pc r x n z c v m
-     else ARM_STATE pc (\i. if i = d then x else r i) sp n z c v m|};
-  {|!pc r sp n z c v m n' z' c' v'.
-     ARM_FLAGS (n',z',c',v') (ARM_STATE pc r sp n z c v m) =
-     ARM_STATE pc r sp n' z' c' v' m|};
-  {|!pc r sp n z c v m pc'.
-     ARM_GOTO pc' (ARM_STATE pc r sp n z c v m) =
-     ARM_STATE pc' r sp n z c v m|};
-  {|!pc r sp n z c v m a x.
-     ARM_STORE a x (ARM_STATE pc r sp n z c v m) =
-     ARM_STATE pc r sp n z c v (\i. if i = a then x else m i)|};
+  {|!pc r z c m d x. ARM_WRITE_X d x (ARM_STATE pc r z c m) =
+     if d = 31 then ARM_STATE pc r z c m
+     else ARM_STATE pc (\i. if i = d then x else r i) z c m|};
+  {|!pc r z c m z' c'.
+     ARM_FLAGS (z',c') (ARM_STATE pc r z c m) = ARM_STATE pc r z' c' m|};
+  {|!pc r z c m pc'.
+     ARM_GOTO pc' (ARM_STATE pc r z c m) = ARM_STATE pc' r z c m|};
+  {|!pc r z c m a x.
+     ARM_STORE a x (ARM_STATE pc r z c m) =
+     ARM_STATE pc r z c (\i. if i = a then x else m i)|};
   {|!x y c. ARM_AWC x y c =
      let u = x + y + (if c then 1 else 0) in
      let r = u MOD 18446744073709551616 in
-     (r,~(r < 9223372036854775808),(r = 0),~(r = u),
-      ((x < 9223372036854775808 <=> y < 9223372036854775808) /\
-       ~(r < 9223372036854775808 <=> x < 9223372036854775808)))|};
+     (r,(r = 0),~(r = u))|};
   {|!opc x y. ARM_LOGIC opc x y =
      if opc = 1 then ARM_BITS (\/) 64 x y
      else if opc = 2 then ARM_BITS (\p q. ~(p <=> q)) 64 x y
      else ARM_BITS (/\) 64 x y|};
   {|!cond s. ARM_COND cond s <=>
-     let r = (if cond DIV 2 = 0 then ARM_Z s
-              else if cond DIV 2 = 1 then ARM_C s
-              else if cond DIV 2 = 2 then ARM_N s
-              else if cond DIV 2 = 3 then ARM_V s
-              else if cond DIV 2 = 4 then ARM_C s /\ ~ARM_Z s
-              else if cond DIV 2 = 5 then (ARM_N s <=> ARM_V s)
-              else if cond DIV 2 = 6 then (ARM_N s <=> ARM_V s) /\ ~ARM_Z s
-              else T) in
-     if ODD cond /\ ~(cond = 15) then ~r else r|};
+     let r = (if cond DIV 2 = 0 then ARM_Z s else ARM_C s) in
+     if ODD cond then ~r else r|};
   {|(!opc n d. ARM_LOGIMM opc n d (NONE:(num#num)option) = NONE) /\
    (!opc n d x y. ARM_LOGIMM opc n d (SOME (x,y:num)) =
       SOME (LogicImm opc x n d))|};
-  {|(!opc r s n d. ARM_BFM opc r s n d NONE = NONE) /\
-   (!opc r s n d x y. ARM_BFM opc r s n d (SOME (x,y)) =
-      SOME (Bitfield opc x y r s n d))|};
+  {|(!r n d. ARM_BFM r n d (NONE:(num#num)option) = NONE) /\
+   (!r n d x y. ARM_BFM r n d (SOME (x,y)) = SOME (Bitfield x y r n d))|};
   {|!w. ARM_DECODE w =
-     if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 37 /\ ~(ARM_FIELD w 29 2 = 1)
+     if ARM_BIT w 31 /\ ARM_BIT w 30 /\ ARM_FIELD w 23 6 = 37
      then SOME (MoveWide (ARM_FIELD w 29 2) (ARM_FIELD w 21 2)
                          (ARM_FIELD w 5 16) (ARM_FIELD w 0 5))
-     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 34
-     then SOME (AddSubImm (ARM_BIT w 30) (ARM_BIT w 29)
-                  (if ARM_BIT w 22 then ARM_FIELD w 10 12 * 4096
-                   else ARM_FIELD w 10 12)
+     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 34 /\ ~ARM_BIT w 22 /\
+             ~(ARM_FIELD w 5 5 = 31) /\
+             (ARM_BIT w 29 \/ ~(ARM_FIELD w 0 5 = 31))
+     then SOME (AddSubImm (ARM_BIT w 30) (ARM_BIT w 29) (ARM_FIELD w 10 12)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
-     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 11 /\ ~ARM_BIT w 21 /\
-             ~(ARM_FIELD w 22 2 = 3)
-     then SOME (AddSubReg (ARM_BIT w 30) (ARM_BIT w 29) (ARM_FIELD w 22 2)
-                  (ARM_FIELD w 16 5) (ARM_FIELD w 10 6) (ARM_FIELD w 5 5)
-                  (ARM_FIELD w 0 5))
-     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 10
-     then SOME (LogicReg (ARM_FIELD w 29 2) (ARM_BIT w 21)
-                  (ARM_FIELD w 22 2) (ARM_FIELD w 10 6) (ARM_FIELD w 16 5)
+     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 11 /\
+             ARM_FIELD w 21 3 = 0 /\ ARM_FIELD w 10 6 = 0
+     then SOME (AddSubReg (ARM_BIT w 30) (ARM_BIT w 29) (ARM_FIELD w 16 5)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
-     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 36
+     else if ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 10 /\
+             ARM_FIELD w 21 3 = 0 /\ ARM_FIELD w 10 6 = 0
+     then SOME (LogicReg (ARM_FIELD w 29 2) (ARM_FIELD w 16 5)
+                  (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
+     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 36 /\
+             (ARM_FIELD w 29 2 = 3 \/ ~(ARM_FIELD w 0 5 = 31))
      then ARM_LOGIMM (ARM_FIELD w 29 2) (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
             (ARM_BITMASKS (ARM_FIELD w 22 1) (ARM_FIELD w 10 6)
                           (ARM_FIELD w 16 6) T)
-     else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 12 4 = 2
-     then SOME (ShiftReg (ARM_FIELD w 10 2) (ARM_FIELD w 16 5)
+     else if ARM_FIELD w 21 11 = 1238 /\ ARM_FIELD w 11 5 = 4
+     then SOME (ShiftReg (ARM_FIELD w 10 1) (ARM_FIELD w 16 5)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
-     else if ARM_BIT w 31 /\ ARM_FIELD w 23 6 = 38 /\ ARM_BIT w 22 /\
-             ~(ARM_FIELD w 29 2 = 3)
-     then ARM_BFM (ARM_FIELD w 29 2) (ARM_FIELD w 16 6) (ARM_FIELD w 10 6)
-            (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
+     else if ARM_BIT w 31 /\ ARM_FIELD w 29 2 = 2 /\
+             ARM_FIELD w 23 6 = 38 /\ ARM_BIT w 22
+     then ARM_BFM (ARM_FIELD w 16 6) (ARM_FIELD w 5 5) (ARM_FIELD w 0 5)
             (ARM_BITMASKS 1 (ARM_FIELD w 10 6) (ARM_FIELD w 16 6) F)
-     else if ARM_FIELD w 24 5 = 16 /\ ~ARM_BIT w 31
-     then SOME (Address F
-                  (ARM_SX 21 (ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2))
+     else if ~ARM_BIT w 31 /\ ARM_FIELD w 24 5 = 16
+     then SOME (Address (ARM_SX 21 (ARM_FIELD w 5 19 * 4 + ARM_FIELD w 29 2))
                   (ARM_FIELD w 0 5))
-     else if ARM_FIELD w 24 8 = 84 /\ ~ARM_BIT w 4
+     else if ARM_FIELD w 24 8 = 84 /\ ~ARM_BIT w 4 /\ ARM_FIELD w 0 4 < 4
      then SOME (BranchCond (ARM_SX 21 (ARM_FIELD w 5 19 * 4))
                   (ARM_FIELD w 0 4))
-     else if ARM_FIELD w 26 5 = 5
-     then SOME (BranchImm (ARM_SX 28 (ARM_FIELD w 0 26 * 4)) (ARM_BIT w 31))
-     else if ARM_FIELD w 25 7 = 107 /\ ARM_FIELD w 21 4 < 3 /\
-             ARM_FIELD w 16 5 = 31 /\ ARM_FIELD w 10 6 = 0 /\
-             ARM_FIELD w 0 5 = 0
-     then SOME (BranchReg (ARM_FIELD w 5 5) (ARM_FIELD w 21 4 = 1))
-     else if ARM_FIELD w 24 8 = 249 /\ ARM_FIELD w 22 2 < 2
+     else if ARM_FIELD w 26 6 = 5
+     then SOME (BranchImm (ARM_SX 28 (ARM_FIELD w 0 26 * 4)))
+     else if ARM_FIELD w 21 11 = 1712 /\ ARM_FIELD w 16 5 = 31 /\
+             ARM_FIELD w 10 6 = 0 /\ ARM_FIELD w 0 5 = 0
+     then SOME (BranchReg (ARM_FIELD w 5 5))
+     else if ARM_FIELD w 24 8 = 249 /\ ARM_FIELD w 22 2 < 2 /\
+             ~(ARM_FIELD w 5 5 = 31)
      then SOME (LoadStore (ARM_BIT w 22) (ARM_FIELD w 10 12 * 8)
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
      else if ARM_FIELD w 24 8 = 248 /\ ARM_FIELD w 22 2 < 2 /\
-             ~ARM_BIT w 21 /\ ARM_FIELD w 10 2 = 0
+             ~ARM_BIT w 21 /\ ARM_FIELD w 10 2 = 0 /\
+             ~(ARM_FIELD w 5 5 = 31)
      then SOME (LoadStore (ARM_BIT w 22) (ARM_SX 9 (ARM_FIELD w 12 9))
                   (ARM_FIELD w 5 5) (ARM_FIELD w 0 5))
      else NONE|};
   {|!s. ARM_NEXTPC s = ARM_GOTO (ARM_ADD (ARM_PC s) 4) s|};
   {|(!opc hw imm d b size s. ARM_RUN (MoveWide opc hw imm d) b size s =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
-        (if opc = 0 then ARM_NOT (imm * 2 EXP (16 * hw))
-         else if opc = 2 then imm * 2 EXP (16 * hw)
+        (if opc = 2 then imm * 2 EXP (16 * hw)
          else ARM_X s d -
               ((ARM_X s d DIV 2 EXP (16 * hw)) MOD 65536) * 2 EXP (16 * hw) +
               imm * 2 EXP (16 * hw)) s))) /\
    (!sub sf imm n d b size s. ARM_RUN (AddSubImm sub sf imm n d) b size s =
-      let r = ARM_AWC (ARM_XSP s n) (if sub then ARM_NOT imm else imm) sub in
-      let s1 = if sf then ARM_FLAGS (SND r) s else s in
-      SOME (ARM_NEXTPC (if d = 31 /\ ~sf then ARM_WRITE_XSP d (FST r) s1
-                        else ARM_WRITE_X d (FST r) s1))) /\
-   (!sub sf sh m k n d b size s.
-      ARM_RUN (AddSubReg sub sf sh m k n d) b size s =
-      let x = ARM_SHIFT sh (ARM_X s m) k in
+      let r = ARM_AWC (ARM_X s n) (if sub then ARM_NOT imm else imm) sub in
+      SOME (ARM_NEXTPC (ARM_WRITE_X d (FST r)
+                          (if sf then ARM_FLAGS (SND r) s else s)))) /\
+   (!sub sf m n d b size s. ARM_RUN (AddSubReg sub sf m n d) b size s =
+      let x = ARM_X s m in
       let r = ARM_AWC (ARM_X s n) (if sub then ARM_NOT x else x) sub in
       SOME (ARM_NEXTPC (ARM_WRITE_X d (FST r)
                           (if sf then ARM_FLAGS (SND r) s else s)))) /\
-   (!opc inv sh k m n d b size s.
-      ARM_RUN (LogicReg opc inv sh k m n d) b size s =
-      let x = ARM_SHIFT sh (ARM_X s m) k in
-      let r = ARM_LOGIC opc (ARM_X s n) (if inv then ARM_NOT x else x) in
+   (!opc m n d b size s. ARM_RUN (LogicReg opc m n d) b size s =
+      let r = ARM_LOGIC opc (ARM_X s n) (ARM_X s m) in
       SOME (ARM_NEXTPC (ARM_WRITE_X d r
-        (if opc = 3
-         then ARM_FLAGS (~(r < 9223372036854775808),(r = 0),F,F) s
-         else s)))) /\
+                          (if opc = 3 then ARM_FLAGS ((r = 0),F) s
+                           else s)))) /\
    (!opc imm n d b size s. ARM_RUN (LogicImm opc imm n d) b size s =
       let r = ARM_LOGIC opc (ARM_X s n) imm in
-      let s1 = if opc = 3
-               then ARM_FLAGS (~(r < 9223372036854775808),(r = 0),F,F) s
-               else s in
-      SOME (ARM_NEXTPC (if d = 31 /\ ~(opc = 3) then ARM_WRITE_XSP d r s1
-                        else ARM_WRITE_X d r s1))) /\
+      SOME (ARM_NEXTPC (ARM_WRITE_X d r
+                          (if opc = 3 then ARM_FLAGS ((r = 0),F) s
+                           else s)))) /\
    (!t m n d b size s. ARM_RUN (ShiftReg t m n d) b size s =
+      let k = ARM_X s m MOD 64 in
       SOME (ARM_NEXTPC (ARM_WRITE_X d
-        (ARM_SHIFT t (ARM_X s n) (ARM_X s m MOD 64)) s))) /\
-   (!opc wm tm r k n d b size s.
-      ARM_RUN (Bitfield opc wm tm r k n d) b size s =
-      let v = if opc = 1 then ARM_X s d else 0 in
-      let bot = ARM_LOGIC 1 (ARM_LOGIC 0 v (ARM_NOT wm))
-                  (ARM_LOGIC 0 (ARM_ROR 64 (ARM_X s n) r) wm) in
-      let top = if opc = 0
-                then (if ARM_BIT (ARM_X s n) k then 18446744073709551615
-                      else 0)
-                else v in
+        (if t = 0 then (ARM_X s n * 2 EXP k) MOD 18446744073709551616
+         else ARM_X s n DIV 2 EXP k) s))) /\
+   (!wm tm r n d b size s. ARM_RUN (Bitfield wm tm r n d) b size s =
       SOME (ARM_NEXTPC (ARM_WRITE_X d
-        (ARM_LOGIC 1 (ARM_LOGIC 0 top (ARM_NOT tm)) (ARM_LOGIC 0 bot tm))
-        s))) /\
-   (!page imm d b size s. ARM_RUN (Address page imm d) b size s =
-      SOME (ARM_NEXTPC (ARM_WRITE_X d
-        (ARM_ADD (if page then (ARM_PC s DIV 4096) * 4096 else ARM_PC s)
-                 imm) s))) /\
+        (ARM_LOGIC 0 (ARM_LOGIC 0 (ARM_ROR 64 (ARM_X s n) r) wm) tm) s))) /\
+   (!imm d b size s. ARM_RUN (Address imm d) b size s =
+      SOME (ARM_NEXTPC (ARM_WRITE_X d (ARM_ADD (ARM_PC s) imm) s))) /\
    (!off cond b size s. ARM_RUN (BranchCond off cond) b size s =
       SOME (if ARM_COND cond s then ARM_GOTO (ARM_ADD (ARM_PC s) off) s
             else ARM_NEXTPC s)) /\
-   (!off call b size s. ARM_RUN (BranchImm off call) b size s =
-      SOME (ARM_GOTO (ARM_ADD (ARM_PC s) off)
-        (if call then ARM_WRITE_X 30 (ARM_ADD (ARM_PC s) 4) s else s))) /\
-   (!n call b size s. ARM_RUN (BranchReg n call) b size s =
-      SOME (ARM_GOTO (ARM_X s n)
-        (if call then ARM_WRITE_X 30 (ARM_ADD (ARM_PC s) 4) s else s))) /\
+   (!off b size s. ARM_RUN (BranchImm off) b size s =
+      SOME (ARM_GOTO (ARM_ADD (ARM_PC s) off) s)) /\
+   (!n b size s. ARM_RUN (BranchReg n) b size s =
+      SOME (ARM_GOTO (ARM_X s n) s)) /\
    (!load off n t b size s. ARM_RUN (LoadStore load off n t) b size s =
-      let a = ARM_ADD (ARM_XSP s n) off in
+      let a = ARM_ADD (ARM_X s n) off in
       if a MOD 8 = 0 /\ b <= a /\ a + 8 <= b + 8 * size
       then SOME (ARM_NEXTPC (if load then ARM_WRITE_X t (ARM_MEM s a) s
                              else ARM_STORE a (ARM_X s t) s))

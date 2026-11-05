@@ -18,19 +18,19 @@ if not (can get_const_type "ARM_COMPUTATION") then loadt "arm_rule.ml";;
 let ainstr_INDUCT,ainstr_RECURSION = define_type
   "ainstr = MoveWide num num num num
           | AddSubImm bool bool num num num
-          | AddSubReg bool bool num num num num num
-          | LogicReg num bool num num num num num
+          | AddSubReg bool bool num num num
+          | LogicReg num num num num
           | LogicImm num num num num
           | ShiftReg num num num num
-          | Bitfield num num num num num num num
-          | Address bool num num
+          | Bitfield num num num num num
+          | Address num num
           | BranchCond num num
-          | BranchImm num bool
-          | BranchReg num bool
+          | BranchImm num
+          | BranchReg num
           | LoadStore bool num num num";;
 
 let astate_INDUCT,astate_RECURSION = define_type
-  "astate = ARM_STATE num (num->num) num bool bool bool bool (num->num)";;
+  "astate = ARM_STATE num (num->num) bool bool (num->num)";;
 
 (* ------------------------------------------------------------------------- *)
 (* The machine constants, from the specification.                            *)

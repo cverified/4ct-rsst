@@ -11,38 +11,55 @@ let test_text = {|
   b main
 func:
   add x24, x24, #5
-  ret
-func2:
-  add x24, x24, #100
-  ret
+  br x30
 main:
   movz x1, #0x1234, lsl #16
   movk x1, #0xabcd, lsl #48
   movk x1, #0x5a3c
-  movn x2, #5
+  movk x1, #0x0077, lsl #32
+  mov x2, #5
+  sub x2, xzr, x2
   add x3, x1, #4095
-  sub x3, x3, #1, lsl #12
-  adds xzr, x3, #7
+  sub x3, x3, #1
+  adds x4, x3, #7
+  cmn x3, #7
   subs x4, x3, x1
-  add x4, x4, x2, lsl #3
-  cmp x4, #0
+  add x4, x4, x2
+  mov x23, #0
+  mov x25, #1
+  adds x26, x1, x1
+  b.hs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  adds x26, x26, x3
+  b.lo 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
   and x5, x1, #0xff00
   orr x6, xzr, x1
-  eor x7, x6, x5, ror #4
-  bic x7, x7, x1
+  eor x7, x6, x5
+  orr x7, x7, #0xf0
+  eor x7, x7, #0x3
+  and x8, x7, x1
+  ands x8, x7, x5
+  ands x9, x1, #0xffff0000
   tst x7, #1
-  ands x8, x7, x5, lsr #2
+  b.eq 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  tst x7, x5
+  b.ne 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
   lsl x9, x1, #12
   lsr x9, x9, #3
-  asr x9, x9, #1
+  ubfx x10, x1, #8, #8
+  ubfiz x11, x1, #4, #9
   mov x19, #7
-  lsl x10, x1, x19
-  lsr x10, x10, x19
-  asr x20, x2, x19
-  ror x21, x1, x19
-  sbfx x11, x1, #4, #9
-  bfi x11, x1, #4, #4
-  ubfx x12, x1, #8, #8
+  lsl x12, x1, x19
+  lsr x20, x1, x19
+  mov x21, #70
+  lsl x21, x1, x21
   adr x13, main
   adr x14, func
   sub x13, x13, x14
@@ -52,12 +69,8 @@ main:
   add x22, x0, #64
   stur x3, [x22, #-40]
   ldur x16, [x0, #24]
-  add sp, x0, #32
-  str x4, [sp, #8]
-  ldr x17, [sp, #8]
-  mov x18, sp
-  mov x23, #0
-  mov x25, #1
+  str xzr, [x0, #72]
+  ldr xzr, [x0]
   cmp x1, x2
   b.eq 1f
   orr x23, x23, x25
@@ -71,47 +84,36 @@ main:
   b.lo 1f
   orr x23, x23, x25
 1: lsl x25, x25, #1
-  b.mi 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.pl 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.vs 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.vc 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.hi 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.ls 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.ge 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.lt 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.gt 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
-  b.le 1f
-  orr x23, x23, x25
-1: lsl x25, x25, #1
   cmp x2, x1
-  b.gt 1f
+  b.eq 1f
   orr x23, x23, x25
 1: lsl x25, x25, #1
-  b.al 1f
+  b.ne 1f
   orr x23, x23, x25
-1:
+1: lsl x25, x25, #1
+  b.hs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.lo 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  cmp x19, #7
+  b.eq 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.ne 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.hs 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
+  b.lo 1f
+  orr x23, x23, x25
+1: lsl x25, x25, #1
   mov x24, #0
-  bl func
-  adr x26, func2
-  blr x26
+  adr x30, 3f
+  b func
+3:
   adr x27, 2f
   br x27
   add x24, x24, #1000
@@ -166,7 +168,7 @@ let test_c,test_b,test_rule =
 let c_tm = mk_small_numeral test_c and b_tm = mk_small_numeral test_b;;
 
 (* evaluation in the logic, one step at a time, from an initial state that   *)
-(* satisfies ARM_INITIAL (unlisted registers, sp and the flags 0 or false)   *)
+(* satisfies ARM_INITIAL (unlisted registers 0, the flags false)             *)
 
 let test_logic =
   let regs = itlist (fun (i,v) f ->
@@ -177,8 +179,7 @@ let test_logic =
                        mk_small_numeral v,f))
                (List.mapi (fun k v -> k,v) test_data) `0` in
   let s0 = list_mk_comb(`ARM_STATE`,
-             [c_tm; mk_abs(`i:num`,regs); `0`; `F`; `F`; `F`; `F`;
-              mk_abs(`a:num`,mem)]) in
+             [c_tm; mk_abs(`i:num`,regs); `F`; `F`; mk_abs(`a:num`,mem)]) in
   let halt = test_c + 4 * length test_code in
   let ev t = rhs (concl (ARM_EVAL_CONV t)) in
   let rec go s k =
@@ -201,3 +202,56 @@ let test_logic =
 let test_ok =
   let _,r,m = test_logic in
   test_rule = (r,m);;
+
+(* instructions outside the subset decode to NONE: forms cc.py does not      *)
+(* emit, register 31 as the stack pointer, 32-bit and other instructions     *)
+
+let test_rejected_text = {|
+  movn x1, #5
+  add x1, x1, #1, lsl #12
+  add x1, x1, x2, lsl #3
+  sub x1, x1, x2, asr #1
+  orr x1, x1, x2, ror #4
+  bic x1, x1, x2
+  orn x1, x1, x2
+  eon x1, x1, x2
+  asr x1, x1, x2
+  ror x1, x1, x2
+  asr x1, x1, #3
+  sbfx x1, x2, #4, #9
+  bfi x1, x2, #4, #4
+  bl .
+  blr x1
+  ret
+  b.mi .
+  b.vs .
+  b.hi .
+  b.ge .
+  b.gt .
+  b.al .
+  adrp x1, .
+  add sp, x0, #32
+  add x1, sp, #8
+  mov x1, sp
+  cmp sp, #8
+  orr sp, x1, #0xff
+  ldr x1, [sp, #8]
+  str x1, [sp, #8]
+  ldur x1, [sp, #-8]
+  ldr x1, [x0, #8]!
+  ldr x1, [x0], #8
+  ldr x1, [x0, x2]
+  add w1, w1, #1
+  ldr w1, [x0]
+  ldrb w1, [x0]
+  cbz x1, .
+  mul x1, x1, x2
+  udiv x1, x1, x2
+  csel x1, x1, x2, eq
+  svc #0
+|};;
+
+let test_rejected =
+  forall (fun w ->
+    rhs (concl (ARM_EVAL_CONV (mk_comb(`ARM_DECODE`,mk_small_numeral w))))
+    = `NONE:ainstr option`) (arm_assemble test_rejected_text);;
