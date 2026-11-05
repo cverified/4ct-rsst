@@ -19,6 +19,19 @@
   \subsection*{#1}}
 \newcommand{\idiom}[1]{\par\smallskip\textit{#1}\par}
 \newcommand{\panel}{}
+\newcommand{\newside}{}
+\newcommand{\chartlabel}[1]{}
+\newlength{\fmtbit}
+\newcommand{\fmtc}[5]{\multicolumn{#1}{#2>{\centering\arraybackslash}%
+  p{\dimexpr#1\fmtbit-#4\arrayrulewidth\relax}#3}{#5}}
+\newcommand{\fmtnum}{\tiny}
+\newcommand{\fmtlabel}{\small}
+\newcommand{\fmtsmall}{\small}
+\newcommand{\fmthead}[3]{\par\needspace{6\baselineskip}\smallskip
+  \setlength{\fmtbit}{\dimexpr\linewidth/32\relax}%
+  \textbf{#2}\hfill\texttt{#3}\par}
+\newcommand{\fmtnote}[1]{\par{\footnotesize #1}\par}
+\newcommand{\fmtsplit}{}
 % a sample program, not broken across pages
 \newcommand{\sample}[1]{\par\noindent
   \begin{minipage}{\linewidth}\VerbatimInput{#1}\end{minipage}\par}
@@ -492,7 +505,9 @@ describes the assembler's syntax and directives.
 
 \section{Programmer's chart}\label{chart}
 
-The same information as the foldable chart \texttt{chart.pdf}.
+The same information as the foldable chart \texttt{chart.pdf} (two
+sides of seven panels; print it double-sided, flipping on the short
+edge).
 
 {\setlength{\tabcolsep}{3pt}
 \input{chart-body}}

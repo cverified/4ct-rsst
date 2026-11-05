@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Write chart-enc.tex: the encodings of the instructions of the subset
-for the programmer's chart, after checking every bit pattern against the
-GNU assembler (random operands, 30 per instruction) and the rule for
-bitmask immediates (random masks).
+"""Write the generated parts of the programmer's chart: chart-enc.tex (the
+encoding of each instruction), chart-fmt.tex (the bit layout of each
+instruction format) and chart-ascii.tex (an ASCII table).  First every
+bit pattern is checked against the GNU assembler (random operands, 30 per
+instruction), as is the rule for bitmask immediates (random masks), and
+every instruction is checked to fit exactly one of the formats.
 
-Usage: encodings.py chart-enc.tex
+Usage: chartgen.py (writes the files in the current directory)
 """
 
 import os
@@ -241,7 +243,7 @@ def check():
     for l, e, g in bad[:10]:
         print('%s: expected %08x, as gives %08x' % (l, e, g))
     if bad or len(got) != len(lines):
-        sys.exit('encodings.py: %d mismatches' % len(bad))
+        sys.exit('chartgen.py: %d mismatches' % len(bad))
     return len(lines)
 
 
@@ -261,14 +263,176 @@ def tex_pattern(pattern):
     return '\\,'.join(out[:4]) + '\\,%\n  ' + '\\,'.join(out[4:])
 
 
+# The instruction formats: (label for \ref, title, instructions, fields
+# from bit 31 down, note).  A field is fixed bits ('100010') or a name and
+# a width ('imm12:12').
+
+FORMATS = [
+    ('mw', 'Move wide', 'movz movk',
+     '1|opc:2|100101|hw:2|imm16:16|Rd:5',
+     'opc: 10 movz, 11 movk; the shift is 16 hw.'),
+    ('asi', 'Add/subtract (immediate)', 'add sub adds subs cmp cmn',
+     '1|op:1|S:1|100010|0|imm12:12|Rn:5|Rd:5',
+     'op: 0 add, 1 sub; S: 1 sets the flags.'),
+    ('asr', 'Add/subtract (register)', 'add sub adds subs cmp',
+     '1|op:1|S:1|01011|000|Rm:5|000000|Rn:5|Rd:5',
+     'op and S as above.'),
+    ('lr', 'Logical (register)', 'and orr eor ands tst mov',
+     '1|opc:2|01010|000|Rm:5|000000|Rn:5|Rd:5',
+     'opc: 00 and, 01 orr, 10 eor, 11 ands.'),
+    ('li', 'Logical (immediate)', 'and orr eor ands tst',
+     '1|opc:2|100100|N:1|immr:6|imms:6|Rn:5|Rd:5',
+     'opc as above; N, immr, imms: the bitmask.'),
+    ('sr', 'Shift (register)', 'lsl lsr',
+     '1|0011010110|Rm:5|0010|op2:2|Rn:5|Rd:5',
+     'op2: 00 lsl, 01 lsr.'),
+    ('bf', 'Bit field', 'ubfm (lsl lsr \\# ubfx ubfiz)',
+     '1|10|100110|1|immr:6|imms:6|Rn:5|Rd:5',
+     'See Aliases for immr and imms.'),
+    ('adr', 'Address', 'adr',
+     '0|lo:2|10000|immhi:19|Rd:5',
+     'Distance in bytes: 4 immhi + lo.'),
+    ('b', 'Branch', 'b',
+     '0|00101|imm26:26',
+     'Distance in bytes: 4 imm26.'),
+    ('bc', 'Conditional branch', 'b.eq b.ne b.hs b.lo',
+     '01010100|imm19:19|0|cond:4',
+     'cond: 0000 eq, 0001 ne, 0010 hs, 0011 lo; distance 4 imm19.'),
+    ('br', 'Branch to register', 'br',
+     '1101011000011111000000|Rn:5|00000', ''),
+    ('ls', 'Load/store (unsigned offset)', 'ldr str',
+     '11111001|opc:2|imm12:12|Rn:5|Rt:5',
+     'opc: 00 str, 01 ldr; offset 8 imm12.'),
+    ('lsu', 'Load/store (unscaled offset)', 'ldur stur',
+     '11111000|opc:2|0|imm9:9|00|Rn:5|Rt:5',
+     'opc as above; offset imm9 (two\'s complement).'),
+]
+
+
+# the chart continues the formats on the next panel from this one
+SPLIT = 'adr'
+
+
+def fields(spec):
+    """The fields of a format as (name or None, width, fixed bits)."""
+    out = []
+    for tok in spec.split('|'):
+        if ':' in tok:
+            name, w = tok.split(':')
+            out.append((name, int(w), None))
+        else:
+            out.append((None, len(tok), tok))
+    assert sum(w for _, w, _ in out) == 32, spec
+    return out
+
+
+REGLETTER = {'Rd': 'd', 'Rt': 't', 'Rn': 'n', 'Rm': 'm'}
+
+
+def matches(spec, pattern):
+    """Whether the pattern of an instruction fits the format: the same
+    fixed bits, and register fields in the same places."""
+    pos = 0
+    for name, w, bits in fields(spec):
+        part = pattern[pos:pos + w]
+        if bits is not None and part != bits:
+            return False
+        if name in REGLETTER and part != REGLETTER[name] * w:
+            return False
+        pos += w
+    return True
+
+
+def check_formats():
+    used = set()
+    for label, pattern, _ in ROWS:
+        fits = [f[0] for f in FORMATS if matches(f[3], pattern)]
+        if len(fits) != 1:
+            sys.exit('chartgen.py: %s fits the formats %s' % (label, fits))
+        used.add(fits[0])
+    unused = [f[0] for f in FORMATS if f[0] not in used]
+    if unused:
+        sys.exit('chartgen.py: unused formats %s' % unused)
+
+
+def tex_format(label, title, instrs, spec, note):
+    fs = fields(spec)
+    nums, cells = [], []
+    hi = 31
+    for k, (name, w, bits) in enumerate(fs):
+        lo = hi - w + 1
+        # the highest bit of each field, and bit 0 at the end
+        num = '%d' % hi if lo > 0 or w == 1 else '%d\\hfill 0' % hi
+        nums.append('\\multicolumn{%d}{p{%d\\fmtbit}}{\\fmtnum %s}'
+                    % (w, w, num))
+        # \fmtc{width}{left rule}{right rule}{number of rules}{text}
+        left = '|' if k == 0 else ''
+        if bits is None:
+            size = '\\fmtsmall' if w == 1 else '\\fmtlabel'
+            cells.append('\\fmtc{%d}{%s}{|}{%d}{%s %s}'
+                         % (w, left, len(left) + 1, size, name))
+        else:
+            for j, b in enumerate(bits):
+                l = left if j == 0 else ''
+                r = '|' if j == len(bits) - 1 else ''
+                cells.append('\\fmtc{1}{%s}{%s}{%d}{\\fmtlabel %s}'
+                             % (l, r, len(l + r), b))
+        hi = lo - 1
+    o = ['\\fmthead{%s}{%s}{%s}' % (label, title, instrs),
+         '{\\setlength{\\tabcolsep}{0pt}%',
+         '\\begin{tabular}{@{}*{32}{p{\\fmtbit}}@{}}']
+    o += [n + ' &' for n in nums[:-1]] + [nums[-1] + ' \\\\', '\\hline']
+    o += [c + ' &' for c in cells[:-1]] + [cells[-1] + ' \\\\', '\\hline']
+    o += ['\\end{tabular}}', '\\fmtnote{%s}' % note, '']
+    return o
+
+
+def tex_ascii():
+    """Rows 2-7 of the ASCII table: the printable characters."""
+    o = ['{\\setlength{\\tabcolsep}{0pt}%',
+         '\\begin{tabular}{@{}>{\\raggedright\\arraybackslash}'
+         'p{0.04\\linewidth}%',
+         '  *{16}{>{\\centering\\arraybackslash}p{0.058\\linewidth}}@{}}']
+    head = ['\\texttt{%x}' % c for c in range(16)]
+    o += ['  & ' + ' & '.join(head[k:k + 4]) for k in range(0, 16, 4)]
+    o[-1] += ' \\\\'
+    for row in range(2, 8):
+        cells = []
+        for col in range(16):
+            c = 16 * row + col
+            if c == 0x20:
+                cells.append('\\textsc{sp}')
+            elif c == 0x7f:
+                cells.append('\\textsc{del}')
+            else:
+                cells.append('\\asc{%02X}' % c)
+        o.append('\\texttt{%x}' % row)
+        o += ['  & ' + ' & '.join(cells[k:k + 4]) for k in range(0, 16, 4)]
+        o[-1] += ' \\\\'
+    o[-1] = o[-1][:-len(' \\\\')]
+    o.append('\\end{tabular}}')
+    return o
+
+
 def main():
     n = check()
-    o = ['%% generated by encodings.py (checked against GNU as on %d '
+    check_formats()
+    o = ['%% generated by chartgen.py (checked against GNU as on %d '
          'instructions)' % n]
     for label, pattern, _ in ROWS:
         o.append('\\verb!%s! &\n  \\texttt{%s} \\\\'
                  % (label, tex_pattern(pattern)))
-    open(sys.argv[1], 'w').write('\n'.join(o) + '\n')
+    open('chart-enc.tex', 'w').write('\n'.join(o) + '\n')
+    o = ['% generated by chartgen.py (the formats fit the checked '
+         'encodings)', '']
+    for f in FORMATS:
+        if f[0] == SPLIT:
+            o += ['\\fmtsplit', '']
+        o += tex_format(*f)
+    open('chart-fmt.tex', 'w').write('\n'.join(o))
+    o = ['% generated by chartgen.py',
+         '\\providecommand{\\asc}[1]{\\texttt{\\char"#1}}'] + tex_ascii()
+    open('chart-ascii.tex', 'w').write('\n'.join(o) + '\n')
 
 
 if __name__ == '__main__':

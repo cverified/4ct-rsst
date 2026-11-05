@@ -1,6 +1,9 @@
-% The programmer's chart: a strip of seven panels (8.9 cm by 20.3 cm) to
-% be folded like an accordion, the first panel on the front.  The
-% content is in chart-body.tex (also the appendix of intro.tex).
+% The programmer's chart: a strip of seven panels (8.9 cm by 20.3 cm) on
+% each side, to be folded like an accordion with panel 1 on the front.
+% Page 1 is the front, page 2 the back: print double-sided, flipping on
+% the short edge, so that panel 8 is on the back of panel 7 and panel 14
+% on the back of panel 1.  The content is in chart-body.tex (also the
+% appendix of intro.tex).
 \documentclass[10pt]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,12 +11,16 @@
 \usepackage{fancyvrb}
 \usepackage{array}
 \usepackage{tikz}
+\usepackage{eso-pic}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.6ex}
+\setlength{\parskip}{0.4ex}
 \setlength{\tabcolsep}{0pt}
+\setlength{\topskip}{0pt}
 \renewcommand{\arraystretch}{1.05}
 \fvset{fontsize=\footnotesize}
+\setlength{\topsep}{0.3ex}
+\setlength{\partopsep}{0pt}
 
 \newcommand{\fld}[1]{\textsl{#1}}
 \newcommand{\encsize}{\scriptsize}
@@ -22,21 +29,40 @@
   {\normalsize\bfseries #1}\par\vspace{0.4ex}\hrule\vspace{0.6ex}}
 \newcommand{\idiom}[1]{\par\vspace{0.3ex}\textit{#1}\par}
 
-% a panel: 8.9 cm wide, the text 8.1 cm wide, 4 mm from the top
-\newcommand{\panelstart}{\hspace*{4mm}%
-  \begin{minipage}[t]{8.1cm}\vspace{0pt}\footnotesize}
-\newcommand{\panelend}{\end{minipage}\hspace*{4mm}}
-\newcommand{\panel}{\panelend\panelstart}
+% the instruction formats (chart-fmt.tex)
+\newlength{\fmtbit}
+\newcommand{\fmtc}[5]{\multicolumn{#1}{#2>{\centering\arraybackslash}%
+  p{\dimexpr#1\fmtbit-#4\arrayrulewidth\relax}#3}{#5}}
+\setlength{\fmtbit}{\dimexpr 8.1cm/32\relax}
+\newcommand{\fmtnum}{\fontsize{4.5}{5}\selectfont}
+\newcommand{\fmtlabel}{\scriptsize}
+\newcommand{\fmtsmall}{\fontsize{5}{6}\selectfont}
+\newcommand{\fmthead}[3]{\par\vspace{0.8ex}\chartlabel{fmt:#1}%
+  \textbf{#2}\hfill{\scriptsize\texttt{#3}}\par\vspace{0.1ex}}
+\newcommand{\fmtnote}[1]{\par{\scriptsize #1}\par}
+\newcommand{\fmtsplit}{\panel\chartlabel{s:bits2}}
 
-\setlength{\topskip}{0pt}
+% panels: 8.9 cm wide, the text 8.1 cm wide and 19.4 cm high, with the
+% panel number at the bottom
+\newcounter{panelno}
+\newcommand{\chartlabel}[1]{\label{#1}}
+\newcommand{\panelstart}{\refstepcounter{panelno}\hspace*{4mm}%
+  \begin{minipage}[t][19.4cm][t]{8.1cm}\vspace{0pt}\footnotesize}
+\newcommand{\panelend}{\par\vfill
+  \centerline{\scriptsize\thepanelno}\end{minipage}\hspace*{4mm}}
+\newcommand{\panel}{\panelend\panelstart}
+\newcommand{\newside}{\panelend\newpage\vspace*{4mm}\par\noindent
+  \panelstart}
+
+% the fold lines
+\AddToShipoutPictureBG{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \foreach \k in {1,...,6}
+      \draw[gray!60,dashed] ([xshift=\k*8.9cm]current page.north west) --
+        ([xshift=\k*8.9cm]current page.south west);
+  \end{tikzpicture}}
 
 \begin{document}
-\noindent
-\begin{tikzpicture}[remember picture,overlay]
-  \foreach \k in {1,...,6}
-    \draw[gray!60,dashed] ([xshift=\k*8.9cm]current page.north west) --
-      ([xshift=\k*8.9cm]current page.south west);
-\end{tikzpicture}%
 \vspace*{4mm}\par\noindent
 \panelstart
 \input{chart-body}

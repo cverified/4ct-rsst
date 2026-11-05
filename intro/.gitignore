@@ -7,3 +7,5 @@ intro.out
 __pycache__/
 chart.pdf
 chart-enc.tex
+chart-fmt.tex
+chart-ascii.tex

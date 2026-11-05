@@ -35,19 +35,22 @@ test: $(PROGS)
 	  shift; \
 	done; exit $$fail
 
-# the encodings, checked against the assembler
-chart-enc.tex: encodings.py
-	python3 -I encodings.py $@
+# the generated parts of the chart (the encodings checked against the
+# assembler)
+GEN = chart-enc.tex chart-fmt.tex chart-ascii.tex
 
-intro.pdf: intro.tex chart-body.tex chart-enc.tex wrapper.s \
+$(GEN) &: chartgen.py
+	python3 -I chartgen.py
+
+intro.pdf: intro.tex chart-body.tex $(GEN) wrapper.s \
            $(addsuffix .s,$(PROGS)) notsubset.s
 	pdflatex -interaction=nonstopmode intro.tex > /dev/null
 	pdflatex -interaction=nonstopmode intro.tex > /dev/null
 
-chart.pdf: chart.tex chart-body.tex chart-enc.tex
+chart.pdf: chart.tex chart-body.tex $(GEN)
 	pdflatex -interaction=nonstopmode chart.tex > /dev/null
 	pdflatex -interaction=nonstopmode chart.tex > /dev/null
 
 clean:
 	rm -f $(PROGS) *.o intro.pdf intro.aux intro.log intro.out \
-	  chart.pdf chart.aux chart.log chart-enc.tex
+	  chart.pdf chart.aux chart.log $(GEN)
