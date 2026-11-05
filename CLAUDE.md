@@ -668,8 +668,11 @@ hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
 activating or running; a module Arm_rule with a signature):
 arm_types (bool fun num prod list option ainstr astate),
-arm_constants (65 machine constants, 90 names with the logical
-ones, with types), and the 106 statements:
+arm_constants (90 constants with types: 35 for logic, numbers,
+pairs, options and lists, 38 ARM_ functions, 17 constructors of
+ainstr; "65 machine constants" earlier was a miscount), and the
+106 statements (14 + 29 + 61 + 2; ARM_RUN has one clause per
+constructor, ARM_DECODE is one equation):
 arm_spec_logic (bool.ml's eight definitions, COND, LET,
 LET_END, FST, SND), arm_spec_num (29, phrased with _0,
 including <=, EXP, DIV/MOD as conditional recursions),
@@ -713,6 +716,15 @@ to stdout; linker script with separate segments; as + ld +
 run via Sys.command.  ARM_COMPUTATION is F unfolded, built
 with the primitives; results via ASSUME, EQ_MP, MK_COMB,
 BETA, TRANS, INST.  arm_rule.ml loads unix.cma.
+Forms used (cc.py output, 2026-11-05): the reducibility
+programs use no adc, adds, udiv, umulh and one mul
+(straightpacked); zeta adds udiv and mul, zeta64 also adds,
+adc and umulh (2).  No program uses lslv/lsrv (ShiftReg: only
+for variable shift counts), ldur/stur, adcs, cmn/adds
+immediate, ands with a destination, orr immediate into a
+register or ubfm other than lsl/lsr.  Dropping ShiftReg would
+save one constructor and one ARM_RUN clause; the others are
+only conditions inside ARM_DECODE.
 hol/arm_machine.ml: define_type for ainstr and astate,
 `define` on arm_spec_defs, ARM_STEPS inductively, the other
 statements from bool.ml's definitions or by tactics (MESON
