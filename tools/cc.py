@@ -1088,6 +1088,10 @@ class Func:
         else:
             op, l, r = '!=', e, ('num', 0)
         if op in ('==', '!=') and r == ('num', 0) and l[0] == 'bin' and \
+                l[1] == '>>' and l[3][0] == 'num' and 0 < l[3][1] < 64:
+            # x >> k is 0 iff x & (bits k..63) is 0
+            l = ('bin', '&', l[2], ('num', MASK ^ ((1 << l[3][1]) - 1)))
+        if op in ('==', '!=') and r == ('num', 0) and l[0] == 'bin' and \
                 l[1] == '&':
             c = 'ntst' if op == '!=' else 'tst'
             if not sense:
@@ -1195,6 +1199,17 @@ class Func:
             h = self.var_home(lhs[1])
             if h[0] == 'reg':
                 r = h[1]
+                if op == '=' and rhs[0] == 'bin' and \
+                        rhs[1] in ('+', '-', '&', '|', '^', '<<', '>>'):
+                    # x = x op e (or e op x, op commutative): x op= e
+                    l, e = rhs[2], rhs[3]
+                    if l != lhs and e == lhs and rhs[1] in COMMUTATIVE:
+                        l, e = e, l
+                    if l == lhs and not self.uses_reg(e, r) and \
+                            (rhs[1] not in ('<<', '>>') or
+                             e[0] == 'num' or SHC not in self.busy):
+                        self.update(r, rhs[1], e)
+                        return
                 if op == '=':
                     if not self.uses_reg(rhs, r):
                         self.gen(rhs, r)
@@ -1221,6 +1236,8 @@ class Func:
         b, off = self.address(lhs[1], ta)
         self.hold(b)
         o = self.operand(rhs, 'add') if op == '=' else None
+        if rhs == ('num', 0) and op == '=':
+            o = ('reg', ZERO)
         if o is not None and o[0] == 'reg':
             self.emit('store', o[1], b, off)
             self.unhold(b)
@@ -1555,7 +1572,10 @@ NEGATE = {'eq': 'ne', 'ne': 'eq', 'lo': 'hs', 'hs': 'lo', 'tst': 'ntst',
 
 def branches(code):
     """jcmp c, r, s, L1; jump L2; L1: becomes jcmp (not c), r, s, L2; L1:
-    (one branch less)."""
+    (one branch less); code after an unconditional jump up to the next
+    label is dropped, and so is a jump to a label that directly follows
+    (possibly after other labels)."""
+    code = reachable(code)
     out = []
     i = 0
     while i < len(code):
@@ -1568,7 +1588,31 @@ def branches(code):
             continue
         out.append(ins)
         i += 1
-    return out
+    return reachable(out)
+
+
+def reachable(code):
+    out = []
+    dead = False
+    for ins in code:
+        if ins[0] == 'label':
+            dead = False
+        if not dead:
+            out.append(ins)
+        if ins[0] in ('jump', 'jumpreg'):
+            dead = True
+    res = []
+    for i, ins in enumerate(out):
+        if ins[0] == 'jump':
+            k = i + 1
+            while k < len(out) and out[k][0] == 'label':
+                if out[k][1] == ins[1]:
+                    break
+                k += 1
+            if k < len(out) and out[k] == ('label', ins[1]):
+                continue
+        res.append(ins)
+    return res
 
 
 # --- checker: every instruction in the subset ---
@@ -1610,7 +1654,8 @@ def check(code):
                 assert ins[2][1] == SHC, ins
         elif op in ('load', 'store'):
             off = ins[3]
-            assert ins[1] in regs and ins[2] in regs, ins
+            assert (ins[1] in regs or (op == 'store' and ins[1] == ZERO)) \
+                and ins[2] in regs, ins
             if isinstance(off, tuple):
                 assert off[0] == 'reg' and off[1] in regs, ins
             else:
@@ -1649,11 +1694,13 @@ def print_asm(code):
             out.append('  carry r%d' % ins[1])
         elif op == 'mov':
             out.append('  mov r%d, r%d' % (ins[1], ins[2]))
-        elif op in ('load', 'store') and isinstance(ins[3], tuple):
-            out.append('  %s r%d, [r%d, r%d, lsl 3]' % (op, ins[1], ins[2],
-                                                      ins[3][1]))
         elif op in ('load', 'store'):
-            out.append('  %s r%d, [r%d, #%d]' % (op, ins[1], ins[2], ins[3]))
+            t = 'zero' if ins[1] == ZERO else 'r%d' % ins[1]
+            if isinstance(ins[3], tuple):
+                out.append('  %s %s, [r%d, r%d, lsl 3]' % (op, t, ins[2],
+                                                         ins[3][1]))
+            else:
+                out.append('  %s %s, [r%d, #%d]' % (op, t, ins[2], ins[3]))
         elif op == 'jcmp':
             out.append('  jcmp %s, r%d, %s, %s' % (ins[1], ins[2], o(ins[3]),
                                                   ins[4]))
@@ -1743,14 +1790,15 @@ def print_arm(code):
             s = ins[2]
             o = ('#%d' % s[1]) if s[0] == 'imm' else 'x%d' % s[1]
             out.append('  %s x%d, x%d, %s' % (op, ins[1], ins[1], o))
-        elif op in ('load', 'store') and isinstance(ins[3], tuple):
-            out.append('  %s x%d, [x%d, x%d, lsl #3]'
-                       % ('ldr' if op == 'load' else 'str', ins[1], ins[2],
-                          ins[3][1]))
-        elif op == 'load':
-            out.append('  ldr x%d, [x%d, #%d]' % (ins[1], ins[2], ins[3]))
-        elif op == 'store':
-            out.append('  str x%d, [x%d, #%d]' % (ins[1], ins[2], ins[3]))
+        elif op in ('load', 'store'):
+            t = 'xzr' if ins[1] == ZERO else 'x%d' % ins[1]
+            name = 'ldr' if op == 'load' else 'str'
+            if isinstance(ins[3], tuple):
+                out.append('  %s %s, [x%d, x%d, lsl #3]' % (name, t, ins[2],
+                                                          ins[3][1]))
+            else:
+                out.append('  %s %s, [x%d, #%d]' % (name, t, ins[2],
+                                                   ins[3]))
         elif op == 'jump':
             out.append('  b %s' % ins[1])
         elif op == 'jcmp':

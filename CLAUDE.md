@@ -350,6 +350,10 @@ values (1899 lines), and all four on 12 mutated inputs.
     sweep large       31.2 s    48 MB  44.3 s    47 MB
     sweep packed      35.3 s    27 MB  47.5 s    29 MB
 
+  With the later cc.py (register-offset addressing, carry,
+  the small improvements; one run each, a HOL Light on the
+  other core): straight 67.6 s, straightpacked 65.7 s, sweep
+  36.8 s, sweeppacked 41.3 s.
   All return 0.  The machine-code packed sweep (47.5 s) is
   faster than the original reduce.c (54.2 s): the user calls
   this a success.  The machine-code variants and the 64-bit
@@ -403,7 +407,7 @@ folded like an accordion), both including chart-body.tex
 \chartonly is only in the chart, \chartlabel gives panel
 numbers for the contents and the index).  chartgen.py
 generates chart-enc.tex (encodings), chart-fmt.tex (bit layout
-diagrams of the 14 formats) and chart-ascii.tex, after
+diagrams of the 16 formats) and chart-ascii.tex, after
 checking every bit pattern against GNU as (30 random
 instructions per form, 300 bitmask immediates) and that each
 instruction fits exactly one format.  Eight sample programs
@@ -419,9 +423,9 @@ their expected output, `make check` also runs blockcheck.py
 subset; the routines pow, sdiv, isqrt run against Python)
 and panelcheck.py (no panel overflows: LaTeX does not warn).
 `make decodecheck` (top directory, a few minutes) compares
-insubset.py with ARM_DECODE in HOL Light (7829 words: the
-cc.py programs, the samples, test.ml, neighbours of mul and
-udiv, bit-flipped and random words).
+insubset.py with ARM_DECODE in HOL Light (the cc.py
+programs, the samples, test.ml, neighbours of mul, udiv and
+adc, bit-flipped and random words).
 
 # Consistency (to avoid regressions)
 
@@ -464,8 +468,9 @@ in the initializer; result a[2] = bits before the point,
 a[10 + i] the bits, main 0 or an error code), driver.c (gcc
 build, n and m from the command line), wrapper.s (dumps the
 result words), zbits.py, test.py (both builds against mpmath,
-41 cases), timeit.py.  Method: fixed point with 32-bit limbs
-(one per word, two's complement, F fraction limbs);
+41 cases), bench.py (all variants, see below).  Method:
+fixed point with 32-bit limbs (one per word, two's
+complement, F fraction limbs);
 zeta(1/2+it) by Euler-Maclaurin (N >= (t + P + 18)/pi so the
 terms shrink by 4), theta by Stirling (shifted until |w| >=
 0.11 P + 4), Bernoulli numbers as d_n = (2 pi)^n B_n/n! by a
@@ -493,13 +498,17 @@ was slower with both compilers).  89% of the time is in
 mpmul, mostly in the 64-bit scan.
 Size: zeta.c 1007 lines (879 without comments and blank
 lines, 38 functions); cc.py output 4476 lines, 3756
-instructions.  zeta/hand/: mpmul written by hand and spliced
-into the cc.py output (hand/splice.py, hand/timehand.py):
+instructions (since then: 1024 lines, 37 functions, 3185
+instructions).  zeta/hand/: mpmul written by hand and spliced
+into the cc.py output (hand/splice.py, which checks that the
+hand code uses only registers the compiled mpmul clobbers; a
+version using x28 broke when cc.py's allocation changed):
 within the subset (byte pointers, sign handling inline; inner
 loop 12 instructions against 15) and in full AArch64
 (post-increment, madd; 9).  User time per run (one series,
 load ~1.0-1.8; longmul = cc.py with an umulh before every
-mul, the cost of multiplying only with LongMul):
+mul, the cost of multiplying only with LongMul; an earlier
+series, before the later cc.py and C changes):
 
                cc.py  longmul  hand sub  hand full  gcc-O2  gcc-O3
   10, 100    3.3 ms   3.4 ms    2.7 ms     2.8 ms  2.3 ms  2.3 ms
@@ -511,25 +520,57 @@ full AArch64 adds nothing; always computing the upper half
 costs 1-4%.  zeta.c does not use umulh (32-bit limbs).
 In decimal the 100 bits give t = 49.7738324776723021819167846785
 (28 decimals; the next digits are 63724...).
-zeta64.c (driver64.c, compare64.py, `make test` and `make time`
-cover both): the same program with 64-bit limbs (L = F + 1,
-products with mul and mulhi, carries by the branch-free
-formulas ((x & y) | ((x | y) & ~s)) >> 63 and for borrows
-((~x & y) | ((~x | y) & d)) >> 63, division by k < 2^32 in two
-32-bit steps per limb).  Correct on 158 cases (gcc) and 41
-(both builds).  User time, 32-bit against 64-bit limbs (cc.py
-with the register-offset addressing and the compiler fixes):
+zeta64.c (driver64.c): the same program with 64-bit limbs
+(L = F + 1, products with mul and mulhi, carries with the
+builtin carry(x, y, z), x - y as x + ~y + 1, division by
+k < 2^32 in two 32-bit steps per limb); the user asked for a
+C version with compiler extensions for the carry and the
+upper word of a product, and instructions for them (adc/adcs,
+umulh).  First version (commit adc8b7d) without carry: the
+branch-free formulas ((x & y) | ((x | y) & ~s)) >> 63.
+mpmul (both programs) negates inline instead of calling
+mpneg: a leaf without frame (most calls are in the scan at
+L = 2, where the cost per call dominates): cc.py 64-bit
+0.654 -> 0.598 s at n = 1000, m = 1000.  Correct on 41 cases
+(both builds of both programs) and 158 (gcc, first version).
+zeta64.c: 1047 lines, cc.py output 3382 instructions; mpmul's
+inner loop from cc.py: ldr, mul, umulh, ldr, adds, adc, adds,
+adc, str, 2 add, cmp, b.lo (13; hand subset 12 with one index
+for both arrays, full AArch64 11 with post-increment; gcc and
+clang 12-13: they recompute the sum next to the carry).
+User time per run (bench.py: minimum over 3 batches; load
+~0.7; hand = cc.py with mpmul by hand, sub = subset; ms for
+10, 100, seconds otherwise):
 
-               cc.py 32  cc.py 64  gcc 32   gcc 64
-  10, 100      2.9 ms    2.8 ms    2.3 ms   2.2 ms
-  100, 1000    0.224 s   0.150 s   0.211 s  0.127 s
-  1000, 1000   0.963 s   0.714 s   0.723 s  0.499 s
+  32-bit limbs  cc.py  hand sub  hand full  gcc-O2  gcc-O3  clang-O2/O3
+  10, 100       2.7     2.5       2.6       2.4     2.2     2.3   2.3
+  100, 1000     0.216   0.212     0.239     0.214   0.209   0.247 0.249
+  1000, 1000    0.891   0.810     0.832     0.748   0.719   0.759 0.763
 
-The benchmark gains little: it is dominated by the scan at
-64-bit precision (4 against 2 limbs), where a 64-bit product
-with its carries costs about as much as four 32-bit ones and
-the per-call costs dominate (instructions: 40.5M against
-39.9M with cc.py, 29.1M against 28.7M with gcc).
+  64-bit limbs  cc.py  hand sub  hand full  gcc-O2  gcc-O3  clang-O2/O3
+  10, 100       2.2     1.9       1.9       1.5     1.6     1.8   1.8
+  100, 1000     0.115   0.112     0.111     0.109   0.107   0.105 0.103
+  1000, 1000    0.562   0.466     0.457     0.411   0.408   0.399 0.397
+
+  64-bit, no carry builtin (formulas): cc.py 2.8 ms, 0.150 s,
+  0.712 s; gcc-O2 2.2 ms, 0.125 s, 0.499 s; clang-O2 2.1 ms,
+  0.125 s, 0.467 s.
+
+So the carry builtin gains 15-25% for cc.py and 5-30% for
+gcc/clang; 64-bit limbs are 1.6-1.9 times as fast as 32-bit
+ones for m = 1000 and 20-35% faster for the benchmark (before
+the builtin the benchmark hardly gained: the scan at 64-bit
+precision, 2 against 4 limbs, was dominated by the carry
+formulas and the per-call costs).  The hand-written subset
+mpmul gets within 15% of gcc for large m; full AArch64 adds
+almost nothing; the rest of the gap is in the other functions
+(cc.py has no loop-invariant code motion or strength
+reduction).
+cc.py improvements found on the way (all programs 1-3%
+shorter): x = x op e in place, a[..] = 0 stores xzr, x >> k as
+a condition is tst with a bitmask, no code after an
+unconditional jump up to the next label, no jump to the next
+label.
 
 # Long-term plan (user)
 
@@ -627,23 +668,23 @@ hol/arm_rule.ml (trusted, early; only fusion.ml and the
 syntax functions up to parser.ml, parses only when
 activating or running; a module Arm_rule with a signature):
 arm_types (bool fun num prod list option ainstr astate),
-arm_constants (63 names with types), and the 104 statements:
+arm_constants (65 machine constants, 90 names with the logical
+ones, with types), and the 106 statements:
 arm_spec_logic (bool.ml's eight definitions, COND, LET,
 LET_END, FST, SND), arm_spec_num (29, phrased with _0,
 including <=, EXP, DIV/MOD as conditional recursions),
-arm_spec_defs (59 equations of the simple semantics) and
+arm_spec_defs (61 equations of the simple semantics) and
 arm_spec_steps (the two introduction rules of ARM_STEPS).
 The semantics: state ARM_STATE pc reg z c mem (all nums
 and the flags Z and C, mem a = word at aligned address a);
 ARM_DECODE gives the instruction (type ainstr, the fields of
 L3's arm8, 64-bit only) of a word of the subset: movz/movk,
 add/sub/adds/subs (12-bit immediate or register; cmp, cmn),
-adc/adcs, and/orr/eor/ands with bitmask immediates (ARM_BITMASKS =
-DecodeBitMasks) or registers (mov, tst), lslv/lsrv, mul,
-umulh, udiv, ubfm
-(lsl/lsr immediate, ubfx, ...), adr, b.eq/ne/hs/lo, b, br,
-ldr/str (unsigned offset), ldur/stur and ldr/str [xn, xm,
-lsl #3]; register 31 is xzr,
+adc/adcs, and/orr/eor/ands with bitmask immediates
+(ARM_BITMASKS = DecodeBitMasks) or registers (mov, tst),
+lslv/lsrv, mul, umulh, udiv, ubfm (lsl/lsr immediate, ubfx,
+...), adr, b.eq/ne/hs/lo, b, br, ldr/str (unsigned offset),
+ldur/stur and ldr/str [xn, xm, lsl #3]; register 31 is xzr,
 the encodings where it would be sp are rejected.  ARM_RUN
 executes (NONE for an unaligned access or one outside
 [b, b + 8 * size)), ARM_FETCH/ARM_EXEC/ARM_STEP, ARM_INITIAL
@@ -684,17 +725,17 @@ loaded early (tools/holarm.sh) and late (repl session).
 hol/arm_tools.ml (untrusted): ARM_EVAL_CONV (computeLib, lazy
 conditionals; numeral arithmetic by NUM_*_CONV) and
 arm_assemble (GNU as + objcopy to instruction words).
-hol/test.ml: a program with every instruction form (108
+hol/test.ml: a program with every instruction form (133
 steps), the rule with the relocatable safety theorem assumed
 against step-by-step evaluation in the logic at the placement
 the rule chose: all 31 registers and 16 memory words agree;
-44 instructions outside the subset (the dropped forms,
+53 instructions outside the subset (the dropped forms,
 register 31 as sp, 32-bit, other instructions) decode to
 NONE (test_rejected).  reduce.ml's cc_undecoded: every code
 word of the four cc.py programs and of zeta decodes;
-cc_compute_words runs zeta/zeta.c (build/zeta.hol from
-cc.py --hol) through ARM_COMPUTE: the theorem has
-the right 100 bits (native run 3.8 ms).
+cc_compute_words runs zeta/zeta.c and zeta64.c (build/zeta.hol,
+zeta64.hol from cc.py --hol) through ARM_COMPUTE: the theorems
+have the right 100 bits (native run 3.8 ms).
 hol/example.ml: a 7-instruction program; the rule's theorem
 (EXAMPLE_RESULT_ALL) and the safety theorem (EXAMPLE_SAFE)
 proved by hand for every placement: symbolic evaluation with

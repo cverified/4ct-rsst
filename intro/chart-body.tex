@@ -288,7 +288,8 @@ assembler turns \verb|ldr|/\verb|str| with a negative offset into
 \verb|lsl lsr| & $0 \dots 63$ \\
 \verb|ldr str| & $0 \dots 32760$, multiples of 8 \\
 \verb|ldur stur| & $-256 \dots 255$ \\
-\verb|adc adcs mul umulh udiv| & none: registers only
+\verb|adc adcs| & none: registers only \\
+\verb|mul umulh udiv| & none: registers only
 \end{tabular}
 
 \smallskip
@@ -405,8 +406,8 @@ loop:
 \end{Verbatim}
 \idiom{Add numbers of two words, with the carry out}
 \begin{Verbatim}
-  adds x0, x2, x4               // x1:x0 := x3:x2 + x5:x4
-  adcs x1, x3, x5
+  adds x0, x2, x4               // x1:x0 :=
+  adcs x1, x3, x5               //   x3:x2 + x5:x4
   adc x6, xzr, xzr              // x6 := C (0 or 1)
 \end{Verbatim}
 \idiom{Overflow of unsigned addition, subtraction}

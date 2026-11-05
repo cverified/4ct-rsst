@@ -141,7 +141,8 @@ unsigned mpbit(unsigned x, unsigned b)
   return (a[x + (b >> 5)] >> (b & 31)) & 1;
 }
 
-/* z = x y; the products below the last fraction limbs are left out */
+/* z = x y; the products below the last fraction limbs are left out.
+   The negations are inline (no calls: no frame). */
 
 unsigned mpmul(unsigned z, unsigned x, unsigned y)
 {
@@ -150,12 +151,22 @@ unsigned mpmul(unsigned z, unsigned x, unsigned y)
   f = a[2001];
   sg = 0;
   if (a[x + l - 1] >> 31) {
-    mpneg(5000, x);
+    c = 1;
+    for (i = 0; i < l; i++) {
+      t = (a[x + i] ^ 4294967295) + c;
+      a[5000 + i] = t & 4294967295;
+      c = t >> 32;
+    }
     x = 5000;
     sg = 1;
   }
   if (a[y + l - 1] >> 31) {
-    mpneg(5040, y);
+    c = 1;
+    for (i = 0; i < l; i++) {
+      t = (a[y + i] ^ 4294967295) + c;
+      a[5040 + i] = t & 4294967295;
+      c = t >> 32;
+    }
     y = 5040;
     sg = sg ^ 1;
   }
@@ -181,10 +192,16 @@ unsigned mpmul(unsigned z, unsigned x, unsigned y)
     }
     a[p] = c;
   }
-  for (i = 0; i < l; i++)
-    a[z + i] = a[4000 + f + i];
-  if (sg)
-    mpneg(z, z);
+  if (sg) {
+    c = 1;
+    for (i = 0; i < l; i++) {
+      t = (a[4000 + f + i] ^ 4294967295) + c;
+      a[z + i] = t & 4294967295;
+      c = t >> 32;
+    }
+  } else
+    for (i = 0; i < l; i++)
+      a[z + i] = a[4000 + f + i];
   return 0;
 }
 
