@@ -11,7 +11,7 @@ def machine(n, m):
     x = 'build/zeta-%d-%d' % (n, m)
     src = open('zeta.c').read().replace('{10, 100}', '{%d, %d}' % (n, m), 1)
     open(x + '.c', 'w').write(src)
-    subprocess.run(['python3', '-I', '../tools/cc.py', '--three-reg', x + '.c',
+    subprocess.run(['python3', '-I', '../tools/cc.py', x + '.c',
                     x + '.s'], check=True)
     subprocess.run(['as', '-o', x + '.o', x + '.s'], check=True)
     subprocess.run(['ld', '-static', '-T', '../machine/aarch64/link.ld',

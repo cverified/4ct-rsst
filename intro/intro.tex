@@ -191,7 +191,7 @@ $ python3 insubset.py 03-sum.o
 $ as -o notsubset.o notsubset.s
 $ python3 insubset.py notsubset.o
 notsubset.o: offset 0: 92800000  mov x0, #0xffffffffffffffff: not in ...
-notsubset.o: offset 4: 9b007c00  mul x0, x0, x0: not in the subset
+notsubset.o: offset 4: 9bc07c00  umulh x0, x0, x0: not in the subset
 ...
 \end{Verbatim}
 
@@ -318,31 +318,30 @@ there.
 
 \subsection{A subroutine}
 
-\sample{05-multiply.s}
+\sample{05-gcd.s}
 
-The subset has no multiplication, so \verb|mul| multiplies the way one
-does by hand in binary: for each 1 bit of $x_2$, add the corresponding
-shifted copy of $x_1$.  \verb|tst x2, #1| computes $x_2$ \textsc{and} 1
-(again throwing the result away) and sets Z if it is zero, so
-\verb|b.eq mul_skip| skips the addition when the lowest bit of
-\verb|x2| is 0.  Then $x_1$ is doubled (\verb|lsl|) and $x_2$ halved
-(\verb|lsr|, \emph{logical shift right}), until $x_2$ is 0.
+Euclid's algorithm: the greatest common divisor of $x_1$ and $x_2$ is
+that of $x_2$ and the remainder of $x_1$ divided by $x_2$, until
+$x_2 = 0$.  \verb|udiv x3, x1, x2| (\emph{unsigned divide}) divides
+$x_1$ by $x_2$, rounding down; the subset has no remainder instruction,
+so \verb|mul| (\emph{multiply}) and \verb|sub| compute
+$x_1 - \lfloor x_1/x_2 \rfloor \cdot x_2$.  The two \verb|mov|
+instructions shift the pair along.
 
 Calling a subroutine means: remember where to come back, and jump.
 \verb|adr x30, back| puts the address of the label \verb|back| in
-\verb|x30|, and \verb|b mul| jumps to the subroutine.  At the end,
+\verb|x30|, and \verb|b gcd| jumps to the subroutine.  At the end,
 \verb|br x30| (\emph{branch to register}) jumps to the address in
 \verb|x30|, so the program continues at \verb|back|.  (Full ARM has the
 instructions \verb|bl| and \verb|ret| for this; the subset does it with
 \verb|adr| and \verb|br|.  Using \verb|x30| for the return address is
-the usual convention, but any register works.)  The program prints
-7006652.
+the usual convention, but any register works.)  The program prints 21.
 
 \subsection{Recursion and a stack}
 
 \VerbatimInput{06-factorial.s}
 
-\verb|fact| calls itself, and \verb|mul|.  Each call overwrites
+\verb|fact| calls itself.  Each call overwrites
 \verb|x30|, so before calling, \verb|fact| has to save its own return
 address, and also $n$, which it needs after the recursive call.  They
 go on a \emph{stack} in memory: \verb|x28| points to the top of the
@@ -350,9 +349,10 @@ stack, which starts at the end of the 1024 bytes of data and grows
 downwards.  \verb|sub x28, x28, #16| makes room for two words,
 \verb|str x30, [x28]| and \verb|str x1, [x28, #8]| save the two
 registers, and at the end \verb|ldr| gets them back and
-\verb|add x28, x28, #16| removes them from the stack.  ($n$ comes back
-as \verb|x1|, and the result of the recursive call is moved to
-\verb|x2|: the arguments of \verb|mul|.)
+\verb|add x28, x28, #16| removes them from the stack.  In between,
+\verb|mul x0, x1, x0| multiplies $n$ by the result of the recursive
+call.  (\verb|mul| computes the product modulo $2^{64}$: only the lower
+64 bits are kept.)
 
 The depth of the recursion is 21 calls of \verb|fact|, using 320 bytes
 of the stack.  The program prints $20! = 2432902008176640000$, the
@@ -426,6 +426,10 @@ instruction & meaning \\
   Z ($=$ result zero) and clearing C \\
 \verb|tst n, m|, \verb|tst n, #b| & \verb|ands| with result thrown away \\
 \verb|mov d, n| & $d := n$ (an \verb|orr| with \verb|xzr|) \\
+\verb|mul d, n, m| & $d := n \cdot m \bmod 2^{64}$ (the lower 64 bits
+  of the product) \\
+\verb|udiv d, n, m| & $d := \lfloor n / m \rfloor$, unsigned; $0$ if
+  $m = 0$ \\
 \verb|lsl d, n, m|, \verb|lsr d, n, m| & shift left/right by
   $m \bmod 64$ bits \\
 \verb|lsl d, n, #k|, \verb|lsr d, n, #k| & shift left/right by $k$ bits
@@ -452,13 +456,16 @@ less strict).
 \section{What is missing, and what to do instead}
 
 \begin{itemize}
-\item \emph{Multiplication and division}: shift and add, as in
-  \texttt{05-multiply.s}.  Multiplying or dividing by a power of 2 is a
-  shift.
+\item \emph{Remainder}: \verb|udiv|, \verb|mul| and \verb|sub|, as in
+  \texttt{05-gcd.s}.  For a power of 2, \verb|and| with $2^k - 1$
+  (and \verb|lsr| for the quotient) is cheaper.
+\item \emph{The upper 64 bits of a product} (\verb|umulh|) and
+  \emph{signed division} (\verb|sdiv|): build them from \verb|mul| and
+  \verb|udiv|; the chart (Appendix~\ref{chart}) has routines.
 \item \emph{Signed comparisons}: flip the top bits, as in
   \texttt{08-signed.s}.
 \item \emph{Calls and returns} (\verb|bl|, \verb|ret|): \verb|adr| and
-  \verb|b|, then \verb|br|, as in \texttt{05-multiply.s}.
+  \verb|b|, then \verb|br|, as in \texttt{05-gcd.s}.
 \item \emph{The stack pointer} \verb|sp|: use any register as a stack
   pointer, as in \texttt{06-factorial.s}.
 \item \emph{Bytes and 32-bit values} (\verb|ldrb|, \verb|w| registers):
@@ -489,6 +496,8 @@ catches these.
   shifted immediates are not in the subset.  Only $0 \dots 4095$.
 \item \verb|ldr x1, [x0, #4]| is accepted by the assembler (as
   \verb|ldur|), but the address is not a multiple of 8.
+\item \verb|udiv| by 0 gives 0: there is no error, so test the
+  divisor first if it can be 0.
 \item The subset has no instruction that stops the program; programs
   end by jumping to \verb|halt|.
 \end{itemize}

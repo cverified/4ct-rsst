@@ -5,11 +5,11 @@
 #   make test     run all programs and compare with the expected output
 #   make clean
 
-PROGS = 01-answer 02-constant 03-sum 04-array 05-multiply 06-factorial \
+PROGS = 01-answer 02-constant 03-sum 04-array 05-gcd 06-factorial \
         07-popcount 08-signed
 
 # the expected output of each program, in the order of PROGS
-EXPECTED = 42 81985529216486895 5050 159 7006652 2432902008176640000 32 3
+EXPECTED = 42 81985529216486895 5050 159 21 2432902008176640000 32 3
 
 .SUFFIXES:
 .PHONY: all run test clean

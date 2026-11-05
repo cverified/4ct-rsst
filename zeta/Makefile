@@ -20,7 +20,7 @@ build/wrapper.o: wrapper.s | build
 	as -o $@ $<
 
 build/zeta: zeta.c $(CCPY) build/wrapper.o $(LINK)
-	python3 -I $(CCPY) --three-reg zeta.c $@.s $@.asm
+	python3 -I $(CCPY) zeta.c $@.s $@.asm
 	as -o $@.o $@.s
 	ld -static -T $(LINK) -o $@ build/wrapper.o $@.o
 	rm -f $@.o

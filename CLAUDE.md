@@ -304,14 +304,19 @@ values (1899 lines), and all four on 12 mutated inputs.
   need rax/rdx, like the shift count in rcx); `%` is udiv,
   mul, sub; `*` by a constant with at most 2 bits set and
   `/`, `%` by powers of 2 stay shifts/and.
-  Option --three-reg (used for zeta/, not by default, so the
-  4CT builds are unchanged): an AArch64 peephole merging
+  Three-register forms (default since the user agreed; the
+  old output with --two-reg): an AArch64 peephole merging
   `mov t, s; op t, t, x` into `op t, s, x`, with the right
   operand evaluated first when the left one is a register
   variable.  op t, s, x (always x != t) still maps cleanly
-  to x86: mov t, s; op t, x.  Only
-  straightpacked changed (one multiplication by
-  0x0101010101010101 is now a mul).
+  to x86: mov t, s; op t, x.  The HOL decoder accepted these
+  forms already.  Instructions: straight 3013 -> 2680,
+  straightpacked 3096 -> 2749 (also one multiplication by
+  0x0101010101010101 that is now a mul), sweep 3109 -> 2764,
+  sweeppacked 3280 -> 2916.  User time, two against three
+  registers, run alternately (load ~1.4): sweeppacked 46.0
+  -> 44.4 s, sweep 42.8 -> 42.2 s, straightpacked 75.5 ->
+  72.3 s, straight 74.7 -> 72.1 s; all return 0.
 - machine/aarch64/wrapper.s (`_start`, `halt`,
   `__trace` for check.sh) and link.ld (.data then .bss,
   contiguous).  `make` builds build/m/straight,
@@ -431,7 +436,7 @@ Result for n = 10, m = 100: e = 6, bits
 User time (per run, batches; load ~1.4): n = 10, m = 100:
 cc.py 3.3 ms, gcc -O2 2.3 ms; n = 100, m = 1000: 0.25 s
 against 0.22 s; n = 1000, m = 1000: 1.15 s against 0.74 s
-(started at 6 ms against 4 ms; improvements: --three-reg,
+(started at 6 ms against 4 ms; improvements: three registers,
 running indices in mpmul's inner loop, grid 1/8 instead of
 1/16, start at 14, lazy Bernoulli table; product scanning
 was slower with both compilers).  89% of the time is in
@@ -593,7 +598,7 @@ register 31 as sp, 32-bit, other instructions) decode to
 NONE (test_rejected).  reduce.ml's cc_undecoded: every code
 word of the four cc.py programs and of zeta decodes;
 cc_compute_words runs zeta/zeta.c (build/zeta.hol from
-cc.py --three-reg --hol) through ARM_COMPUTE: the theorem has
+cc.py --hol) through ARM_COMPUTE: the theorem has
 the right 100 bits (native run 3.8 ms).
 hol/example.ml: a 7-instruction program; the rule's theorem
 (EXAMPLE_RESULT_ALL) and the safety theorem (EXAMPLE_SAFE)

@@ -24,7 +24,8 @@ the instruction subset of\\
 \ref{s:idioms}--\ref{s:tricks} & idioms, bit tricks \\
 \ref{s:control} & control structures \\
 \ref{s:sub} & subroutines, a register convention \\
-\ref{s:routines} & routines: multiplication, division \\
+\ref{s:routines} & routines: upper half of a product, signed
+  division, square root \\
 \ref{s:bits}--\ref{s:bits2} & bit layout, by hand, bitmask fields \\
 \ref{s:enc} & encodings, aliases \\
 \ref{s:hex} & number tables, ASCII, index
@@ -146,7 +147,10 @@ make; make run; make test     # the samples
 \verb|adds|, \verb|subs| & as \verb|add|, \verb|sub|, and set Z, C \\
 \verb|cmp n, #i| & set flags for $n - i$ (\verb|subs xzr, n, #i|) \\
 \verb|cmp n, m| & set flags for $n - m$ \\
-\verb|cmn n, #i| & set flags for $n + i$ (\verb|adds xzr, n, #i|)
+\verb|cmn n, #i| & set flags for $n + i$ (\verb|adds xzr, n, #i|) \\
+\verb|mul d, n, m| & $d := n \cdot m \bmod 2^{64}$ (the lower half) \\
+\verb|udiv d, n, m| & $d := \lfloor n / m \rfloor$ unsigned; 0 if
+  $m = 0$
 \end{tabular}
 
 \smallskip
@@ -261,6 +265,7 @@ assembler turns \verb|ldr|/\verb|str| with a negative offset into
   number.
 \item A call overwrites \verb|x30|: save it first in a subroutine that
   calls others.
+\item \verb|udiv| by 0 gives 0, without an error.
 \item The program must end with \verb|b halt|; there is no
   instruction that stops.
 \end{itemize}
@@ -276,7 +281,8 @@ assembler turns \verb|ldr|/\verb|str| with a negative offset into
 \verb|and orr eor ands tst| & bitmask immediates \\
 \verb|lsl lsr| & $0 \dots 63$ \\
 \verb|ldr str| & $0 \dots 32760$, multiples of 8 \\
-\verb|ldur stur| & $-256 \dots 255$
+\verb|ldur stur| & $-256 \dots 255$ \\
+\verb|mul udiv| & none: registers only
 \end{tabular}
 
 \smallskip
@@ -303,7 +309,9 @@ valid & not valid \\
 
 \chartsection{Not in the subset}\chartlabel{s:not}
 
-Multiplication, division, signed conditions, \verb|bl|/\verb|ret|,
+The upper half of a product (\verb|umulh|), signed division
+(\verb|sdiv|), multiply-add (\verb|madd|), signed conditions,
+\verb|bl|/\verb|ret|,
 the stack pointer \verb|sp|, byte and 32-bit loads and stores,
 32-bit registers (\verb|w0|\dots), \verb|movn|, shifted operands,
 indexed addressing, system calls.  The idioms and routines show what
@@ -341,11 +349,13 @@ to do instead.
   sub x0, xzr, x1               // x0 := -x1
   sub x0, x0, #1                // x0 := ~x1 = -x1 - 1
 \end{Verbatim}
-\idiom{Multiply by a constant: shifts and adds}
+\idiom{Multiply, divide, remainder (unsigned)}
 \begin{Verbatim}
-  lsl x2, x1, #3                // x2 := 8 * x1
-  add x0, x2, x1
-  add x0, x0, x1                // x0 := 10 * x1
+  mul x0, x1, x2                // x0 := x1 * x2
+  udiv x0, x1, x2               // x0 := x1 / x2
+  udiv x3, x1, x2
+  mul x3, x3, x2
+  sub x0, x1, x3                // x0 := x1 mod x2
 \end{Verbatim}
 \idiom{Divide by $2^k$, remainder}
 \begin{Verbatim}
@@ -508,6 +518,19 @@ A and B stand for the code of the parts; \verb|1f| is the next label
   cmp x1, x2
   b.lo 1b
 \end{Verbatim}
+\chartsection{Combined conditions}
+
+\idiom{if x1 = 0 or x2 = 0 then A}
+\begin{Verbatim}
+  cmp x1, #0
+  b.eq 1f
+  cmp x2, #0
+  b.ne 2f
+1:
+  ...                           // A
+2:
+\end{Verbatim}
+
 \panel
 
 \chartsection{Subroutines}\chartlabel{s:sub}
@@ -539,8 +562,6 @@ f:
   br x30
 \end{Verbatim}
 
-\chartsection{Combined conditions}
-
 \idiom{if x1 < x2 and x3 $\neq$ 0 then A}
 \begin{Verbatim}
   cmp x1, x2
@@ -550,17 +571,6 @@ f:
   ...                           // A
 1:
 \end{Verbatim}
-\idiom{if x1 = 0 or x2 = 0 then A}
-\begin{Verbatim}
-  cmp x1, #0
-  b.eq 1f
-  cmp x2, #0
-  b.ne 2f
-1:
-  ...                           // A
-2:
-\end{Verbatim}
-
 \chartsection{A register convention}
 
 One possible convention, followed by the sample programs; what
@@ -578,62 +588,75 @@ matters is that all code agrees on one.
 \verb|x30| & return address
 \end{tabular}
 
-\panel
-
-\chartsection{Routines}\chartlabel{s:routines}
-
-\idiom{Multiplication: $x_0 := x_1 \cdot x_2 \bmod 2^{64}$ (also for
-signed numbers); changes x1, x2}
-\begin{Verbatim}
-mul:
-  mov x0, #0
-mul_loop:
-  cmp x2, #0
-  b.eq mul_done                 // no 1 bits left
-  tst x2, #1
-  b.eq mul_skip                 // lowest bit 0
-  add x0, x0, x1
-mul_skip:
-  lsl x1, x1, #1                // x1 := 2 * x1
-  lsr x2, x2, #1                // x2 := x2 / 2
-  b mul_loop
-mul_done:
-  br x30
-\end{Verbatim}
-\idiom{Division: $x_0 := \lfloor x_1 / x_2 \rfloor$,
-$x_3 := x_1 \bmod x_2$ ($x_2 > 0$, unsigned); changes x1, x4--x6}
-\begin{Verbatim}
-udiv:
-  mov x0, #0                    // quotient
-  mov x3, #0                    // remainder
-  mov x4, #64                   // 64 bits to do
-udiv_loop:
-  lsr x5, x3, #63               // x5 := top bit of x3
-  lsl x3, x3, #1
-  lsr x6, x1, #63               // next bit of x1
-  orr x3, x3, x6                //   into x3
-  lsl x1, x1, #1
-  lsl x0, x0, #1
-  cmp x5, #0
-  b.ne udiv_sub                 // x3 >= 2^64
-  cmp x3, x2
-  b.lo udiv_next
-udiv_sub:
-  sub x3, x3, x2
-  orr x0, x0, #1
-udiv_next:
-  subs x4, x4, #1
-  b.ne udiv_loop
-  br x30
-\end{Verbatim}
-Signed division: divide the absolute values, then negate the quotient
-if the signs differ (and the remainder if $x_1 < 0$).
-
 \chartsection{Recursion}
 
 Save the return address and the values needed after the recursive
 call on the stack, as above.  Each active call has its own stack
 frame, so the depth is limited only by the stack size.
+
+\panel
+
+\chartsection{Routines}\chartlabel{s:routines}
+
+\idiom{$x_0 :=$ the upper half of $x_1 \cdot x_2$; changes x3--x7}
+\begin{Verbatim}
+mulhi:
+  lsr x3, x1, #32               // x1 = 2^32 x3 + x4
+  and x4, x1, #0xffffffff
+  lsr x5, x2, #32               // x2 = 2^32 x5 + x6
+  and x6, x2, #0xffffffff
+  mul x7, x4, x6
+  lsr x7, x7, #32
+  mul x0, x3, x6
+  add x7, x7, x0                // t := x3x6+x4x6/2^32
+  mul x4, x4, x5
+  and x6, x7, #0xffffffff
+  add x4, x4, x6                // u := x4x5 + low(t)
+  mul x0, x3, x5
+  lsr x7, x7, #32
+  add x0, x0, x7
+  lsr x4, x4, #32
+  add x0, x0, x4                // x3x5+t/2^32+u/2^32
+  br x30
+\end{Verbatim}
+\idiom{$x_0 := x_1 / x_2$ signed, rounded toward 0; changes x1, x2, x4}
+\begin{Verbatim}
+// changes x1, x2, x4
+sdiv:
+  eor x4, x1, x2                // bit 63: sign of x0
+  tst x1, #0x8000000000000000
+  b.eq 1f
+  sub x1, xzr, x1               // x1 := |x1|
+1:
+  tst x2, #0x8000000000000000
+  b.eq 2f
+  sub x2, xzr, x2               // x2 := |x2|
+2:
+  udiv x0, x1, x2
+  tst x4, #0x8000000000000000
+  b.eq 3f
+  sub x0, xzr, x0               // signs differ
+3:
+  br x30
+\end{Verbatim}
+\idiom{$x_0 := \lfloor\sqrt{x_1}\rfloor$ (Newton's method); changes x3}
+\begin{Verbatim}
+isqrt:
+  mov x0, x1
+  cmp x1, #2
+  b.lo 2f                       // 0 and 1
+  lsr x0, x1, #1                // >= sqrt(x1)
+1:
+  udiv x3, x1, x0
+  add x3, x3, x0
+  lsr x3, x3, #1                // (x0 + x1/x0) / 2
+  cmp x3, x0
+  b.hs 2f                       // until no decrease
+  mov x0, x3
+  b 1b
+2:
+  br x30
+\end{Verbatim}
 
 \panel
 
@@ -787,20 +810,22 @@ Also (hexadecimal): \texttt{0} \textsc{nul}, \texttt{9} tab,
 \texttt{eor} & \ref{s:logic}, \ref{fmt:lr} &
 \texttt{ldr} & \ref{s:mem}, \ref{fmt:ls} \\
 \texttt{ldur} & \ref{s:mem}, \ref{fmt:lsu} &
-\texttt{lsl} & \ref{s:shift}, \ref{fmt:sr} &
-\texttt{lsr} & \ref{s:shift}, \ref{fmt:sr} \\
+\texttt{lsl} & \ref{s:shift}, \ref{fmt:dp2} &
+\texttt{lsr} & \ref{s:shift}, \ref{fmt:dp2} \\
 \texttt{mov} & \ref{s:arith}, \ref{fmt:lr} &
 \texttt{movk} & \ref{s:arith}, \ref{fmt:mw} &
 \texttt{movz} & \ref{s:arith}, \ref{fmt:mw} \\
+\texttt{mul} & \ref{s:arith}, \ref{fmt:mul} &
 \texttt{orr} & \ref{s:logic}, \ref{fmt:lr} &
-\texttt{str} & \ref{s:mem}, \ref{fmt:ls} &
-\texttt{stur} & \ref{s:mem}, \ref{fmt:lsu} \\
+\texttt{str} & \ref{s:mem}, \ref{fmt:ls} \\
+\texttt{stur} & \ref{s:mem}, \ref{fmt:lsu} &
 \texttt{sub} & \ref{s:arith}, \ref{fmt:asi} &
-\texttt{subs} & \ref{s:arith}, \ref{fmt:asi} &
-\texttt{tst} & \ref{s:logic}, \ref{fmt:lr} \\
+\texttt{subs} & \ref{s:arith}, \ref{fmt:asi} \\
+\texttt{tst} & \ref{s:logic}, \ref{fmt:lr} &
 \texttt{ubfiz} & \ref{s:shift}, \ref{fmt:bf} &
-\texttt{ubfm} & \ref{s:shift}, \ref{fmt:bf} &
-\texttt{ubfx} & \ref{s:shift}, \ref{fmt:bf}
+\texttt{ubfm} & \ref{s:shift}, \ref{fmt:bf} \\
+\texttt{ubfx} & \ref{s:shift}, \ref{fmt:bf} &
+\texttt{udiv} & \ref{s:arith}, \ref{fmt:dp2} & &
 \end{tabular}
 
 \smallskip

@@ -2,7 +2,7 @@
 """Compile the C subset of the ports to a subset of CakeML's asm language
 (64-bit words), and print it as AArch64 assembly.
 
-Usage: cc.py [--stack N] [--hol out.hol] [--x86-registers] [--three-reg]
+Usage: cc.py [--stack N] [--hol out.hol] [--x86-registers] [--two-reg]
              in.c out.s [out.asm]
 
 The C subset: one static array `a` of `unsigned` with an initializer,
@@ -20,7 +20,9 @@ The output instructions (labLang style: asm plus labels):
   mul/div r, r, s                   (div unsigned; CakeML's LongMul, Div)
   load r, [b, #off]  store r, [b, #off]
   jump L   jcmp c, r, s|#i, L   loc r, L   jumpreg r
-with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.
+with c in eq, ne, lo, hs, tst (jump if r & s = 0), ntst.  In the AArch64
+output, mov t, s directly followed by op t, t, x becomes op t, s, x
+(x != t; on x86 mov t, s; op t, x), unless --two-reg.
 """
 
 import re
@@ -38,7 +40,7 @@ TLINK = 16                 # return address of __trace
 ALLOC = [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29]
 FIXED = set(A) | {SHC} | set(T) | {LINK}
 
-THREE = False              # three-register forms in the output (--three-reg)
+THREE = True               # three-register forms (off with --two-reg)
 W = 8                      # bytes per word
 MASK = (1 << 64) - 1
 
@@ -594,7 +596,7 @@ class Func:
     def late_left(self, op, l, r, dst):
         """dst = l op r with l a variable in a register and r a computed
         operand without calls: r first, then mov dst, l directly before
-        the operation (merged by the --three-reg peephole)."""
+        the operation (merged by the three-register peephole)."""
         if not THREE or l[0] != 'var':
             return False
         h = self.var_home(l[1])
@@ -1366,9 +1368,9 @@ def arm_const(r, v):
 
 
 def three_reg(code):
-    """AArch64 peephole (option --three-reg): mov t, s directly followed by
-    op t, t, x becomes op t, s, x (op3), a three-register form that x86
-    does not have."""
+    """AArch64 peephole (default, off with --two-reg): mov t, s directly
+    followed by op t, t, x becomes op t, s, x (op3), with x != t, which
+    maps to x86 as mov t, s; op t, x."""
     ops = ('add', 'sub', 'and', 'or', 'xor', 'lsl', 'lsr', 'mul', 'div')
     out = []
     i = 0
@@ -1487,13 +1489,13 @@ def main():
     stack = 65536
     hol = None
     global THREE
-    while args[0] in ('--stack', '--hol', '--x86-registers', '--three-reg'):
+    while args[0] in ('--stack', '--hol', '--x86-registers', '--two-reg'):
         if args[0] == '--x86-registers':
             x86_registers()
             args = args[1:]
             continue
-        if args[0] == '--three-reg':
-            THREE = True
+        if args[0] == '--two-reg':
+            THREE = False
             args = args[1:]
             continue
         if args[0] == '--stack':
