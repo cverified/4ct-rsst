@@ -125,13 +125,19 @@ let native_result_vars = fst (strip_forall (concl NATIVE_RESULT));;
 (* the constructors of a datatype in the order of its definition, from the   *)
 (* recursion theorem: (generic constant, argument types)                     *)
 
+(* the constructors of the type of the first clause (for a nested type the *)
+(* recursion theorem also has clauses for the types it is nested in)      *)
+
 let native_constructors_of rth =
   let _,body = strip_forall (concl rth) in
-  let _,eqs = dest_exists body in
-  map (fun eq ->
+  let _,eqs = strip_exists body in
+  let cs = map (fun eq ->
          let c = fst (strip_comb (rand (lhs (snd (strip_forall eq))))) in
          c, fst (splitlist dest_fun_ty (type_of c)))
-      (conjuncts eqs);;
+      (conjuncts eqs) in
+  let tyname c = fst (dest_type (snd (splitlist dest_fun_ty (type_of c)))) in
+  let t = tyname (fst (hd cs)) in
+  filter (fun (c,_) -> tyname c = t) cs;;
 
 let native_datatypes () =
   map (fun (s,(_,rth)) ->
@@ -544,6 +550,7 @@ type nexp =
   | Eimp of nexp * nexp
   | Elet of string * nexp * nexp
   | Ematch of nexp * npat * nexp
+  | Ecase of nexp * (npat * nexp) list
   | Eclo of int * nexp list
   | Eapp of nexp * nexp;;
 
@@ -610,6 +617,34 @@ let native_table = ref ([] : (string * (string * int)) list);;
 let native_ctors = ref ([] : (string * (int * int * term)) list);;
 let native_eqs = ref ([] : (string * (term list * term) list) list);;
 
+(* a case constant: equations c f1 ... fn p = fi y1 ... ym, the fi distinct *)
+(* variables, p a pattern whose variables are y1 ... ym (each clause one     *)
+(* fi); applied to all its arguments it is compiled to a match, with the    *)
+(* branches evaluated only when chosen (lazily, as Isabelle's case)         *)
+
+let native_case_clauses name =
+  let clauses = assoc name !native_eqs in
+  let n = length (fst (hd clauses)) in
+  if n < 2 then failwith "native_case_clauses" else
+  let ok (args,r) =
+    length args = n &&
+    (let fs = butlast args and p = last args in
+     forall is_var fs && length (setify fs) = length fs &&
+     not (is_var p) &&
+     (let h,ys = strip_comb r in
+      mem h fs && forall is_var ys && setify ys = setify (frees p) &&
+      length ys = length (frees p) &&
+      intersect fs (frees p) = [])) in
+  if forall ok clauses then clauses else failwith "native_case_clauses";;
+
+(* head beta reduction *)
+
+let rec native_hbeta tm =
+  let h,args = strip_comb tm in
+  match h,args with
+    Abs(v,b),a::rest -> native_hbeta (list_mk_comb(vsubst [a,v] b,rest))
+  | _ -> tm;;
+
 let native_clo target m arity =
   for k = m to arity - 1 do
     if not (can (assoc (target,k,arity)) !native_closures) then
@@ -641,8 +676,32 @@ and native_app env h args =
       let first,rest = chop_list n args in
       itlist (fun a f -> Eapp(f,tr a)) (rev rest) (mk (map tr first))
     else failwith "sat" in
+  let case_app name ty =
+    let clauses = native_case_clauses name in
+    let n = length (fst (hd clauses)) in
+    let first,rest = chop_list n args in
+    let gty = get_const_type name in
+    let tyi = type_match gty ty [] in
+    let scrut = last first and branches = butlast first in
+    let avoid = flat (map frees args) in
+    let clause (cargs,r) =
+      let cargs = map (inst tyi) cargs and r = inst tyi r in
+      let p = last cargs in
+      let pvs = frees p in
+      let fresh = map (fun v -> variant avoid
+                         (mk_var(native_fresh (fst (dest_var v)),
+                                 type_of v))) pvs in
+      let sub = zip branches (butlast cargs) @ zip fresh pvs in
+      let p' = vsubst (zip fresh pvs) p and r' = native_hbeta (vsubst sub r) in
+      let q,env' = native_pat env p' in
+      q,native_tr env' r' in
+    let e = Ecase(tr scrut,map clause clauses) in
+    itlist (fun a f -> Eapp(f,tr a)) (rev rest) e in
   match h with
-    Abs(v,b) ->
+    Const(name,ty) when
+        (try length (fst (hd (native_case_clauses name))) <= length args
+         with Failure _ -> false) -> case_app name ty
+  | Abs(v,b) ->
       let c = native_fresh (fst (dest_var v)) in
       let e = native_tr ((v,c)::env) (list_mk_comb(b,tl args)) in
       Elet(c,tr (hd args),e)
@@ -973,6 +1032,18 @@ let native_gen_fun f =
         let v = gexp e1 in emit (x ^ " = " ^ v ^ ";"); gexp e2
     | Ematch(e1,p,e2) ->
         let v = gexp e1 in bind v p; gexp e2
+    | Ecase(e1,cls) ->
+        (* the clauses in order; d (a C variable) says one has matched *)
+        let v = gexp e1 in
+        let t = tmp () and d = rawtmp () in
+        emit (d ^ " = 0;");
+        List.iter (fun (p,e) ->
+          emit ("if (" ^ d ^ " == 0) {"); incr ind;
+          test v p (fun () ->
+            let r = gexp e in emit (t ^ " = " ^ r ^ ";"); emit (d ^ " = 1;"));
+          decr ind; emit "}") cls;
+        emit ("if (" ^ d ^ " == 0)"); incr ind; emit "halt(1);"; decr ind;
+        t
   (* a pattern that must match (otherwise halt 1) *)
   and bind v p =
     match p with
@@ -1002,9 +1073,9 @@ let native_gen_fun f =
         emit ("if (" ^ v ^ " == 1)"); incr ind; emit "halt(1);"; decr ind;
         let t = tmp () in
         emit (Printf.sprintf "%s = r_sub(%s, 5);" t v);
-        bind t p in
+        bind t p
   (* a pattern that may fail: the code of k inside the test *)
-  let rec test v p k =
+  and test v p k =
     match p with
       Pvar x -> local x; emit (x ^ " = " ^ v ^ ";"); k ()
     | Plit n ->
@@ -1051,6 +1122,10 @@ let native_gen_fun f =
         local x;
         let v = gexp e1 in emit (x ^ " = " ^ v ^ ";"); gtail e2
     | Ematch(e1,p,e2) -> let v = gexp e1 in bind v p; gtail e2
+    | Ecase(e1,cls) ->
+        let v = gexp e1 in
+        List.iter (fun (p,e) -> test v p (fun () -> gtail e)) cls;
+        emit "halt(1);"
     | Ecall(g,args) when g = self && length args = nparams ->
         let xs = map gexp args in
         let ts = map (fun x -> let t = tmp () in
@@ -1326,6 +1401,19 @@ let native_compile eqs vars t0 =
              nclauses = [map (fun (_,c) -> Pvar c) env,e] } in
   native_funs := (entry,fe) :: !native_funs;
   let funs = rev !native_funs in
+  (* constants without arguments are evaluated once: their values are in    *)
+  (* cells at the bottom of the frame stack (roots of the collector, 0 until *)
+  (* computed)                                                               *)
+  let cafs = filter (fun (c,f) -> f.nparams = [] && c <> entry) funs in
+  let ncaf = length cafs in
+  let gen (c,f) =
+    try
+      let i = index c (map fst cafs) in
+      native_gen_fun { f with nname = c ^ "_c" } ^ "\n" ^
+      Printf.sprintf "unsigned %s()\n{\n  if (a[G_SSBASE + %d] == 0)\n    \
+                      a[G_SSBASE + %d] = %s_c();\n  \
+                      return a[G_SSBASE + %d];\n}\n" c i i c i
+    with Failure _ -> native_gen_fun f in
   let rty = type_of t0 in
   let io,ioname = native_gen_io (rty :: map type_of vars) in
   (* the array: input, the two semispaces, the frame stack, the globals *)
@@ -1360,8 +1448,8 @@ let native_compile eqs vars t0 =
     line "  a[G_HP] = m_i;";
     line "  a[G_LIM] = m_i + m_s;";
     line "  a[G_GCLIM] = m_i + m_s - (m_s >> 2);";
-    line "  a[G_SP] = G_SSBASE;";
-    line "  a[G_SSMAX] = G_SSBASE;";
+    line (Printf.sprintf "  a[G_SP] = G_SSBASE + %d;" ncaf);
+    line (Printf.sprintf "  a[G_SSMAX] = G_SSBASE + %d;" ncaf);
     line "  a[G_IP] = 0;";
     let n = length vars in
     List.iteri (fun i (x,v) ->
@@ -1386,7 +1474,7 @@ let native_compile eqs vars t0 =
   let text =
     "static unsigned a[" ^ string_of_int h ^ "] = {0};\n\n" ^
     native_subst_ids table (rt ^ "\n" ^ native_gen_apply () ^ "\n" ^
-      String.concat "\n" (map (fun (_,f) -> native_gen_fun f) funs) ^ "\n" ^
+      String.concat "\n" (map gen funs) ^ "\n" ^
       io ^ main) in
   let dir = Filename.concat !native_root "build/native" in
   ignore (Sys.command ("mkdir -p " ^ Filename.quote dir));

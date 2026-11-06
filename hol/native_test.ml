@@ -279,6 +279,54 @@ ncheck "mutual" [ev_od] `(ev 10, od 7, ev 7)` `(T, T, F)`;;
 ncheck "string" [] `(("ab" = "ab"), ("ab" = "ba"), LENGTH "hello")`
   `(T, F, 5)`;;
 
+(* case constants (compiled to matches, the branches lazily), constants   *)
+(* without arguments (evaluated once), a nested datatype                   *)
+
+let ncase_list_def = define
+ `(ncase_list (n:B) c [] = n) /\
+  (ncase_list n c (CONS (h:A) t) = (c h t :B))`;;
+
+let ncase_opt_def = define
+ `(ncase_opt (n:B) c NONE = n) /\ (ncase_opt n c (SOME (x:A)) = (c x :B))`;;
+
+new_constant("nlsum",`:num list->num`);;
+
+let nlsum_def = prove
+ (`!l. nlsum l = ncase_list 0 (\h t. h + nlsum t) l`,CHEAT_TAC);;
+
+ncheck "case" [ncase_list_def; nlsum_def] `nlsum [1; 2; 3; 4]` `10`;;
+ncheck "case lazy" [ncase_list_def]
+  `(ncase_list 1 (\h t. HD ([]:num list)) ([]:num list),
+    ncase_list (HD ([]:num list)) (\h t. h + 1) [5])` `(1, 6)`;;
+ncheck "case option" [ncase_opt_def]
+  `MAP (\x. ncase_opt 0 (\y. y * 2) x) [NONE; SOME 3; SOME 5]` `[0; 6; 10]`;;
+ncheck "case partial" [ncase_opt_def]
+  `MAP (ncase_opt 0 SUC) [NONE; SOME 3]` `[0; 4]`;;
+
+let ntab_def = new_definition `ntab = MAP (\i. i * i) [1; 2; 3; 4]`;;
+let ntabsum_def = define
+ `ntabsum n = if n = 0 then 0 else ITLIST (+) ntab 0 + ntabsum (n - 1)`;;
+
+ncheck "constant" [ntab_def; ntabsum_def] `ntabsum 50` `1500`;;
+
+let ntrie_INDUCT,ntrie_RECURSION = define_type
+ "ntrie = NTrie (num option) ((num # ntrie) list)";;
+
+new_constant("nlook",`:ntrie->num list->num option`);;
+new_constant("nlookl",`:(num#ntrie)list->num->num list->num option`);;
+
+let nlook_def = prove
+ (`(nlook (NTrie v ps) [] = v) /\
+  (nlook (NTrie v ps) (CONS k ks) = nlookl ps k ks) /\
+  (nlookl [] k ks = NONE) /\
+  (nlookl (CONS (k',t) ps) k ks =
+     if k = k' then nlook t ks else nlookl ps k ks)`,
+  CHEAT_TAC);;
+
+ncheck "nested" [nlook_def]
+  `nlook (NTrie NONE [1,NTrie (SOME 5) []; 2,NTrie NONE [3,NTrie (SOME 7) []]])
+     [2; 3]` `SOME 7`;;
+
 (* ------------------------------------------------------------------------- *)
 (* Failures and sharing.                                                     *)
 (* ------------------------------------------------------------------------- *)
