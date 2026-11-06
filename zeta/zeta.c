@@ -4,8 +4,10 @@ static unsigned a[300000] = {10, 100};
   The first m bits of the imaginary part of the n-th zero of the Riemann
   zeta function, with n = a[0] and m = a[1].  Result: a[2] is the number
   of bits before the binary point, a[10 + i] is bit i (0 the leading
-  one); main returns 0, or 1 for bad input, 2 if the zero is too high
-  for the tables, 3 if m is too large.
+  one); a[8] = m + 1 and a[9] = a[2], so that the result is also the
+  block a[9 .. 9 + m] preceded by its length; main returns 0, or 1 for
+  bad input, 2 if the zero is too high for the tables, 3 if m is too
+  large.
 
   Numbers are fixed point: L = a[2000] limbs of 32 bits, one limb per
   word, least significant first, two's complement, of which F = a[2001]
@@ -1013,6 +1015,8 @@ int main()
     }
     if (ok) {
       a[2] = e;
+      a[8] = m + 1;
+      a[9] = e;
       for (i = 0; i < m; i++)
         a[10 + i] = mpbit(9800, pos + m - 1 - i);
       return 0;

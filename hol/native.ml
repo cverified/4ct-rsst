@@ -13,8 +13,8 @@
 (* eqs (theorems f p1 ... pn = rhs, the pi patterns: variables, numerals,    *)
 (* SUC p, pairs, constructors) are compiled by an untrusted compiler,        *)
 (* through the C subset and tools/cc.py, to a program in the instruction     *)
-(* subset, which ARM_COMPUTE_PREFIXED runs; everything else in the result is *)
-(* proved by kernel inferences at each call.  The hypotheses other than      *)
+(* subset, which ARM_COMPUTE runs; everything else in the result is proved   *)
+(* by kernel inferences at each call.  The hypotheses other than             *)
 (* ARM_COMPUTATION are the theorems that are to be proved once (later):      *)
 (* ARM_CODE_OK (per program: the code computes t0 from the data, for every   *)
 (* value of the data) and the injectivity of SER after the encoder of the    *)
@@ -1472,7 +1472,7 @@ let NATIVE_CONV eqs tm =
   let safe = EQ_MP (AP_TERM (list_mk_comb(native_t_safe,[code; size])) th_in)
                (CONJUNCT1 th_ok) in
   let safe = EQ_MP (native_def ARM_SAFE [code; size; dlist]) safe in
-  let th_run = ARM_COMPUTE_PREFIXED safe native_t_out0 native_t_b in
+  let th_run = ARM_COMPUTE safe native_t_out0 native_t_b in
   let tc = Unix.gettimeofday () in
   let _,ex = dest_exists (concl th_run) in
   let _,body = dest_exists ex in

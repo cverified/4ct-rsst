@@ -6,8 +6,9 @@
 (* it as a hypothesis.  Registers as set up by the wrapper: x9 the base of   *)
 (* the array, x10 its end (the stack grows down from there).  The program    *)
 (* halts with the result in x0 and the overflow flag a[size] 0 iff           *)
-(* everything checks.  For example (from hol/; the theorem is too large to   *)
-(* print)                                                                    *)
+(* everything checks.  The flag is the count of the output block of the      *)
+(* rule, so a normal halt gives the words [0] at it.  For example (from      *)
+(* hol/; the theorem is too large to print)                                  *)
 (*                                                                           *)
 (*   let th,r,m,t = cc_compute "../build/m/sweeppacked.hol" in r,m,t;;       *)
 (*                                                                           *)
@@ -56,19 +57,18 @@ let cc_load file =
   list_mk_forall([`c:num`; `b:num`],safe),
   mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral flag));;
 
-(* the rule with the words a[k] .. a[k + len - 1] requested instead of the
-   flag (for zeta/zeta.c: k = 2, len = 8 + m) *)
+(* the rule with the count a[k] and the words after it requested instead of
+   the flag (for zeta/zeta.c: k = 8, giving [m + 1; e; bit 0; ...]) *)
 
-let cc_compute_words file k len =
+let cc_compute_words file k =
   let safe,_ = cc_load file in
   ARM_COMPUTE (ASSUME safe) `[0]`
-    (mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral k)))
-    (mk_small_numeral len);;
+    (mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral k)));;
 
 let cc_compute file =
   let safe,flag = cc_load file in
   let t0 = Unix.gettimeofday () in
-  let th = ARM_COMPUTE (ASSUME safe) `[0]` flag `1` in
+  let th = ARM_COMPUTE (ASSUME safe) `[0]` flag in
   let t1 = Unix.gettimeofday () in
   let _,body = strip_exists (concl th) in
   match conjuncts body with

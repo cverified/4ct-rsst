@@ -2,7 +2,9 @@
 (* Test of ARM_COMPUTE: a program with every instruction form of the subset  *)
 (* (assembled by GNU as), run by the rule with the safety theorem assumed    *)
 (* and evaluated in the logic step by step from an initial state that        *)
-(* satisfies ARM_INITIAL; the registers and the memory must agree.           *)
+(* satisfies ARM_INITIAL; the registers and the memory must agree.  The      *)
+(* program ends by storing the count 15 at b, so the rule reports all 16     *)
+(* words of the data region.                                                 *)
 (* ========================================================================= *)
 
 needs "arm_tools.ml";;
@@ -153,6 +155,8 @@ main:
   str x7, [x0, #48]
   str x11, [x0, #56]
   str x23, [x0, #64]
+  mov x5, #15
+  str x5, [x0]
 |};;
 
 let test_code = arm_assemble test_text;;
@@ -182,7 +186,7 @@ let test_safe = subst
   |> fun t -> list_mk_forall([`c:num`; `b:num`],t);;
 
 let TEST_COMPUTED =
-  ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) `b:num` size_tm;;
+  ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) `b:num`;;
 
 (* the placement chosen by the rule, and the results *)
 

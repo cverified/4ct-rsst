@@ -465,7 +465,8 @@ zeta/ (the user's request: a restricted C program for the
 first m bits of the imaginary part of the n-th zeta zero,
 fast with cc.py too, benchmark n = 10, m = 100): zeta.c (n, m
 in the initializer; result a[2] = bits before the point,
-a[10 + i] the bits, main 0 or an error code), driver.c (gcc
+a[10 + i] the bits, also a[8] = m + 1 and a[9] = e (a
+count-prefixed block for ARM_COMPUTE), main 0 or an error code), driver.c (gcc
 build, n and m from the command line), wrapper.s (dumps the
 result words), zbits.py, test.py (both builds against mpmath,
 41 cases), bench.py (all variants, see below).  Method:
@@ -701,13 +702,24 @@ regions inside [65536, 2^40], not overlapping).  The rule:
                       ARM_STEPS code c b size s s'
                       ==> ARM_HALTED code c s' \/
                           ?s''. ARM_STEP code c b size s' s''
-    ------------------------------------- ARM_COMPUTE outs lo len
+    ----------------------------------------- ARM_COMPUTE outs lo
     A, ARM_COMPUTATION |- ?s s'. ARM_INITIAL code c0 regs' data
       b0 size s /\ ARM_STEPS ... s s' /\ ARM_HALTED code c0 s' /\
-      ARM_REGS s' [i,v; ...] /\ ARM_WORDS s' lo' [w1; ...]
+      ARM_REGS s' [i,v; ...] /\ ARM_WORDS s' lo' [n; w1; ...; wn]
 
 regs and lo may mention c and b (numerals, +, *); regs', lo'
-their instances.  Native run: data at b0 = 4 MB, code at c0
+their instances.  The output in memory starts with a count: the
+word n at lo, then n words (the epilogue checks that they fit in
+the data region, else exit 4).  The first version took the
+length len as an argument; for NATIVE_CONV a count-prefixed
+variant ARM_COMPUTE_PREFIXED was added, and then (the user:
+"there are no existing users") it replaced the fixed-length
+rule under the name ARM_COMPUTE.  The callers were adapted:
+test.ml stores the count 15 at b, example.ml has the data
+[2; 5] (output [2; 5; 7]), reduce.ml requests the flag (output
+[0] on a normal halt), zeta.c/zeta64.c also write a[8] = m + 1,
+a[9] = e (cc_compute_words file 8 gives [m + 1; e; bits]).
+Native run: data at b0 = 4 MB, code at c0
 (64K-aligned, above the data), prologue at c0 - 4096 sets the
 registers and branches to c0, epilogue at c0 + 4 * LENGTH
 code saves the registers (tpidr_el0 as scratch for x0) and
@@ -742,7 +754,7 @@ loaded early (tools/holarm.sh) and late (repl session).
 hol/arm_tools.ml (untrusted): ARM_EVAL_CONV (computeLib, lazy
 conditionals; numeral arithmetic by NUM_*_CONV) and
 arm_assemble (GNU as + objcopy to instruction words).
-hol/test.ml: a program with every instruction form (133
+hol/test.ml: a program with every instruction form (135
 steps), the rule with the relocatable safety theorem assumed
 against step-by-step evaluation in the logic at the placement
 the rule chose: all 31 registers and 16 memory words agree;
@@ -801,8 +813,9 @@ proofs for the glue at each call; the theorems that are to be proved
 once (per program or in general) are postponed: they are hypotheses.
 The rule extension for output of unknown length was agreed by the user
 (I had proposed a register with the length; implemented as a count
-word at the start of the output block instead, ARM_COMPUTE_PREFIXED
-outs lo: easier from C, same idea).  Benchmarks (the four of the
+word at the start of the output block instead: easier from C, same
+idea; first as ARM_COMPUTE_PREFIXED next to the fixed-length rule, now
+the only ARM_COMPUTE outs lo).  Benchmarks (the four of the
 Candle compute paper: fact, primes_upto, rev_enum, Game of Life) are
 postponed until this is ready.
 - hol/native.ml (untrusted): type cv = Cnum num | Cpair cv cv; LIMBS,

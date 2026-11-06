@@ -13,7 +13,8 @@
 needs "arm_tools.ml";;
 
 (* mem[b + 16] := mem[b] + mem[b + 8] in x2, halt if that is below x1,       *)
-(* otherwise x2 - 1; x0 = b                                                  *)
+(* otherwise x2 - 1; x0 = b.  With the data [2; 5] the word at b is the      *)
+(* count of the output words after it: [2; 5; 7].                            *)
 
 let example_code = arm_assemble {|
   ldr x2, [x0]
@@ -108,11 +109,11 @@ let ARM_STEPS_STEP = prove
 
 let example_s0 =
   `ARM_STATE c (\i. if i = 0 then b else if i = 1 then 10 else 0)
-     F F (\a. if a = b then 3 else if a = b + 8 then 4 else 0)`;;
+     F F (\a. if a = b then 2 else if a = b + 8 then 5 else 0)`;;
 
 let EXAMPLE_INITIAL = prove
  (example_inst (subst [example_s0,`s:astate`]
-   `ARM_INITIAL code c [0,b; 1,10] [3; 4] b 3 s`),
+   `ARM_INITIAL code c [0,b; 1,10] [2; 5] b 3 s`),
   REWRITE_TAC[arm_def "ARM_INITIAL"; arm_def "ARM_REGS"; arm_def "ARM_WORDS";
               arm_def "ARM_PC"; arm_def "ARM_REG"; arm_def "ARM_MEM";
               LENGTH] THEN
@@ -132,7 +133,7 @@ let EXAMPLE_RESULT_ALL =
   let final = ARM_SYM_CONV example_rws example_place_thms
     (example_inst (subst [sn,`s':astate`]
       `ARM_HALTED code c s' /\ ARM_REGS s' [2,7] /\
-       ARM_WORDS s' b [3; 4; 7]`)) in
+       ARM_WORDS s' b [2; 5; 7]`)) in
   let th = CONJ EXAMPLE_INITIAL (CONJ steps_th (EQT_ELIM final)) in
   let th = EXISTS (mk_exists(`s':astate`,subst [`s':astate`,sn] (concl th)),
                    sn) th in
@@ -146,16 +147,16 @@ let EXAMPLE_RESULT_ALL =
 (* ------------------------------------------------------------------------- *)
 
 let example_hyps =
-  [`(r:num->num) 0 = b`; `(r:num->num) 1 = 10`; `(m:num->num) b = 3`;
-   `(m:num->num) (b + 8) = 4`];;
+  [`(r:num->num) 0 = b`; `(r:num->num) 1 = 10`; `(m:num->num) b = 2`;
+   `(m:num->num) (b + 8) = 5`];;
 
 let example_sym = `ARM_STATE c r z cf m`;;
 
 let EXAMPLE_INITIAL_FORM = prove
  (example_inst
-   `!s. ARM_INITIAL code c [0,b; 1,10] [3; 4] b 3 s
+   `!s. ARM_INITIAL code c [0,b; 1,10] [2; 5] b 3 s
         ==> ?r z cf m. s = ARM_STATE c r z cf m /\
-              r 0 = b /\ r 1 = 10 /\ m b = 3 /\ m (b + 8) = 4`,
+              r 0 = b /\ r 1 = 10 /\ m b = 2 /\ m (b + 8) = 5`,
   GEN_TAC THEN STRUCT_CASES_TAC (ISPEC `s:astate` (cases "astate")) THEN
   REWRITE_TAC[arm_def "ARM_INITIAL"; arm_def "ARM_REGS"; arm_def "ARM_WORDS";
               arm_def "ARM_PC"; arm_def "ARM_REG"; arm_def "ARM_MEM";
@@ -194,7 +195,7 @@ let EXAMPLE_SAFE =
   prove
    (example_inst
      `!c b. ARM_PLACE code 3 c b ==>
-      !s s'. ARM_INITIAL code c [0,b; 1,10] [3; 4] b 3 s /\
+      !s s'. ARM_INITIAL code c [0,b; 1,10] [2; 5] b 3 s /\
              ARM_STEPS code c b 3 s s'
              ==> ARM_HALTED code c s' \/ ?s''. ARM_STEP code c b 3 s' s''`,
     REPEAT GEN_TAC THEN DISCH_TAC THEN REPEAT GEN_TAC THEN
@@ -211,7 +212,7 @@ let EXAMPLE_SAFE =
 (* ------------------------------------------------------------------------- *)
 
 let EXAMPLE_COMPUTED =
-  time (ARM_COMPUTE EXAMPLE_SAFE `[2]` `b:num`) `3`;;
+  time (ARM_COMPUTE EXAMPLE_SAFE `[2]`) `b:num`;;
 
 let EXAMPLE_AGREES =
   let ini = fst (dest_conj (snd (strip_exists (concl EXAMPLE_COMPUTED)))) in
