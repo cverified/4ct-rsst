@@ -1,7 +1,9 @@
 /* The runtime of the programs that hol/native.ml generates from equations
    (C subset, 64-bit words; compiled by tools/cc.py together with the
    generated code, which supplies the array a).  The names G_... are
-   replaced by indices near the end of a (global variables: G_HP heap
+   replaced by indices in a[0 .. 63] (main moves the input up by 64 words
+   first; the indices are in reach of an immediate offset of ldr/str), the
+   global variables: G_HP heap
    pointer, G_LIM end of the current semispace, G_IP input position, G_SP
    and G_SSMAX top and high-water mark of the frame stack, G_GCLIM heap
    pointer that triggers a collection, G_SPACE and G_OTHER the starts of
@@ -20,10 +22,12 @@
        header 2^33 k + 2^32 + 2n
                        a closure (k its kind, n captured values)
    Garbage collection: copying (Cheney), between two semispaces.  The
-   roots are the frames of the generated functions, which keep every
-   value in their slots a[fp + i] (frame stack [G_SSBASE, G_SSEND)); the
-   collection runs only at the safe points of the generated code
-   (function entry, loop heads), when a[G_HP] > a[G_GCLIM], so the
+   roots are the frames of the generated functions (frame stack
+   [G_SSBASE, G_SSEND)), which keep every value live across a call in a
+   slot a[fp + i]; the other values are C variables, saved in slots around
+   the call of r_gc.  The collection runs only at the safe points of the
+   generated code (function entry or loop head, and after each call), when
+   a[G_HP] > a[G_GCLIM], so the
    runtime functions, which hold values in C variables, never see one.
    They allocate within the margin between G_GCLIM and G_LIM.  Every
    block has at least 2 words: a forwarded block gets the header 0 and the

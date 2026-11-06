@@ -911,6 +911,21 @@ let native_subst_ids table s =
   done;
   Buffer.contents b;;
 
+(* the identifiers in a line of C *)
+
+let native_ids s =
+  let n = String.length s in
+  let is_id c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c = '_' in
+  let rec go i acc =
+    if i >= n then acc else
+    if is_id s.[i] then
+      let j = ref i in
+      while !j < n && is_id s.[!j] do incr j done;
+      go !j (String.sub s i (!j - i) :: acc)
+    else go (i + 1) acc in
+  go 0 [];;
+
 let native_w62 = power_num (num 2) (num 62);;
 
 let native_word n = string_of_num (num 4 */ n +/ num 1);;
@@ -924,14 +939,16 @@ let native_clo_hdr k n =
   string_of_num (num k */ power_num (num 2) (num 33) +/
                  power_num (num 2) (num 32) +/ num (2 * n));;
 
-(* G_ARGS is the index of the extra arguments (beyond 4).  Every value     *)
-(* (parameters, variables, temporaries) lives in a slot a[fp + k] of the   *)
-(* frame of the function (the roots of the garbage collector); only raw    *)
-(* block indices between an allocation and the end of its initialization  *)
-(* are C variables.  Safe points (a collection if the heap is above        *)
-(* G_GCLIM): the entry (or the loop head for a self tail-recursive         *)
-(* function) and after each call, so that between two safe points only    *)
-(* the straight-line code of one function allocates.                       *)
+(* G_ARGS is the index of the extra arguments (beyond 4).  A value that  *)
+(* is live across a call lives in a slot a[fp + k] of the frame of the     *)
+(* function (the frames are the roots of the garbage collector); the other *)
+(* values (parameters, variables, temporaries) are C variables, saved in   *)
+(* slots around the call of r_gc at the safe points where they are live;  *)
+(* a function without the first kind pushes its frame only then.  Safe    *)
+(* points (a collection if the heap is above G_GCLIM): the entry (or the   *)
+(* loop head for a self tail-recursive function) and after each call, so   *)
+(* that between two safe points only the straight-line code of one        *)
+(* function allocates.                                                     *)
 
 let native_gen_fun f =
   let b = Buffer.create 4096 in
@@ -943,8 +960,7 @@ let native_gen_fun f =
     Buffer.add_string b s; Buffer.add_char b '\n' in
   let tmp () = let v = native_fresh "t" in locals := v :: !locals; v in
   let rawtmp () = let v = native_fresh "r" in raws := v :: !raws; v in
-  let safe () =
-    emit "if (a[G_HP] > a[G_GCLIM])"; incr ind; emit "r_gc();"; decr ind in
+  let safe () = emit "@SAFE" in
   let local v = if not (mem v !locals) then locals := v :: !locals in
   let self = f.nname and nparams = length f.nparams in
   let looped = ref false in
@@ -1003,13 +1019,52 @@ let native_gen_fun f =
                                    p (i + 1) (string_of_num l))) ls;
     emit (Printf.sprintf "%s = r_norm(%s, %d);" t p (length ls));
     t in
+  (* t = p(xs), with the cases of small numbers inline (values 4n + 1 are
+     canonical: a number < 2^62 or a constructor without arguments is never
+     equal to a block; x, y < 2^63 for a sum that stays below 2^62) *)
+  let is_lit x =
+    x <> "" && String.for_all (fun c -> '0' <= c && c <= '9') x in
+  let ifelse c th el =
+    emit ("if (" ^ c ^ ") {"); incr ind; List.iter emit th; decr ind;
+    emit "} else {"; incr ind; List.iter emit el; decr ind; emit "}" in
+  let small x y = "((" ^ x ^ " & " ^ y ^ " & 1) != 0)" in
+  let fast t p xs =
+    let set v = t ^ " = " ^ v ^ ";" in
+    let cmp op x y slow =
+      ifelse (small x y)
+        [Printf.sprintf "if (%s %s %s)" x op y; "  " ^ set "5";
+         "else"; "  " ^ set "1"]
+        [set slow] in
+    match p,xs with
+      "eq",[x;y] when is_lit x || is_lit y ->
+        ifelse (x ^ " == " ^ y) [set "5"] [set "1"]
+    | "eq",[x;y] ->
+        ifelse (x ^ " == " ^ y) [set "5"]
+          ["if (((" ^ x ^ " | " ^ y ^ ") & 3) != 0)"; "  " ^ set "1";
+           "else"; "  " ^ set (prim p xs)]
+    | "add",[x;y] ->
+        ifelse (small x y ^ " && ((" ^ x ^ " | " ^ y ^ ") >> 63) == 0")
+          [set (x ^ " + " ^ y ^ " - 1")] [set (prim p xs)]
+    | "suc",[x] ->
+        ifelse ("(" ^ x ^ " & 1) != 0 && (" ^ x ^ " >> 63) == 0")
+          [set (x ^ " + 4")] [set (prim p xs)]
+    | "sub",[x;y] ->
+        ifelse (small x y)
+          [Printf.sprintf "if (%s <= %s)" x y; "  " ^ set "1";
+           "else"; "  " ^ set (x ^ " - " ^ y ^ " + 1")]
+          [set (prim p xs)]
+    | "lt",[x;y] -> cmp "<" x y (prim p xs)
+    | "le",[x;y] -> cmp "<=" x y (prim p xs)
+    | "gt",[x;y] -> cmp ">" x y (prim p xs)
+    | "ge",[x;y] -> cmp ">=" x y (prim p xs)
+    | _ -> emit (set (prim p xs)) in
   let rec gexp e =
     match e with
       Evar x -> x
     | Elit n -> lit n
     | Eprim(p,args) ->
         let xs = map gexp args in
-        let t = tmp () in emit (t ^ " = " ^ prim p xs ^ ";"); t
+        let t = tmp () in fast t p xs; t
     | Ecall(g,args) ->
         let xs = map gexp args in
         let t = tmp () in
@@ -1023,9 +1078,9 @@ let native_gen_fun f =
         let t = tmp () in
         emit (Printf.sprintf "%s = r_apply(%s, %s);" t g x); safe (); t
     | Eif(c,x,y) ->
-        let c = gexp c in
+        let c = gcond c in
         let t = tmp () in
-        emit ("if (" ^ c ^ " == 5) {"); incr ind;
+        emit ("if (" ^ c ^ ") {"); incr ind;
         let x = gexp x in emit (t ^ " = " ^ x ^ ";");
         decr ind; emit "} else {"; incr ind;
         let y = gexp y in emit (t ^ " = " ^ y ^ ";");
@@ -1067,6 +1122,14 @@ let native_gen_fun f =
           decr ind; emit "}") cls;
         emit ("if (" ^ d ^ " == 0)"); incr ind; emit "halt(1);"; decr ind;
         t
+  (* a condition: a C expression that is true iff e is T *)
+  and gcond e =
+    match e with
+      Eprim("eq",[x;y]) ->
+        let x = gexp x in let y = gexp y in
+        if is_lit x || is_lit y then x ^ " == " ^ y else
+        let t = tmp () in fast t "eq" [x; y]; t ^ " == 5"
+    | _ -> gexp e ^ " == 5"
   (* a pattern that must match (otherwise halt 1) *)
   and bind v p =
     match p with
@@ -1095,7 +1158,7 @@ let native_gen_fun f =
     | Psuc p ->
         emit ("if (" ^ v ^ " == 1)"); incr ind; emit "halt(1);"; decr ind;
         let t = tmp () in
-        emit (Printf.sprintf "%s = r_sub(%s, 5);" t v);
+        fast t "sub" [v; "5"];
         bind t p
   (* a pattern that may fail: the code of k inside the test *)
   and test v p k =
@@ -1125,7 +1188,7 @@ let native_gen_fun f =
     | Psuc p ->
         emit ("if (" ^ v ^ " != 1) {"); incr ind;
         let t = tmp () in
-        emit (Printf.sprintf "%s = r_sub(%s, 5);" t v);
+        fast t "sub" [v; "5"];
         test t p k;
         decr ind; emit "}"
   and tests l k =
@@ -1135,8 +1198,8 @@ let native_gen_fun f =
   let rec gtail e =
     match e with
       Eif(c,x,y) ->
-        let c = gexp c in
-        emit ("if (" ^ c ^ " == 5) {"); incr ind; gtail x; decr ind;
+        let c = gcond c in
+        emit ("if (" ^ c ^ ") {"); incr ind; gtail x; decr ind;
         emit "}"; gtail y
     | Eand(x,y) -> gtail (Eif(x,y,Elit (num 0)))
     | Eor(x,y) -> gtail (Eif(x,Elit (num 1),y))
@@ -1159,44 +1222,101 @@ let native_gen_fun f =
     | _ -> let v = gexp e in emit "a[G_SP] = fp;"; emit ("return " ^ v ^ ";")
   in
   ind := 2;
+  safe ();
   List.iter (fun (ps,e) ->
     tests (zip f.nparams ps) (fun () -> gtail e)) f.nclauses;
   emit "halt(1);";
-  let slots = f.nparams @ rev !locals in
-  let nslots = length slots in
+  (* Values live across a call (the callee may collect) are kept in slots
+     of the frame (roots); the other locals and parameters are C variables,
+     saved in slots around r_gc at the safe points (@SAFE lines: the first
+     line, the entry or loop head, and the line after each call) where they
+     are live.  Liveness: the code has no backward jumps other than to the
+     loop head (a safe point; locals are assigned before they are used in
+     each iteration), so a local is live at line k if it is mentioned
+     before and after k; a parameter is live from the entry on. *)
+  let text = Buffer.contents b in
+  let text = String.sub text 0 (String.length text - 1) in
+  let lines = Array.of_list (String.split_on_char '\n' text) in
+  let first = Hashtbl.create 64 and last = Hashtbl.create 64 in
+  Array.iteri (fun i l ->
+    List.iter (fun w ->
+      if not (Hashtbl.mem first w) then Hashtbl.add first w i;
+      Hashtbl.replace last w i) (native_ids l)) lines;
+  List.iter (fun p -> Hashtbl.replace first p (-1)) f.nparams;
+  let is_safe l = String.trim l = "@SAFE" in
+  let safes = ref [] in
+  Array.iteri (fun i l -> if is_safe l then safes := i :: !safes) lines;
+  let calls = map (fun k -> k - 1) (filter (fun k -> k > 0) !safes) in
+  let live v k =
+    try Hashtbl.find first v < k && k < Hashtbl.find last v
+    with Not_found -> false in
+  let vars = f.nparams @ rev !locals in
+  let slotted,cvars =
+    partition (fun v -> exists (live v) calls) vars in
+  let nperm = length slotted in
+  let spill = ref [] in
+  let spill_slot v =
+    try assoc v !spill with Failure _ ->
+    let k = nperm + length !spill in spill := (v,k) :: !spill; k in
+  (* without values in slots across calls, the frame is pushed only for a
+     collection (lazy) *)
+  let lazy_frame = nperm = 0 in
+  let lvs = Array.mapi (fun k l ->
+    if is_safe l then filter (fun v -> live v k) cvars else []) lines in
+  Array.iter (List.iter (fun v -> ignore (spill_slot v))) lvs;
+  let nslots = nperm + length !spill in
+  let push pre =
+    [pre ^ "fp = a[G_SP];";
+     Printf.sprintf "%sif (fp + %d > a[G_SSMAX]) {" pre nslots;
+     Printf.sprintf "%s  if (fp + %d > G_SSEND)" pre nslots;
+     pre ^ "    halt(2);";
+     Printf.sprintf "%s  a[G_SSMAX] = fp + %d;" pre nslots;
+     pre ^ "}";
+     Printf.sprintf "%sa[G_SP] = fp + %d;" pre nslots] in
+  let out_lines = ref [] in
+  let add l = out_lines := l :: !out_lines in
+  Array.iteri (fun k l ->
+    if lazy_frame && String.trim l = "a[G_SP] = fp;" then () else
+    if not (is_safe l) then add l else begin
+      let pre = String.sub l 0 (String.index l '@') in
+      let lv = lvs.(k) in
+      add (pre ^ "if (a[G_HP] > a[G_GCLIM]) {");
+      if lazy_frame && lv <> [] then List.iter add (push (pre ^ "  "));
+      List.iter (fun v -> add (Printf.sprintf "%s  a[fp + %d] = %s;"
+                                 pre (spill_slot v) v)) lv;
+      add (pre ^ "  r_gc();");
+      List.iter (fun v -> add (Printf.sprintf "%s  %s = a[fp + %d];"
+                                 pre v (spill_slot v))) lv;
+      if lazy_frame && lv <> [] then add (pre ^ "  a[G_SP] = fp;");
+      add (pre ^ "}")
+    end) lines;
   let body = native_subst_ids
-    (List.mapi (fun k v -> v,Printf.sprintf "a[fp + %d]" k) slots)
-    (Buffer.contents b) in
+    (List.mapi (fun k v -> v,Printf.sprintf "a[fp + %d]" k) slotted)
+    (String.concat "\n" (rev !out_lines) ^ "\n") in
   let regs = map (fun i -> "q" ^ string_of_int i) (0--(min 4 nparams - 1)) in
   let out = Buffer.create 4096 in
   let line s = Buffer.add_string out s; Buffer.add_char out '\n' in
   line ("unsigned " ^ f.nname ^ "(" ^
         String.concat ", " (map (fun p -> "unsigned " ^ p) regs) ^ ")");
   line "{";
-  let decls = "fp" :: rev !raws in
+  let decls = "fp" :: rev !raws @ cvars in
   let rec chunks l = if l = [] then [] else
     let k = min 8 (length l) in
     let h,t = chop_list k l in h :: chunks t in
   List.iter (fun c -> line ("  unsigned " ^ String.concat ", " c ^ ";"))
     (chunks decls);
-  line "  fp = a[G_SP];";
-  line (Printf.sprintf "  if (fp + %d > a[G_SSMAX]) {" nslots);
-  line (Printf.sprintf "    if (fp + %d > G_SSEND)" nslots);
-  line "      halt(2);";
-  line (Printf.sprintf "    a[G_SSMAX] = fp + %d;" nslots);
-  line "  }";
-  line (Printf.sprintf "  a[G_SP] = fp + %d;" nslots);
-  List.iteri (fun i r -> line (Printf.sprintf "  a[fp + %d] = %s;" i r)) regs;
-  for i = 4 to nparams - 1 do
-    line (Printf.sprintf "  a[fp + %d] = a[G_ARGS + %d];" i (i - 4))
-  done;
+  if not lazy_frame then List.iter line (push "  ");
+  List.iteri (fun i p ->
+    let src = if i < 4 then "q" ^ string_of_int i
+              else Printf.sprintf "a[G_ARGS + %d]" (i - 4) in
+    let dst = try Printf.sprintf "a[fp + %d]" (index p slotted)
+              with Failure _ -> p in
+    line (Printf.sprintf "  %s = %s;" dst src)) f.nparams;
   if !looped then begin
     line "  while (1) {";
-    line "    if (a[G_HP] > a[G_GCLIM])\n      r_gc();";
     Buffer.add_string out body;
     line "  }"
   end else begin
-    line ("  if (a[G_HP] > a[G_GCLIM])\n    r_gc();");
     (* the body without the loop, one level less indented *)
     List.iter (fun l -> if String.length l >= 2 then
                           line (String.sub l 2 (String.length l - 2))
@@ -1227,33 +1347,37 @@ let native_gen_apply () =
   line "  unsigned p, id, q;";
   line "  p = c >> 2;";
   line "  id = a[p] >> 33;";
-  List.iter (fun ((target,m,arity),id) ->
-    line (Printf.sprintf "  if (id == %d) {" id);
+  (* the cases, found by binary search on the kind *)
+  let ind = ref 1 in
+  let line s = line (String.make (2 * !ind) ' ' ^ s) in
+  let case ((target,m,arity),id) =
+    line (Printf.sprintf "if (id == %d) {" id);
+    incr ind;
     let fields = map (fun i -> Printf.sprintf "a[p + %d]" (i + 1))
                    (0--(m - 1)) @ ["x"] in
     if m + 1 < arity then begin
       let id' = assoc (target,m + 1,arity) !native_closures in
-      line (Printf.sprintf "    q = r_alloc(%d);" (m + 2));
-      line (Printf.sprintf "    a[q] = %s;" (native_clo_hdr id' (m + 1)));
-      List.iteri (fun i f -> line (Printf.sprintf "    a[q + %d] = %s;"
+      line (Printf.sprintf "q = r_alloc(%d);" (m + 2));
+      line (Printf.sprintf "a[q] = %s;" (native_clo_hdr id' (m + 1)));
+      List.iteri (fun i f -> line (Printf.sprintf "a[q + %d] = %s;"
                                      (i + 1) f)) fields;
-      line "    return q << 2;"
+      line "return q << 2;"
     end else begin
       match target with
         Tfun f ->
           let fa = Array.of_list fields in
           for i = 4 to Array.length fa - 1 do
-            line (Printf.sprintf "    a[G_ARGS + %d] = %s;" (i - 4) fa.(i))
+            line (Printf.sprintf "a[G_ARGS + %d] = %s;" (i - 4) fa.(i))
           done;
-          line (Printf.sprintf "    return %s(%s);" f
+          line (Printf.sprintf "return %s(%s);" f
                   (String.concat ", " (Array.to_list (Array.sub fa 0
                      (min 4 (Array.length fa))))))
       | Tcon k ->
-          line (Printf.sprintf "    q = r_alloc(%d);" (arity + 1));
-          line (Printf.sprintf "    a[q] = %s;" (native_hdr k arity));
-          List.iteri (fun i f -> line (Printf.sprintf "    a[q + %d] = %s;"
+          line (Printf.sprintf "q = r_alloc(%d);" (arity + 1));
+          line (Printf.sprintf "a[q] = %s;" (native_hdr k arity));
+          List.iteri (fun i f -> line (Printf.sprintf "a[q + %d] = %s;"
                                          (i + 1) f)) fields;
-          line "    return q << 2;"
+          line "return q << 2;"
       | Tprim p ->
           let call = match p,fields with
               "fst",[x] -> "a[(" ^ x ^ " >> 2) + 1]"
@@ -1275,11 +1399,22 @@ let native_gen_apply () =
                   | "ge",[x;y] -> "r_le(" ^ y ^ ", " ^ x ^ ")"
                   | "suc",[x] -> "r_add(" ^ x ^ ", 5)"
                   | _ -> failwith "native_gen_apply" in
-          line ("    return " ^ call ^ ";")
+          line ("return " ^ call ^ ";")
     end;
-    line "  }") (rev !native_closures);
-  line "  halt(3);";
-  line "  return 0;";
+    decr ind;
+    line "}" in
+  let rec search l =
+    let n = length l in
+    if n <= 3 then List.iter case l else
+    let l1,l2 = chop_list (n / 2) l in
+    line (Printf.sprintf "if (id < %d) {" (snd (hd l2)));
+    incr ind; search l1; decr ind;
+    line "}";
+    search l2 in
+  search (sort (fun (_,i) (_,j) -> i < j) !native_closures);
+  line "halt(3);";
+  line "return 0;";
+  ind := 0;
   line "}";
   Buffer.contents b;;
 
@@ -1397,6 +1532,303 @@ let native_read_file f =
   let s = really_input_string c (in_channel_length c) in
   close_in c; s;;
 
+(* Inlining (one round): a call of a function with one clause, parameters,
+   a small body and no call of itself becomes its body, the arguments bound
+   by lets first (as for the call) and then matched against the patterns
+   (Ematch halts with 1 if they do not match, like the function). *)
+
+let native_inline_size = ref 24;;
+
+let rec native_size e =
+  match e with
+    Evar _ | Elit _ -> 1
+  | Ecall(_,l) | Eprim(_,l) | Econ(_,l) | Eclo(_,l) ->
+      itlist (fun x n -> native_size x + n) l 1
+  | Eif(x,y,z) -> 1 + native_size x + native_size y + native_size z
+  | Eand(x,y) | Eor(x,y) | Eimp(x,y) | Eapp(x,y) | Elet(_,x,y)
+  | Ematch(x,_,y) -> 1 + native_size x + native_size y
+  | Ecase(x,cls) ->
+      itlist (fun (_,e) n -> native_size e + n) cls (1 + native_size x);;
+
+let rec native_calls g e =
+  match e with
+    Evar _ | Elit _ -> false
+  | Ecall(h,l) -> h = g || exists (native_calls g) l
+  | Eprim(_,l) | Econ(_,l) | Eclo(_,l) -> exists (native_calls g) l
+  | Eif(x,y,z) -> native_calls g x || native_calls g y || native_calls g z
+  | Eand(x,y) | Eor(x,y) | Eimp(x,y) | Eapp(x,y) | Elet(_,x,y)
+  | Ematch(x,_,y) -> native_calls g x || native_calls g y
+  | Ecase(x,cls) ->
+      native_calls g x || exists (fun (_,e) -> native_calls g e) cls;;
+
+(* fresh names for the variables bound in patterns *)
+
+let rec native_rename_pat env p =
+  match p with
+    Pvar x -> let x' = native_fresh "i" in Pvar x',(x,x')::env
+  | Plit _ -> p,env
+  | Pcon(k,ps) ->
+      let ps,env = native_rename_pats env ps in Pcon(k,ps),env
+  | Ppair(p,q) ->
+      let p,env = native_rename_pat env p in
+      let q,env = native_rename_pat env q in Ppair(p,q),env
+  | Psuc p -> let p,env = native_rename_pat env p in Psuc p,env
+and native_rename_pats env ps =
+  match ps with
+    [] -> [],env
+  | p::ps -> let p,env = native_rename_pat env p in
+             let ps,env = native_rename_pats env ps in p::ps,env;;
+
+let rec native_rename env e =
+  let r = native_rename env in
+  match e with
+    Evar x -> (try Evar (assoc x env) with Failure _ -> e)
+  | Elit _ -> e
+  | Ecall(g,l) -> Ecall(g,map r l)
+  | Eprim(p,l) -> Eprim(p,map r l)
+  | Econ(k,l) -> Econ(k,map r l)
+  | Eclo(k,l) -> Eclo(k,map r l)
+  | Eif(x,y,z) -> Eif(r x,r y,r z)
+  | Eand(x,y) -> Eand(r x,r y)
+  | Eor(x,y) -> Eor(r x,r y)
+  | Eimp(x,y) -> Eimp(r x,r y)
+  | Eapp(x,y) -> Eapp(r x,r y)
+  | Elet(x,y,z) ->
+      let x' = native_fresh "i" in Elet(x',r y,native_rename ((x,x')::env) z)
+  | Ematch(x,p,y) ->
+      let p,env' = native_rename_pat env p in
+      Ematch(r x,p,native_rename env' y)
+  | Ecase(x,cls) ->
+      Ecase(r x,map (fun (p,e) -> let p,env' = native_rename_pat env p in
+                                  p,native_rename env' e) cls);;
+
+let native_inline funs =
+  let small = filter (fun (c,f) ->
+    c <> "entry" && f.nparams <> [] &&
+    (match f.nclauses with
+       [_,e] -> native_size e <= !native_inline_size && not (native_calls c e)
+     | _ -> false)) funs in
+  let expand g args =
+    let f = assoc g small in
+    let ps,e = hd f.nclauses in
+    let ps,env = native_rename_pats [] ps in
+    let e = native_rename env e in
+    let xs = map (fun p -> match p with Pvar x -> x
+                                      | _ -> native_fresh "i") ps in
+    let body = itlist2 (fun x p b -> match p with
+                                       Pvar _ -> b
+                                     | _ -> Ematch(Evar x,p,b)) xs ps e in
+    itlist2 (fun x a b -> Elet(x,a,b)) xs args body in
+  let rec tr e =
+    match e with
+      Evar _ | Elit _ -> e
+    | Ecall(g,l) ->
+        let l = map tr l in
+        if can (assoc g) small &&
+           length l = length (assoc g small).nparams
+        then expand g l else Ecall(g,l)
+    | Eprim(p,l) -> Eprim(p,map tr l)
+    | Econ(k,l) -> Econ(k,map tr l)
+    | Eclo(k,l) -> Eclo(k,map tr l)
+    | Eif(x,y,z) -> Eif(tr x,tr y,tr z)
+    | Eand(x,y) -> Eand(tr x,tr y)
+    | Eor(x,y) -> Eor(tr x,tr y)
+    | Eimp(x,y) -> Eimp(tr x,tr y)
+    | Eapp(x,y) -> Eapp(tr x,tr y)
+    | Elet(x,y,z) -> Elet(x,tr y,tr z)
+    | Ematch(x,p,y) -> Ematch(tr x,p,tr y)
+    | Ecase(x,cls) -> Ecase(tr x,map (fun (p,e) -> p,tr e) cls) in
+  map (fun (c,f) ->
+    c,{ f with nclauses = map (fun (ps,e) -> ps,tr e) f.nclauses }) funs;;
+
+(* Specialization: a call g a1 .. an with a closure literal ai (a lambda or
+   a partial application, possibly capturing closure literals itself) where
+   every clause of g has a variable v at position i that is only applied
+   (v x1 .. xk) or passed on at position i of a call of g itself: g is
+   copied to a function g_sN without that parameter and with parameters for
+   the leaves of the literal (its captured values that are not closure
+   literals), in which v is the literal again.  An application of a closure
+   literal that gets all its arguments is a direct call (or constructor or
+   primitive); a let-bound closure literal whose leaves are variables or
+   numerals is substituted.  This saves the closures and r_apply in the
+   higher-order functions on lists.  Specialization and inlining alternate
+   (inlining makes new applications of closure literals). *)
+
+let native_spec_limit = ref 400;;
+
+let native_specialize funs =
+  let funs = ref funs in
+  let cache = ref [] in
+  let count = ref 0 in
+  let info id = fst (find (fun (_,j) -> j = id) !native_closures) in
+  let rec spine e =
+    match e with
+      Eapp(f,x) -> let h,l = spine f in h,l @ [x]
+    | _ -> e,[] in
+  let rec remove i l = match l with
+      [] -> []
+    | x::t -> if i = 0 then t else x :: remove (i - 1) t in
+  (* the shape of a closure literal (leaves Evar "") and its leaves *)
+  let rec abstract e =
+    match e with
+      Eclo(id,caps) ->
+        let l = map abstract caps in
+        Eclo(id,map fst l),flat (map snd l)
+    | _ -> Evar "",[e] in
+  let fill shape vs =
+    let vs = ref vs in
+    let rec go e = match e with
+        Eclo(id,caps) -> Eclo(id,map go caps)
+      | _ -> let v = hd !vs in vs := tl !vs; v in
+    go shape in
+  let rec subst x c e =
+    let r = subst x c in
+    match e with
+      Evar y -> if y = x then c else e
+    | Elit _ -> e
+    | Ecall(g,l) -> Ecall(g,map r l)
+    | Eprim(p,l) -> Eprim(p,map r l)
+    | Econ(k,l) -> Econ(k,map r l)
+    | Eclo(k,l) -> Eclo(k,map r l)
+    | Eif(x,y,z) -> Eif(r x,r y,r z)
+    | Eand(x,y) -> Eand(r x,r y)
+    | Eor(x,y) -> Eor(r x,r y)
+    | Eimp(x,y) -> Eimp(r x,r y)
+    | Eapp(x,y) -> Eapp(r x,r y)
+    | Elet(y,a,b) -> Elet(y,r a,r b)
+    | Ematch(a,p,b) -> Ematch(r a,p,r b)
+    | Ecase(a,cls) -> Ecase(r a,map (fun (p,e) -> p,r e) cls) in
+  (* the uses of v in e (a clause of g, n parameters) allow position i *)
+  let rec uses_ok g n i v e =
+    let chk = uses_ok g n i v in
+    match e with
+      Evar x -> x <> v
+    | Elit _ -> true
+    | Eapp _ ->
+        let h,l = spine e in
+        (h = Evar v || chk h) && forall chk l
+    | Ecall(h,l) when h = g && length l = n ->
+        forall (fun (j,a) -> (j = i && a = Evar v) || chk a)
+          (zip (0--(n - 1)) l)
+    | Ecall(_,l) | Eprim(_,l) | Econ(_,l) | Eclo(_,l) -> forall chk l
+    | Eif(x,y,z) -> chk x && chk y && chk z
+    | Eand(x,y) | Eor(x,y) | Eimp(x,y) | Elet(_,x,y) | Ematch(x,_,y) ->
+        chk x && chk y
+    | Ecase(x,cls) -> chk x && forall (fun (_,e) -> chk e) cls in
+  let ok g i =
+    try
+      let f = assoc g !funs in
+      let n = length f.nparams in
+      i < n &&
+      forall (fun (ps,e) -> match el i ps with
+                              Pvar v -> uses_ok g n i v e
+                            | _ -> false) f.nclauses
+    with Failure _ -> false in
+  (* a closure literal applied to l *)
+  let apply_lit c l =
+    match c with
+      Eclo(id,caps) ->
+        let target,m,arity = info id in
+        if m + length l >= arity then
+          let first,rest = chop_list (arity - m) l in
+          let args = caps @ first in
+          let e = match target with
+              Tfun f -> Ecall(f,args)
+            | Tcon k -> Econ(k,args)
+            | Tprim p -> Eprim(p,args) in
+          itlist (fun a f -> Eapp(f,a)) (rev rest) e
+        else itlist (fun a f -> Eapp(f,a)) (rev l) c
+    | _ -> failwith "apply_lit" in
+  let queue = ref (map fst !funs) in
+  let rec spec g i shape m =
+    try assoc (g,i,shape) !cache with Failure _ ->
+    incr count; incr native_counter;
+    let name = g ^ "_s" ^ string_of_int !native_counter in
+    cache := ((g,i,shape),name) :: !cache;
+    let f = assoc g !funs in
+    let n = length f.nparams in
+    let cps = map (fun _ -> native_fresh "c") (1--m) in
+    let clause (ps,e) =
+      let v = match el i ps with Pvar v -> v | _ -> failwith "spec" in
+      let cs = map (fun _ -> native_fresh "c") (1--m) in
+      let cv = map (fun c -> Evar c) cs in
+      let lit = fill shape cv in
+      let rec sub e =
+        match e with
+          Evar _ | Elit _ -> e
+        | Eapp _ when fst (spine e) = Evar v ->
+            apply_lit lit (map sub (snd (spine e)))
+        | Ecall(h,l) when h = g && length l = n && el i l = Evar v ->
+            Ecall(name,remove i (map sub l) @ cv)
+        | Ecall(h,l) -> Ecall(h,map sub l)
+        | Eprim(p,l) -> Eprim(p,map sub l)
+        | Econ(k,l) -> Econ(k,map sub l)
+        | Eclo(k,l) -> Eclo(k,map sub l)
+        | Eif(x,y,z) -> Eif(sub x,sub y,sub z)
+        | Eand(x,y) -> Eand(sub x,sub y)
+        | Eor(x,y) -> Eor(sub x,sub y)
+        | Eimp(x,y) -> Eimp(sub x,sub y)
+        | Eapp(x,y) -> Eapp(sub x,sub y)
+        | Elet(x,y,z) -> Elet(x,sub y,sub z)
+        | Ematch(x,p,y) -> Ematch(sub x,p,sub y)
+        | Ecase(x,cls) -> Ecase(sub x,map (fun (p,e) -> p,sub e) cls) in
+      remove i ps @ map (fun c -> Pvar c) cs,sub e in
+    let f' = { nname = name; nparams = remove i f.nparams @ cps;
+               nclauses = map clause f.nclauses } in
+    funs := !funs @ [name,f'];
+    queue := name :: !queue;
+    name
+  and rewrite e =
+    match e with
+      Evar _ | Elit _ -> e
+    | Ecall(g,l) ->
+        let l = map rewrite l in
+        let rec first j l' = match l' with
+            [] -> None
+          | (Eclo(_,_) as c)::t when ok g j -> Some (j,c)
+          | _::t -> first (j + 1) t in
+        (match (if !count < !native_spec_limit then first 0 l else None) with
+           Some (j,c) ->
+             let shape,leaves = abstract c in
+             rewrite (Ecall(spec g j shape (length leaves),
+                            remove j l @ leaves))
+         | None -> Ecall(g,l))
+    | Eapp _ when (match fst (spine e) with Eclo(_,_) -> true
+                                          | _ -> false) ->
+        let h,l = spine e in
+        let h = rewrite h and l = map rewrite l in
+        let e' = apply_lit h l in
+        (match fst (spine e') with
+           Eclo(_,_) -> e'
+         | _ -> rewrite e')
+    | Eprim(p,l) -> Eprim(p,map rewrite l)
+    | Econ(k,l) -> Econ(k,map rewrite l)
+    | Eclo(k,l) -> Eclo(k,map rewrite l)
+    | Eif(x,y,z) -> Eif(rewrite x,rewrite y,rewrite z)
+    | Eand(x,y) -> Eand(rewrite x,rewrite y)
+    | Eor(x,y) -> Eor(rewrite x,rewrite y)
+    | Eimp(x,y) -> Eimp(rewrite x,rewrite y)
+    | Eapp(x,y) -> Eapp(rewrite x,rewrite y)
+    | Elet(x,y,z) ->
+        let y = rewrite y in
+        (match y with
+           Eclo(_,_) when forall (fun l -> match l with
+                                     Evar _ | Elit _ -> true
+                                   | _ -> false) (snd (abstract y)) ->
+             rewrite (subst x y z)
+         | _ -> Elet(x,y,rewrite z))
+    | Ematch(x,p,y) -> Ematch(rewrite x,p,rewrite y)
+    | Ecase(x,cls) -> Ecase(rewrite x,map (fun (p,e) -> p,rewrite e) cls) in
+  while !queue <> [] do
+    let g = hd !queue in
+    queue := tl !queue;
+    let f = assoc g !funs in
+    let f' = { f with nclauses =
+                 map (fun (ps,e) -> ps,rewrite e) f.nclauses } in
+    funs := map (fun (c,h) -> if c = g then c,f' else c,h) !funs
+  done;
+  !funs;;
+
 type nprog = { pcode : term; psize : term; pvars : term list;
                pinp : term; penc : term; pasm : term; pinj : term;
                plen : thm; pplace : (term * term * thm) list ref };;
@@ -1423,7 +1855,8 @@ let native_compile eqs vars t0 =
   let fe = { nname = entry; nparams = params;
              nclauses = [map (fun (_,c) -> Pvar c) env,e] } in
   native_funs := (entry,fe) :: !native_funs;
-  let funs = rev !native_funs in
+  let funs = native_specialize (native_inline (native_specialize
+               (native_inline (native_specialize (rev !native_funs))))) in
   (* constants without arguments are evaluated once: their values are in    *)
   (* cells at the bottom of the frame stack (roots of the collector, 0 until *)
   (* computed)                                                               *)
@@ -1439,10 +1872,10 @@ let native_compile eqs vars t0 =
     with Failure _ -> native_gen_fun f in
   let rty = type_of t0 in
   let io,ioname = native_gen_io (rty :: map type_of vars) in
-  (* the array: input, the two semispaces, the frame stack, the globals *)
+  (* the array: the globals, input, the two semispaces, the frame stack *)
   let h = !native_heap in
-  let g = h - 64 in
-  let ssbase = g - !native_frames in
+  let g = 0 in
+  let ssbase = h - !native_frames in
   let table = ["G_HP",string_of_int g; "G_LIM",string_of_int (g + 1);
                "G_IP",string_of_int (g + 2); "G_SP",string_of_int (g + 3);
                "G_SSMAX",string_of_int (g + 4);
@@ -1451,7 +1884,7 @@ let native_compile eqs vars t0 =
                "G_OTHER",string_of_int (g + 7);
                "G_SEMI",string_of_int (g + 8);
                "G_ARGS",string_of_int (g + 16);
-               "G_SSBASE",string_of_int ssbase; "G_SSEND",string_of_int g]
+               "G_SSBASE",string_of_int ssbase; "G_SSEND",string_of_int h]
   in
   let rt = native_read_file (Filename.concat !native_root
                                "hol/native_runtime.c") in
@@ -1463,7 +1896,14 @@ let native_compile eqs vars t0 =
     line "{";
     line ("  unsigned m_r, m_o, m_n, m_i, m_s" ^
           String.concat "" (map (fun x -> ", " ^ x) xs) ^ ";");
+    (* the globals at a[0 .. 63] (in reach of an immediate offset), so the
+       input moves up by 64 words *)
     line "  m_i = r_inlen();";
+    line "  if (m_i > G_SSBASE - 64 - 4)";
+    line "    halt(2);";
+    line "  for (m_n = m_i; m_n > 0; m_n--)";
+    line "    a[m_n + 63] = a[m_n - 1];";
+    line "  m_i = m_i + 64;";
     line "  m_s = (G_SSBASE - m_i) >> 1;";
     line "  a[G_SEMI] = m_s;";
     line "  a[G_SPACE] = m_i;";
@@ -1473,7 +1913,7 @@ let native_compile eqs vars t0 =
     line "  a[G_GCLIM] = m_i + m_s - (m_s >> 2);";
     line (Printf.sprintf "  a[G_SP] = G_SSBASE + %d;" ncaf);
     line (Printf.sprintf "  a[G_SSMAX] = G_SSBASE + %d;" ncaf);
-    line "  a[G_IP] = 0;";
+    line "  a[G_IP] = 64;";
     let n = length vars in
     List.iteri (fun i (x,v) ->
       if i < n - 1 then line "  r_in();";
@@ -1604,7 +2044,10 @@ let native_errors =
   [1,"no equation matches"; 2,"out of memory"; 3,"bad closure";
    5,"bad input"; 98,"stack overflow"];;
 
-let native_times = ref (0.0,0.0,0.0);;
+(* the times of the last call: compiling (0 if cached), the conversions of
+   the input, the rule (with the native run), the rest of the glue *)
+
+let native_times = ref (0.0,0.0,0.0,0.0);;
 
 let NATIVE_CONV eqs tm =
   if frees tm <> [] then failwith "NATIVE_CONV: free variables" else
@@ -1624,6 +2067,7 @@ let NATIVE_CONV eqs tm =
   let th_in = TRANS (AP_TERM native_t_ser th_cv)
                 (native_ser (rand (concl th_cv))) in
   let dlist = rand (concl th_in) in
+  let tb' = Unix.gettimeofday () in
   let th_ok = EQ_MP (native_def ARM_CODE_OK [code; size; inp; outp])
                 (SPECL datas (ASSUME prog.pasm)) in
   let safe = EQ_MP (AP_TERM (list_mk_comb(native_t_safe,[code; size])) th_in)
@@ -1665,5 +2109,5 @@ let NATIVE_CONV eqs tm =
   let th = MP (SPECL [tm; v] (ASSUME prog.pinj))
               (TRANS th_eq (SYM th_out)) in
   let td = Unix.gettimeofday () in
-  native_times := (tb -. ta,tc -. tb,td -. tc);
+  native_times := (tb -. ta,tb' -. tb,tc -. tb',td -. tc);
   th;;

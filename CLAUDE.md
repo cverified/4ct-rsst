@@ -891,3 +891,43 @@ postponed until this is ready.
   options, pairs, laziness, lists, lambdas, closures, partial
   application, 7 arguments, mutual recursion, strings, failures;
   native_test_ok.
+
+# The Flyspeck-Tame benchmark
+
+The user's suggestion (2026-11-06): benchmark NATIVE_CONV on the tame
+graph computation of the AFP entry Flyspeck-Tame (Bauer, Nipkow): for p =
+0..3, samet (tameEnumFilter p) Arch (enumerate the tame graphs with a
+p+3-gon seed modulo isomorphism, compare with the archive Tri, Quad,
+Pent, Hex).  The user: Isabelle is a memory hog, only run what is needed
+to see the code equations; do not use Isabelle's generated SML (our own
+infrastructure is to deal with the equations); no proofs in the port
+(CHEAT_TAC), it is only about performance.
+- Isabelle2025-2 is in /usr/local/src/Isabelle2025-2 (not on PATH), the
+  AFP in /usr/local/src/afp-2026-05-13; HOL is built, HOL-Library not.
+- tame/: Tame_Export.thy (imports only ArchCompAux, no proof theories;
+  the interpretation of ArchCompProps with sorry; writes the code
+  equations of tameEnumFilter, samet, pre_iso_test to code_thms.txt, as
+  code_thms prints them, and export_code to build/tame/code), ROOT
+  (session Tame_Export = HOL, theories of HOL-Library, Flyspeck-Tame,
+  Trie loaded as needed), Makefile (`make -C tame export`, about 1 min,
+  poly 1.9 GB + java 1.4 GB; the build in its own process group, which
+  watch.sh kills when available memory drops below 700 MB).  My first
+  watchdog killed by name (pkill -f/-x) and quit other programs of the
+  user: never again.  211 constants, 1186 lines.
+- hol/tame.ml: the equations in HOL Light (tame_def: the new names parsed
+  as variables, types by inference, new_constant, CHEAT_TAC): types
+  facetype, face, graph, trie (nested), iarray; case constants
+  case_list, case_option; nat as num; MAP/FILTER/APPEND/HD for map,
+  filter, @, hd; rev, enum, minimal clash with HOL Light (irev, ienum,
+  iminimal); tame_eqs; tame_archive "Tri" etc. reads the archive files.
+- Compiler extensions for it: case constants (equations c f1..fn p =
+  fi ys) compiled to lazy matches (Ecase), constants without arguments
+  evaluated once (cells at the bottom of the frame stack, roots), nested
+  datatypes (constructors of the type of the first clause), applied
+  paired lambdas; glue: iterative LENGTH conversion and SUBS_CONV instead
+  of a rewrite in native_place (the code list has 31905 words; a term net
+  of LENGTH code overflowed the stack).
+- Results (one compiled program for all p: p and the archive are data;
+  times: compile, native run, glue):
+    p = 0 Tri:  30.8 s (1.1 + 27.9 + 0.3), |- samet (tameEnumFilter 0)
+                Tri <=> T
