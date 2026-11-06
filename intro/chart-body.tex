@@ -160,6 +160,19 @@ make; make run; make test     # the samples
 With an immediate, \verb|n| is not \verb|xzr|, and \verb|d| is only
 \verb|xzr| for \verb|adds|/\verb|subs| (as in \verb|cmp|, \verb|cmn|).
 
+\smallskip
+All forms of addition and subtraction:
+
+\begin{tabular}{@{}p{0.2\linewidth}p{0.27\linewidth}p{0.27\linewidth}%
+p{0.14\linewidth}@{}}
+& \verb|n, #i| & \verb|n, m| & \verb|n, m|${}+\mathrm{C}$ \\
+\verb|d| $:=$ & \verb|add|, \verb|sub| & \verb|add|, \verb|sub| &
+  \verb|adc| \\
+\verb|d| $:=$, Z, C & \verb|adds|, \verb|subs| & \verb|adds|, \verb|subs|
+  & \verb|adcs| \\
+Z, C only & \verb|cmn|, \verb|cmp| & \verb|cmn|, \verb|cmp| &
+\end{tabular}
+
 \chartsection{Logic}\chartlabel{s:logic}
 
 \begin{tabular}{@{}p{0.39\linewidth}p{0.57\linewidth}@{}}
