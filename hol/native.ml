@@ -810,6 +810,25 @@ and native_gabs env tm =
 (* The intermediate language to the C subset.                                *)
 (* ------------------------------------------------------------------------- *)
 
+(* replace the identifiers in a string *)
+
+let native_subst_ids table s =
+  let n = String.length s in
+  let b = Buffer.create n in
+  let is_id c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c = '_' in
+  let i = ref 0 in
+  while !i < n do
+    if is_id s.[!i] then begin
+      let j = ref !i in
+      while !j < n && is_id s.[!j] do incr j done;
+      let w = String.sub s !i (!j - !i) in
+      Buffer.add_string b (try assoc w table with Failure _ -> w);
+      i := !j
+    end else (Buffer.add_char b s.[!i]; incr i)
+  done;
+  Buffer.contents b;;
+
 let native_w62 = power_num (num 2) (num 62);;
 
 let native_word n = string_of_num (num 4 */ n +/ num 1);;
@@ -823,16 +842,27 @@ let native_clo_hdr k n =
   string_of_num (num k */ power_num (num 2) (num 33) +/
                  power_num (num 2) (num 32) +/ num (2 * n));;
 
-(* G_ARGS is the index of the extra arguments (beyond 4) *)
+(* G_ARGS is the index of the extra arguments (beyond 4).  Every value     *)
+(* (parameters, variables, temporaries) lives in a slot a[fp + k] of the   *)
+(* frame of the function (the roots of the garbage collector); only raw    *)
+(* block indices between an allocation and the end of its initialization  *)
+(* are C variables.  Safe points (a collection if the heap is above        *)
+(* G_GCLIM): the entry (or the loop head for a self tail-recursive         *)
+(* function) and after each call, so that between two safe points only    *)
+(* the straight-line code of one function allocates.                       *)
 
 let native_gen_fun f =
   let b = Buffer.create 4096 in
   let locals = ref [] in
+  let raws = ref [] in
   let ind = ref 1 in
   let emit s =
     Buffer.add_string b (String.make (2 * !ind) ' ');
     Buffer.add_string b s; Buffer.add_char b '\n' in
   let tmp () = let v = native_fresh "t" in locals := v :: !locals; v in
+  let rawtmp () = let v = native_fresh "r" in raws := v :: !raws; v in
+  let safe () =
+    emit "if (a[G_HP] > a[G_GCLIM])"; incr ind; emit "r_gc();"; decr ind in
   let local v = if not (mem v !locals) then locals := v :: !locals in
   let self = f.nname and nparams = length f.nparams in
   let looped = ref false in
@@ -872,8 +902,8 @@ let native_gen_fun f =
     | "imp",[x;y] -> "r_imp(" ^ x ^ ", " ^ y ^ ")"
     | _ -> failwith ("native: primitive " ^ p) in
   let block hdr xs =
-    let p = tmp () and t = tmp () in
-    emit (Printf.sprintf "%s = r_alloc(%d);" p (length xs + 1));
+    let p = rawtmp () and t = tmp () in
+    emit (Printf.sprintf "%s = r_alloc(%d);" p (max 2 (length xs + 1)));
     emit (Printf.sprintf "a[%s] = %s;" p hdr);
     List.iteri (fun i x -> emit (Printf.sprintf "a[%s + %d] = %s;"
                                    p (i + 1) x)) xs;
@@ -885,7 +915,7 @@ let native_gen_fun f =
     let rec limbs n = if n =/ num 0 then [] else
                       mod_num n w64 :: limbs (quo_num n w64) in
     let ls = limbs n in
-    let p = tmp () and t = tmp () in
+    let p = rawtmp () and t = tmp () in
     emit (Printf.sprintf "%s = r_alloc(%d);" p (length ls + 1));
     List.iteri (fun i l -> emit (Printf.sprintf "a[%s + %d] = %s;"
                                    p (i + 1) (string_of_num l))) ls;
@@ -902,14 +932,14 @@ let native_gen_fun f =
         let xs = map gexp args in
         let t = tmp () in
         let c = call g xs in
-        emit (t ^ " = " ^ c ^ ";"); t
+        emit (t ^ " = " ^ c ^ ";"); safe (); t
     | Econ(k,args) -> block (native_hdr k (length args)) (map gexp args)
     | Eclo(id,args) ->
         block (native_clo_hdr id (length args)) (map gexp args)
     | Eapp(g,x) ->
         let g = gexp g in let x = gexp x in
         let t = tmp () in
-        emit (Printf.sprintf "%s = r_apply(%s, %s);" t g x); t
+        emit (Printf.sprintf "%s = r_apply(%s, %s);" t g x); safe (); t
     | Eif(c,x,y) ->
         let c = gexp c in
         let t = tmp () in
@@ -1028,33 +1058,47 @@ let native_gen_fun f =
         List.iter2 (fun p t -> emit (p ^ " = " ^ t ^ ";")) f.nparams ts;
         looped := true;
         emit "continue;"
-    | _ -> let v = gexp e in emit ("return " ^ v ^ ";") in
+    | _ -> let v = gexp e in emit "a[G_SP] = fp;"; emit ("return " ^ v ^ ";")
+  in
   ind := 2;
   List.iter (fun (ps,e) ->
     tests (zip f.nparams ps) (fun () -> gtail e)) f.nclauses;
   emit "halt(1);";
-  let body = Buffer.contents b in
-  let regs = if nparams <= 4 then f.nparams
-             else fst (chop_list 4 f.nparams) in
-  let extra = if nparams <= 4 then [] else snd (chop_list 4 f.nparams) in
+  let slots = f.nparams @ rev !locals in
+  let nslots = length slots in
+  let body = native_subst_ids
+    (List.mapi (fun k v -> v,Printf.sprintf "a[fp + %d]" k) slots)
+    (Buffer.contents b) in
+  let regs = map (fun i -> "q" ^ string_of_int i) (0--(min 4 nparams - 1)) in
   let out = Buffer.create 4096 in
   let line s = Buffer.add_string out s; Buffer.add_char out '\n' in
   line ("unsigned " ^ f.nname ^ "(" ^
         String.concat ", " (map (fun p -> "unsigned " ^ p) regs) ^ ")");
   line "{";
-  let decls = extra @ rev !locals in
+  let decls = "fp" :: rev !raws in
   let rec chunks l = if l = [] then [] else
     let k = min 8 (length l) in
     let h,t = chop_list k l in h :: chunks t in
   List.iter (fun c -> line ("  unsigned " ^ String.concat ", " c ^ ";"))
     (chunks decls);
-  List.iteri (fun i p -> line (Printf.sprintf "  %s = a[G_ARGS + %d];" p i))
-    extra;
+  line "  fp = a[G_SP];";
+  line (Printf.sprintf "  if (fp + %d > a[G_SSMAX]) {" nslots);
+  line (Printf.sprintf "    if (fp + %d > G_SSEND)" nslots);
+  line "      halt(2);";
+  line (Printf.sprintf "    a[G_SSMAX] = fp + %d;" nslots);
+  line "  }";
+  line (Printf.sprintf "  a[G_SP] = fp + %d;" nslots);
+  List.iteri (fun i r -> line (Printf.sprintf "  a[fp + %d] = %s;" i r)) regs;
+  for i = 4 to nparams - 1 do
+    line (Printf.sprintf "  a[fp + %d] = a[G_ARGS + %d];" i (i - 4))
+  done;
   if !looped then begin
     line "  while (1) {";
+    line "    if (a[G_HP] > a[G_GCLIM])\n      r_gc();";
     Buffer.add_string out body;
     line "  }"
   end else begin
+    line ("  if (a[G_HP] > a[G_GCLIM])\n    r_gc();");
     (* the body without the loop, one level less indented *)
     List.iter (fun l -> if String.length l >= 2 then
                           line (String.sub l 2 (String.length l - 2))
@@ -1240,33 +1284,15 @@ let native_gen_io tys =
 (* Building a program: the C text, cc.py, the code words.                    *)
 (* ------------------------------------------------------------------------- *)
 
-let native_heap = ref 16777216;;        (* words of the C array (heap) *)
-let native_stack = ref 2097152;;        (* words of the stack *)
+let native_heap = ref 33554432;;        (* words of the C array *)
+let native_frames = ref 2097152;;       (* of which the frame stack *)
+let native_stack = ref 2097152;;        (* words of the stack of cc.py *)
 
 let native_root =
   ref (let d = Sys.getcwd () in
        if Filename.basename d = "hol" then Filename.dirname d else d);;
 
 let native_keep = ref false;;           (* keep the generated files *)
-
-(* replace the identifiers in a string *)
-
-let native_subst_ids table s =
-  let n = String.length s in
-  let b = Buffer.create n in
-  let is_id c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                (c >= '0' && c <= '9') || c = '_' in
-  let i = ref 0 in
-  while !i < n do
-    if is_id s.[!i] then begin
-      let j = ref !i in
-      while !j < n && is_id s.[!j] do incr j done;
-      let w = String.sub s !i (!j - !i) in
-      Buffer.add_string b (try assoc w table with Failure _ -> w);
-      i := !j
-    end else (Buffer.add_char b s.[!i]; incr i)
-  done;
-  Buffer.contents b;;
 
 let native_read_file f =
   let c = open_in_bin f in
@@ -1302,10 +1328,19 @@ let native_compile eqs vars t0 =
   let funs = rev !native_funs in
   let rty = type_of t0 in
   let io,ioname = native_gen_io (rty :: map type_of vars) in
+  (* the array: input, the two semispaces, the frame stack, the globals *)
   let h = !native_heap in
   let g = h - 64 in
+  let ssbase = g - !native_frames in
   let table = ["G_HP",string_of_int g; "G_LIM",string_of_int (g + 1);
-               "G_IP",string_of_int (g + 2); "G_ARGS",string_of_int (g + 8)]
+               "G_IP",string_of_int (g + 2); "G_SP",string_of_int (g + 3);
+               "G_SSMAX",string_of_int (g + 4);
+               "G_GCLIM",string_of_int (g + 5);
+               "G_SPACE",string_of_int (g + 6);
+               "G_OTHER",string_of_int (g + 7);
+               "G_SEMI",string_of_int (g + 8);
+               "G_ARGS",string_of_int (g + 16);
+               "G_SSBASE",string_of_int ssbase; "G_SSEND",string_of_int g]
   in
   let rt = native_read_file (Filename.concat !native_root
                                "hol/native_runtime.c") in
@@ -1315,10 +1350,18 @@ let native_compile eqs vars t0 =
     let xs = map (fun i -> "x" ^ string_of_int i) (1--length vars) in
     line "unsigned main()";
     line "{";
-    line ("  unsigned m_r, m_o, m_n, m_i" ^
+    line ("  unsigned m_r, m_o, m_n, m_i, m_s" ^
           String.concat "" (map (fun x -> ", " ^ x) xs) ^ ";");
-    line ("  a[G_LIM] = " ^ string_of_int g ^ ";");
-    line "  a[G_HP] = r_inlen();";
+    line "  m_i = r_inlen();";
+    line "  m_s = (G_SSBASE - m_i) >> 1;";
+    line "  a[G_SEMI] = m_s;";
+    line "  a[G_SPACE] = m_i;";
+    line "  a[G_OTHER] = m_i + m_s;";
+    line "  a[G_HP] = m_i;";
+    line "  a[G_LIM] = m_i + m_s;";
+    line "  a[G_GCLIM] = m_i + m_s - (m_s >> 2);";
+    line "  a[G_SP] = G_SSBASE;";
+    line "  a[G_SSMAX] = G_SSBASE;";
     line "  a[G_IP] = 0;";
     let n = length vars in
     List.iteri (fun i (x,v) ->
@@ -1429,8 +1472,8 @@ let native_def def args =
   let c = fst (strip_comb (lhs (snd (strip_forall (concl def))))) in
   PART_MATCH lhs def (list_mk_comb(c,args));;
 
-let native_cache = ref ([] : ((string list * string * int * int) * nprog)
-                             list);;
+let native_cache =
+  ref ([] : ((string list * string * (int * int * int)) * nprog) list);;
 
 let native_place prog c0 b0 =
   try let _,_,th = find (fun (c,b,_) -> c = c0 && b = b0) !(prog.pplace)
@@ -1455,7 +1498,7 @@ let NATIVE_CONV eqs tm =
   let t0,vars,datas = native_abstract tm in
   let key = (map (string_of_term o concl) eqs,
              string_of_term (list_mk_abs(vars,t0)),
-             !native_heap,!native_stack) in
+             (!native_heap,!native_frames,!native_stack)) in
   let ta = Unix.gettimeofday () in
   let prog = try assoc key !native_cache with Failure _ ->
     let p = native_compile eqs vars t0 in

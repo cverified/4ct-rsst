@@ -1,8 +1,12 @@
 /* The runtime of the programs that hol/native.ml generates from equations
    (C subset, 64-bit words; compiled by tools/cc.py together with the
-   generated code, which supplies the array a).  The names G_HP, G_LIM,
-   G_IP and G_ARGS are replaced by indices near the end of a (global
-   variables: heap pointer, heap limit, input position, extra arguments).
+   generated code, which supplies the array a).  The names G_... are
+   replaced by indices near the end of a (global variables: G_HP heap
+   pointer, G_LIM end of the current semispace, G_IP input position, G_SP
+   and G_SSMAX top and high-water mark of the frame stack, G_GCLIM heap
+   pointer that triggers a collection, G_SPACE and G_OTHER the starts of
+   the two semispaces, G_SEMI their size, G_ARGS extra arguments) and by
+   constants (G_SSBASE and G_SSEND, the frame stack).
 
    Values (one word):
      4n + 1            a number n < 2^62 (also F = 0, T = 1 and the
@@ -15,7 +19,17 @@
                        (a pair is k = 0, n = 2)
        header 2^33 k + 2^32 + 2n
                        a closure (k its kind, n captured values)
-   The heap only grows (no garbage collection); fresh memory is 0.
+   Garbage collection: copying (Cheney), between two semispaces.  The
+   roots are the frames of the generated functions, which keep every
+   value in their slots a[fp + i] (frame stack [G_SSBASE, G_SSEND)); the
+   collection runs only at the safe points of the generated code
+   (function entry, loop heads), when a[G_HP] > a[G_GCLIM], so the
+   runtime functions, which hold values in C variables, never see one.
+   They allocate within the margin between G_GCLIM and G_LIM.  Every
+   block has at least 2 words: a forwarded block gets the header 0 and the
+   new value in its second word.  Slots above G_SP are 0 after a
+   collection (up to the high-water mark), so a slot not written since is
+   0 or a value made after it.
    Errors halt at once: 1 no equation matches, 2 out of memory, 3 bad
    closure or equality of functions, 5 bad input (98, stack overflow,
    comes from cc.py). */
@@ -28,6 +42,84 @@ unsigned r_alloc(unsigned n)
     halt(2);
   a[G_HP] = p + n;
   return p;
+}
+
+/* fresh memory is not 0 (old objects of the semispace) */
+
+unsigned r_allocz(unsigned n)
+{
+  unsigned p, i;
+  p = r_alloc(n);
+  for (i = 0; i < n; i++)
+    a[p + i] = 0;
+  return p;
+}
+
+/* the size of the block at a[p] */
+
+unsigned r_size(unsigned p)
+{
+  unsigned h, n;
+  h = a[p];
+  if ((h & 1) != 0)
+    n = (h >> 1) + 1;
+  else
+    n = ((h >> 1) & 2147483647) + 1;
+  if (n < 2)
+    return 2;
+  return n;
+}
+
+/* the new value of v (copied to the top of the new semispace) */
+
+unsigned r_fwd(unsigned v, unsigned from, unsigned to)
+{
+  unsigned p, q, n, i;
+  if ((v & 3) != 0)
+    return v;
+  p = v >> 2;
+  if (p < from || p >= to)
+    return v;
+  if (a[p] == 0)
+    return a[p + 1];
+  n = r_size(p);
+  q = a[G_HP];
+  for (i = 0; i < n; i++)
+    a[q + i] = a[p + i];
+  a[G_HP] = q + n;
+  a[p] = 0;
+  a[p + 1] = q << 2;
+  return q << 2;
+}
+
+unsigned r_gc()
+{
+  unsigned from, to, scan, h, n, i;
+  from = a[G_SPACE];
+  to = from + a[G_SEMI];
+  a[G_HP] = a[G_OTHER];
+  for (i = G_SSBASE; i < a[G_SP]; i++)
+    a[i] = r_fwd(a[i], from, to);
+  scan = a[G_OTHER];
+  while (scan < a[G_HP]) {
+    h = a[scan];
+    if ((h & 1) == 0) {
+      n = (h >> 1) & 2147483647;
+      for (i = 1; i <= n; i++)
+        a[scan + i] = r_fwd(a[scan + i], from, to);
+    }
+    scan = scan + r_size(scan);
+  }
+  a[G_SPACE] = a[G_OTHER];
+  a[G_OTHER] = from;
+  a[G_LIM] = a[G_SPACE] + a[G_SEMI];
+  a[G_GCLIM] = a[G_LIM] - (a[G_SEMI] >> 2);
+  if (a[G_HP] > a[G_GCLIM])
+    halt(2);
+  for (i = a[G_SP]; i < a[G_SSMAX]; i++)
+    a[i] = 0;
+  a[G_SSMAX] = a[G_SP];
+  return 0;
 }
 
 unsigned r_nlimbs(unsigned x)
@@ -198,7 +290,7 @@ unsigned r_mul(unsigned x, unsigned y)
   ly = r_nlimbs(y);
   if (lx == 0 || ly == 0)
     return 1;
-  p = r_alloc(lx + ly + 1);
+  p = r_allocz(lx + ly + 1);
   for (i = 0; i < lx; i++) {
     u = r_limb(x, i);
     c = 0;
@@ -281,8 +373,8 @@ unsigned r_divmod(unsigned x, unsigned y, unsigned m)
   /* binary long division, the remainder in ly + 1 limbs at rp */
   lx = r_nlimbs(x);
   ly = r_nlimbs(y);
-  qp = r_alloc(lx + 1);
-  rp = r_alloc(ly + 2);
+  qp = r_allocz(lx + 1);
+  rp = r_allocz(ly + 2);
   i = 64 * lx;
   while (i > 0) {
     i--;

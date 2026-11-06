@@ -866,10 +866,26 @@ postponed until this is ready.
   type variable can meet functions at run time and structural equality of
   closures would be unsound); bignum + - * DIV MOD EXP (divisor < 2^32 by
   32-bit steps, otherwise binary long division), compare, structural
-  equality; heap without garbage collection (fresh memory is 0); errors halt
-  at once (1 no equation matches, 2 out of memory, 3 bad closure, 5 bad
-  input; 98 stack overflow from cc.py).  Tested with gcc against Python (4000
-  random cases).  Heap 2^24 words, stack 2^21 (native_heap, native_stack).
+  equality; errors halt at once (1 no equation matches, 2 out of memory, 3
+  bad closure, 5 bad input; 98 stack overflow from cc.py).  Tested with gcc
+  against Python (4000 random cases), before the garbage collector.
+  Garbage collection (added for the tame benchmark, 2026-11-06): copying
+  (Cheney) between two semispaces; the roots are the frames of the
+  generated functions, which keep every value in a slot a[fp + k] (a frame
+  stack in the array; only raw block indices between an allocation and its
+  initialization are C variables), so cc.py's registers and frames never
+  hold a value across a collection.  Collections only at safe points of the
+  generated code (entry or loop head, and after every call: with safe
+  points only at entries, fact 2000 ran out of memory in the multiplications
+  on the way back), when the heap pointer passes G_GCLIM (3/4 of the
+  semispace); the runtime functions allocate within the margin.  Blocks have
+  at least 2 words (forwarding: header 0, new value in the second word);
+  slots above the frame top are cleared by a collection (up to the
+  high-water mark G_SSMAX).  Fresh memory is no longer 0: r_allocz for
+  r_mul and the long division.  Array 2^25 words (native_heap), of which
+  the frame stack 2^21 (native_frames); cc.py stack 2^21 (native_stack).
+  native_test.ml passes with native_heap 2^18, native_frames 2^15 (many
+  collections; native_test_again () reruns all tests).
 - cc.py got the builtin halt(e).
 - hol/native_test.ml: numbers, the four benchmarks (small), datatypes,
   options, pairs, laziness, lists, lambdas, closures, partial

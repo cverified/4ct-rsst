@@ -4,11 +4,17 @@
 (* same equations), and its hypotheses are checked to be ARM_COMPUTATION,    *)
 (* one ARM_CODE_OK and one injectivity statement.  native_test_ok is true    *)
 (* iff all tests pass; native_test_failed lists the failures.                *)
+(* native_test_again () runs all tests again (for instance with a small     *)
+(* native_heap, which makes the garbage collector run often).               *)
 (* ========================================================================= *)
 
 needs "native.ml";;
 
 let native_test_failed = ref ([] : string list);;
+
+let native_test_all = ref ([] : (unit -> unit) list);;
+
+let native_record f = native_test_all := f :: !native_test_all; f ();;
 
 let native_test_hyps th =
   match hyp th with
@@ -21,13 +27,13 @@ let native_test_hyps th =
 
 (* the equations and a reference value: NATIVE_CONV must give tm = v *)
 
-let ncheck name eqs tm v =
+let ncheck name eqs tm v = native_record (fun () ->
   let ok = try
     let th = NATIVE_CONV eqs tm in
     concl th = mk_eq(tm,v) && native_test_hyps th
   with Failure s -> (Printf.printf "%s: %s\n%!" name s; false) in
   if not ok then native_test_failed := name :: !native_test_failed;
-  Printf.printf "%s: %s\n%!" name (if ok then "ok" else "FAILED");;
+  Printf.printf "%s: %s\n%!" name (if ok then "ok" else "FAILED"));;
 
 (* the reference value by computeLib *)
 
@@ -56,10 +62,10 @@ let ncheck_cbv name eqs tm =
 
 (* NATIVE_CONV must fail *)
 
-let nfail name eqs tm =
+let nfail name eqs tm = native_record (fun () ->
   let ok = not (can (NATIVE_CONV eqs) tm) in
   if not ok then native_test_failed := name :: !native_test_failed;
-  Printf.printf "%s: %s\n%!" name (if ok then "ok" else "FAILED");;
+  Printf.printf "%s: %s\n%!" name (if ok then "ok" else "FAILED"));;
 
 (* ------------------------------------------------------------------------- *)
 (* Numbers.                                                                  *)
@@ -283,3 +289,8 @@ nfail "no equations" [] `fact 3`;;
 nfail "free variable" [fact_def] `fact n`;;
 
 let native_test_ok = !native_test_failed = [];;
+
+let native_test_again () =
+  native_test_failed := [];
+  List.iter (fun f -> f ()) (rev !native_test_all);
+  !native_test_failed = [];;
