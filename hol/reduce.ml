@@ -7,8 +7,9 @@
 (* the array, x10 its end (the stack grows down from there).  The program    *)
 (* halts with the result in x0 and the overflow flag a[size] 0 iff           *)
 (* everything checks.  The flag is the count of the output block of the      *)
-(* rule, so a normal halt gives the words [0] at it.  For example (from      *)
-(* hol/; the theorem is too large to print)                                  *)
+(* rule, so a normal halt gives ARM_MEM s' (b + 8 * flag) = LENGTH [] (no    *)
+(* words after it).  For example (from hol/; the theorem is too large to     *)
+(* print)                                                                    *)
 (*                                                                           *)
 (*   let th,r,m,t = cc_compute "../build/m/sweeppacked.hol" in r,m,t;;       *)
 (*                                                                           *)
@@ -58,7 +59,7 @@ let cc_load file =
   mk_binop `(+)` `b:num` (mk_binop `( * )` `8` (mk_small_numeral flag));;
 
 (* the rule with the count a[k] and the words after it requested instead of
-   the flag (for zeta/zeta.c: k = 8, giving [m + 1; e; bit 0; ...]) *)
+   the flag (for zeta/zeta.c: k = 8, giving the m + 1 words [e; bit 0; ...]) *)
 
 let cc_compute_words file k =
   let safe,_ = cc_load file in
@@ -72,5 +73,5 @@ let cc_compute file =
   let t1 = Unix.gettimeofday () in
   let _,body = strip_exists (concl th) in
   match conjuncts body with
-    [_; _; _; r; m] -> th, r, m, t1 -. t0
+    [_; _; _; r; m; _] -> th, r, m, t1 -. t0
   | _ -> failwith "cc_compute";;

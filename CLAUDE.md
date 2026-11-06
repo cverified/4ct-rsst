@@ -705,20 +705,24 @@ regions inside [65536, 2^40], not overlapping).  The rule:
     ----------------------------------------- ARM_COMPUTE outs lo
     A, ARM_COMPUTATION |- ?s s'. ARM_INITIAL code c0 regs' data
       b0 size s /\ ARM_STEPS ... s s' /\ ARM_HALTED code c0 s' /\
-      ARM_REGS s' [i,v; ...] /\ ARM_WORDS s' lo' [n; w1; ...; wn]
+      ARM_REGS s' [i,v; ...] /\ ARM_MEM s' lo' = LENGTH ws /\
+      ARM_WORDS s' (lo' + 8) ws        (ws = [w1; ...; wn])
 
 regs and lo may mention c and b (numerals, +, *); regs', lo'
 their instances.  The output in memory starts with a count: the
 word n at lo, then n words (the epilogue checks that they fit in
-the data region, else exit 4).  The first version took the
+the data region, else exit 4, and the rule fails with "the count
+at lo exceeds the data region"; no theorem).  At first the count
+was the head of the list ([n; w1; ...]); the user asked for it to
+be the LENGTH of the list instead.  The first version took the
 length len as an argument; for NATIVE_CONV a count-prefixed
 variant ARM_COMPUTE_PREFIXED was added, and then (the user:
 "there are no existing users") it replaced the fixed-length
 rule under the name ARM_COMPUTE.  The callers were adapted:
 test.ml stores the count 15 at b, example.ml has the data
-[2; 5] (output [2; 5; 7]), reduce.ml requests the flag (output
-[0] on a normal halt), zeta.c/zeta64.c also write a[8] = m + 1,
-a[9] = e (cc_compute_words file 8 gives [m + 1; e; bits]).
+[2; 5] (output [5; 7]), reduce.ml requests the flag (output []
+on a normal halt), zeta.c/zeta64.c also write a[8] = m + 1,
+a[9] = e (cc_compute_words file 8 gives [e; bits]).
 Native run: data at b0 = 4 MB, code at c0
 (64K-aligned, above the data), prologue at c0 - 4096 sets the
 registers and branches to c0, epilogue at c0 + 4 * LENGTH
@@ -824,7 +828,8 @@ postponed until this is ready.
   each datatype (defined on demand, constructor k: Cnum k, Cpair (Cnum
   k) a, Cpair (Cnum k) (Cpair a1 (... an))); ARM_SAFE, ARM_CORRECT,
   ARM_CODE_OK code size inp outp (safe for every placement, and a
-  normal halt with x0 = 0 leaves [LENGTH (SER outp); SER outp] at b;
+  normal halt with x0 = 0 leaves LENGTH (SER outp) at b and SER outp
+  after it;
   registers x9 = b, x10 = b + 8 size as cc.py wants); ARM_WORDS_EQ and
   NATIVE_RESULT (proved).  NATIVE_CONV eqs tm: tm closed; its maximal
   value subterms are the data (inputs; programs are cached per term

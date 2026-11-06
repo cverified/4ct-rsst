@@ -41,7 +41,9 @@
 (*   A, ARM_COMPUTATION |- ?s s'.                                            *)
 (*     ARM_INITIAL code c0 regs' data b0 size s /\                           *)
 (*     ARM_STEPS code c0 b0 size s s' /\ ARM_HALTED code c0 s' /\            *)
-(*     ARM_REGS s' [i1,v1; ...] /\ ARM_WORDS s' lo' [n; w1; ...; wn]         *)
+(*     ARM_REGS s' [i1,v1; ...] /\                                           *)
+(*     ARM_MEM s' lo' = LENGTH [w1; ...; wn] /\                              *)
+(*     ARM_WORDS s' (lo' + 8) [w1; ...; wn]                                  *)
 (*                                                                           *)
 (* The safety theorem is relocatable: it holds for every placement of the    *)
 (* code at c and the data at b allowed by ARM_PLACE (aligned, inside         *)
@@ -51,8 +53,8 @@
 (* regs' and lo' are their instances; data are the initial words at b (the   *)
 (* rest of the data region is 0) and outs the registers to report.  The      *)
 (* output in memory starts at lo with a count: the word at lo (in the halted *)
-(* state) is n, and the result has the n + 1 words [n; w1; ...; wn] at lo    *)
-(* (the rule fails if they are not inside the data region).                  *)
+(* state) is the number n of words w1, ..., wn that follow it (if they are   *)
+(* not all inside the data region, the rule fails).                          *)
 (* ARM_COMPUTATION is defined as F, so the rule is trivially sound in HOL    *)
 (* Light (no kernel change); activation is about meaning: from the specified *)
 (* theorems (and the logic) the result can in principle be proved.           *)
@@ -514,7 +516,8 @@ let arm_activate ths =
     template := parse_term
      ("?s s'. ARM_INITIAL code c regs data b size s /\\ " ^
       "ARM_STEPS code c b size s s' /\\ ARM_HALTED code c s' /\\ " ^
-      "ARM_REGS s' outs /\\ ARM_WORDS s' lo ws");
+      "ARM_REGS s' outs /\\ ARM_MEM s' lo = LENGTH ws /\\ " ^
+      "ARM_WORDS s' (lo + 8) ws");
     active := true
   end
   else failwith "arm_activate: not the specified theorems"
@@ -724,8 +727,10 @@ let arm_run regs code data base size c lo maxn =
     let t1 = Unix.gettimeofday () in
     if Sys.command build <> 0 then arm_fail "assembling failed";
     let t2 = Unix.gettimeofday () in
-    if Sys.command (q (p ^ ".x") ^ " > " ^ q (p ^ ".out")) <> 0 then
-      arm_fail "running failed";
+    (match Sys.command (q (p ^ ".x") ^ " > " ^ q (p ^ ".out")) with
+       0 -> ()
+     | 4 -> arm_fail "the count at lo exceeds the data region"
+     | _ -> arm_fail "running failed");
     let t3 = Unix.gettimeofday () in
     times := (t1 -. t0,t2 -. t1,t3 -. t2);
     let ch = open_in_bin (p ^ ".out") in
@@ -741,7 +746,7 @@ let arm_run regs code data base size c lo maxn =
       arm_of_int64 (String.get_int64_le s (8 * i))) in
     clean ();
     Array.sub words 0 31,
-    Array.to_list (Array.sub words 31 k)
+    Array.to_list (Array.sub words 32 (k - 1))
   with e -> clean (); raise e
 
 (* ------------------------------------------------------------------------- *)

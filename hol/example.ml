@@ -14,7 +14,7 @@ needs "arm_tools.ml";;
 
 (* mem[b + 16] := mem[b] + mem[b + 8] in x2, halt if that is below x1,       *)
 (* otherwise x2 - 1; x0 = b.  With the data [2; 5] the word at b is the      *)
-(* count of the output words after it: [2; 5; 7].                            *)
+(* count of the output words after it: [5; 7].                               *)
 
 let example_code = arm_assemble {|
   ldr x2, [x0]
@@ -133,7 +133,7 @@ let EXAMPLE_RESULT_ALL =
   let final = ARM_SYM_CONV example_rws example_place_thms
     (example_inst (subst [sn,`s':astate`]
       `ARM_HALTED code c s' /\ ARM_REGS s' [2,7] /\
-       ARM_WORDS s' b [2; 5; 7]`)) in
+       ARM_MEM s' b = LENGTH [5; 7] /\ ARM_WORDS s' (b + 8) [5; 7]`)) in
   let th = CONJ EXAMPLE_INITIAL (CONJ steps_th (EQT_ELIM final)) in
   let th = EXISTS (mk_exists(`s':astate`,subst [`s':astate`,sn] (concl th)),
                    sn) th in

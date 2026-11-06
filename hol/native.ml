@@ -77,7 +77,7 @@ let ARM_CORRECT = new_definition
       ARM_INITIAL code c [9,b; 10,b + 8 * size] data b size s /\
       ARM_STEPS code c b size s s' /\ ARM_HALTED code c s' /\
       ARM_REG s' 0 = 0
-      ==> ARM_WORDS s' b (CONS (LENGTH out) out)`;;
+      ==> ARM_MEM s' b = LENGTH out /\ ARM_WORDS s' (b + 8) out`;;
 
 let ARM_CODE_OK = new_definition
  `ARM_CODE_OK code size inp outp <=>
@@ -85,8 +85,8 @@ let ARM_CODE_OK = new_definition
     ARM_CORRECT code size (SER inp) (SER outp)`;;
 
 let ARM_WORDS_EQ = prove
- (`!s a l l'. ARM_WORDS s a (CONS (LENGTH l) l) /\
-              ARM_WORDS s a (CONS (LENGTH l') l') ==> l = l'`,
+ (`!s a l l'. ARM_MEM s a = LENGTH l /\ ARM_WORDS s (a + 8) l /\
+              ARM_MEM s a = LENGTH l' /\ ARM_WORDS s (a + 8) l' ==> l = l'`,
   let words = arm_def "ARM_WORDS" in
   let lemma = prove
    (`!s l l' a. LENGTH l = LENGTH l' /\ ARM_WORDS s a l /\
@@ -94,17 +94,18 @@ let ARM_WORDS_EQ = prove
     GEN_TAC THEN LIST_INDUCT_TAC THEN LIST_INDUCT_TAC THEN
     REWRITE_TAC[LENGTH; NOT_SUC; SUC_INJ; words; CONS_11] THEN
     ASM_MESON_TAC[]) in
-  REWRITE_TAC[words] THEN MESON_TAC[lemma]);;
+  MESON_TAC[lemma]);;
 
 (* what a normal halt of a correct program gives (the glue applies it with  *)
 (* one MP, which avoids traversing the code in the hypotheses)             *)
 
 let NATIVE_RESULT = prove
- (`!code size data out c b n w.
+ (`!code size data out c b w.
      (?s s'. ARM_INITIAL code c [9,b; 10,b + 8 * size] data b size s /\
              ARM_STEPS code c b size s s' /\ ARM_HALTED code c s' /\
-             ARM_REGS s' [0,0] /\ ARM_WORDS s' b (CONS n w)) /\
-     LENGTH w = n /\ ARM_PLACE code size c b /\
+             ARM_REGS s' [0,0] /\ ARM_MEM s' b = LENGTH w /\
+             ARM_WORDS s' (b + 8) w) /\
+     ARM_PLACE code size c b /\
      ARM_CORRECT code size data out
      ==> out = w`,
   REWRITE_TAC[ARM_CORRECT; arm_def "ARM_REGS"] THEN REPEAT STRIP_TAC THEN
@@ -291,7 +292,7 @@ and native_t_sera = `SERA` and native_t_ser = `SER`
 and native_t_limbs = `LIMBS`
 and native_t_nil = `[]:num list` and native_t_safe = `ARM_SAFE`
 and native_t_correct = `ARM_CORRECT` and native_t_out0 = `[0]`
-and native_t_b = `b:num` and native_t_length = `LENGTH:num list->num`;;
+and native_t_b = `b:num`;;
 
 (* the bound of a limb from its nibbles *)
 
@@ -1478,7 +1479,7 @@ let NATIVE_CONV eqs tm =
   let _,body = dest_exists ex in
   let ini,regs,words =
     match conjuncts body with
-      [a;_;_;d;e] -> a,d,e
+      [a;_;_;d;_;f] -> a,d,f
     | _ -> failwith "NATIVE_CONV" in
   let r0 = match dest_list (rand regs) with
       [p] -> dest_numeral (rand p)
@@ -1489,18 +1490,15 @@ let NATIVE_CONV eqs tm =
                with Failure _ -> ""));
   let ini_args = snd (strip_comb ini) in
   let c0 = el 1 ini_args and b0 = el 4 ini_args in
-  let n_tm,w_tm = match rand words with
-      Comb(Comb(_,n),w) -> n,w
-    | _ -> failwith "NATIVE_CONV" in
-  let th_len = native_length_conv (mk_comb(native_t_length,w_tm)) in
+  let w_tm = rand words in
   let place = native_place prog c0 b0 in
   let serout = mk_comb(native_t_ser,outp) in
   let corr = EQ_MP (AP_THM (AP_TERM (list_mk_comb(native_t_correct,
                                                   [code; size]))
                               th_in) serout) (CONJUNCT2 th_ok) in
-  let th_eq = MP (INST (zip [code; size; dlist; serout; c0; b0; n_tm; w_tm]
+  let th_eq = MP (INST (zip [code; size; dlist; serout; c0; b0; w_tm]
                           native_result_vars) native_result)
-                (end_itlist CONJ [th_run; th_len; place; corr]) in
+                (end_itlist CONJ [th_run; place; corr]) in
   (* the value, decoded and checked *)
   let ws = map dest_numeral (dest_list w_tm) in
   let v = native_decode (type_of tm) ws in

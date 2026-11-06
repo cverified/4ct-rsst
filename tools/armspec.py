@@ -161,7 +161,9 @@ def main():
    A, ARM_COMPUTATION |- ?s s'.
      ARM_INITIAL code c0 regs' data b0 size s /\\
      ARM_STEPS code c0 b0 size s s' /\\ ARM_HALTED code c0 s' /\\
-     ARM_REGS s' [i1,v1; ...] /\\ ARM_WORDS s' lo' [n; w1; ...; wn]''')
+     ARM_REGS s' [i1,v1; ...] /\\
+     ARM_MEM s' lo' = LENGTH [w1; ...; wn] /\\
+     ARM_WORDS s' (lo' + 8) [w1; ...; wn]''')
     o += ['',
           r'The program \verb|code| is a list of AArch64 instruction words'
           r' (instruction $k$ at address $c + 4k$), \verb|data| are the'
@@ -171,8 +173,9 @@ def main():
           r' \verb|ARM_PLACE|; the rule chooses $c_0$ and $b_0$ itself, and'
           r' \verb|regs| and \verb|lo| may be given in terms of $c$ and $b$'
           r" (\verb|regs'|, \verb|lo'| are their instances)."
-          r'  The registers \verb|outs| are reported, and the memory from'
-          r' \verb|lo| on: the word $n$ there, followed by $n$ words.'
+          r'  The registers \verb|outs| are reported, and the memory after'
+          r' \verb|lo|: the word at \verb|lo| is the number $n$ of words'
+          r' $w_1, \ldots, w_n$ that follow it.'
           r'  \verb|ARM_COMPUTATION| is defined as \verb|F|, unfolded:',
           '']
     o += verbatim('   ARM_COMPUTATION = '

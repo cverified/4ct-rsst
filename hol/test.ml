@@ -3,8 +3,8 @@
 (* (assembled by GNU as), run by the rule with the safety theorem assumed    *)
 (* and evaluated in the logic step by step from an initial state that        *)
 (* satisfies ARM_INITIAL; the registers and the memory must agree.  The      *)
-(* program ends by storing the count 15 at b, so the rule reports all 16     *)
-(* words of the data region.                                                 *)
+(* program ends by storing the count 15 at b, so the rule reports the other  *)
+(* 15 words of the data region.                                              *)
 (* ========================================================================= *)
 
 needs "arm_tools.ml";;
@@ -188,12 +188,30 @@ let test_safe = subst
 let TEST_COMPUTED =
   ARM_COMPUTE (ASSUME test_safe) (num_list test_outs) `b:num`;;
 
+(* a count at b larger than the rest of the data region: no theorem, the    *)
+(* rule fails (16 is one word too many, also 2^64 - 1)                       *)
+
+let test_toolong =
+  let fails text =
+    let code = num_list (arm_assemble text) in
+    let safe = subst [code,`code:num list`; size_tm,`size:num`]
+      `ARM_PLACE code size c b ==>
+       !s s'. ARM_INITIAL code c [0,b] [] b size s /\
+              ARM_STEPS code c b size s s'
+              ==> ARM_HALTED code c s' \/ ?s''. ARM_STEP code c b size s' s''`
+      |> fun t -> list_mk_forall([`c:num`; `b:num`],t) in
+    try ignore (ARM_COMPUTE (ASSUME safe) `[]:num list` `b:num`); false
+    with Failure s ->
+      s = "ARM_COMPUTE: the count at lo exceeds the data region" in
+  fails "  mov x1, #16\n  str x1, [x0]\n" &&
+  fails "  mov x1, #0\n  sub x1, x1, #1\n  str x1, [x0]\n";;
+
 (* the placement chosen by the rule, and the results *)
 
 let test_c,test_b,test_rule =
   let _,body = strip_exists (concl TEST_COMPUTED) in
   match conjuncts body with
-    [ini; _; _; r; m] ->
+    [ini; _; _; r; _; m] ->
       (match snd (strip_comb ini) with
          [_; c; _; _; b; _; _] -> dest_small_numeral c,dest_small_numeral b,
                                   (rand r,rand m)
@@ -232,11 +250,12 @@ let test_logic =
   k,
   mk_list(map (fun i -> mk_pair(mk_small_numeral i,reg i)) test_outs,
           `:num#num`),
-  mk_list(map (fun j -> mem (test_b + 8 * j)) (0--(test_size - 1)),`:num`);;
+  mem test_b,
+  mk_list(map (fun j -> mem (test_b + 8 * j)) (1--(test_size - 1)),`:num`);;
 
 let test_ok =
-  let _,r,m = test_logic in
-  test_rule = (r,m);;
+  let _,r,n,m = test_logic in
+  n = mk_small_numeral (test_size - 1) && test_rule = (r,m) && test_toolong;;
 
 (* instructions outside the subset decode to NONE: forms cc.py does not      *)
 (* emit, register 31 as the stack pointer, 32-bit and other instructions     *)
