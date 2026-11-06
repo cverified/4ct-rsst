@@ -871,21 +871,41 @@ postponed until this is ready.
   against Python (4000 random cases), before the garbage collector.
   Garbage collection (added for the tame benchmark, 2026-11-06): copying
   (Cheney) between two semispaces; the roots are the frames of the
-  generated functions, which keep every value in a slot a[fp + k] (a frame
-  stack in the array; only raw block indices between an allocation and its
-  initialization are C variables), so cc.py's registers and frames never
-  hold a value across a collection.  Collections only at safe points of the
-  generated code (entry or loop head, and after every call: with safe
-  points only at entries, fact 2000 ran out of memory in the multiplications
-  on the way back), when the heap pointer passes G_GCLIM (3/4 of the
-  semispace); the runtime functions allocate within the margin.  Blocks have
-  at least 2 words (forwarding: header 0, new value in the second word);
-  slots above the frame top are cleared by a collection (up to the
-  high-water mark G_SSMAX).  Fresh memory is no longer 0: r_allocz for
-  r_mul and the long division.  Array 2^25 words (native_heap), of which
-  the frame stack 2^21 (native_frames); cc.py stack 2^21 (native_stack).
-  native_test.ml passes with native_heap 2^18, native_frames 2^15 (many
-  collections; native_test_again () reruns all tests).
+  generated functions (a frame stack in the array): a value live across a
+  call is kept in a slot a[fp + k], the other values (parameters,
+  variables, temporaries) are C variables, saved in slots around the call
+  of r_gc at the safe points where they are live (liveness from the first
+  and last line mentioning a variable: the generated code jumps back only
+  to the loop head); a function without values in slots across calls
+  pushes its frame only for a collection.  So cc.py's registers and frames
+  never hold a value across a collection.  (The first version kept every
+  value in a slot: Tri 24.8 s against 18.3 s.)  Collections only at safe
+  points of the generated code (entry or loop head, and after every call:
+  with safe points only at entries, fact 2000 ran out of memory in the
+  multiplications on the way back), when the heap pointer passes G_GCLIM
+  (3/4 of the semispace); the runtime functions allocate within the margin.
+  Blocks have at least 2 words (forwarding: header 0, new value in the
+  second word); slots above the frame top are cleared by a collection (up
+  to the high-water mark G_SSMAX).  Fresh memory is no longer 0: r_allocz
+  for r_mul and the long division.  Array 2^25 words (native_heap), of
+  which the frame stack 2^21 (native_frames) at the end; the globals G_...
+  are a[0 .. 63] (in reach of ldr/str immediates: at the end of the array
+  each access took movz, movk, add, ldr), main first moves the input up by
+  64 words; cc.py stack 2^21 (native_stack).  native_test.ml passes with
+  native_heap 2^18, native_frames 2^15 (many collections;
+  native_test_again () reruns all tests).
+- Optimizations (for the tame benchmark): small numbers inline (=, +, -,
+  SUC, comparisons: a runtime call only for blocks; a comparison with a
+  literal is one compare), r_apply finds the closure kind by binary search
+  (gcc makes a jump table of the chain of ifs, cc.py does not), inlining
+  of small non-recursive one-clause functions (native_inline_size, one
+  round, arguments let-bound then matched), specialization of functions on
+  closure literal arguments (native_specialize: a parameter that is only
+  applied or passed on unchanged in self-calls is replaced by the leaves of
+  the literal, nested closure literals included; let-bound closure
+  literals are substituted; an application of a closure literal with all
+  its arguments is a direct call), alternating specialize, inline,
+  specialize, inline, specialize.
 - cc.py got the builtin halt(e).
 - hol/native_test.ml: numbers, the four benchmarks (small), datatypes,
   options, pairs, laziness, lists, lambdas, closures, partial
@@ -927,7 +947,33 @@ infrastructure is to deal with the equations); no proofs in the port
   paired lambdas; glue: iterative LENGTH conversion and SUBS_CONV instead
   of a rewrite in native_place (the code list has 31905 words; a term net
   of LENGTH code overflowed the stack).
-- Results (one compiled program for all p: p and the archive are data;
-  times: compile, native run, glue):
-    p = 0 Tri:  30.8 s (1.1 + 27.9 + 0.3), |- samet (tameEnumFilter 0)
-                Tri <=> T
+- The benchmark is Quad (the user: do not run all sizes, that wastes
+  cycles); Tri for quick measurements.  One compiled program for all p (p
+  and the archive are data).  Baseline (a timing reference only, not part
+  of our infrastructure): Isabelle's generated SML (build/tame/code) in
+  plain Poly/ML 5.9.2 (Isabelle's contrib, --maxheap, no Isabelle), user
+  time: Tri 4.9 s, Quad 1169 s.  The SML runs the same algorithms (lists,
+  nth, nat as IntInf; only IArray is a vector).
+- Results (|- samet (tameEnumFilter p) Arch <=> T, 3 hypotheses; times:
+  compile, input glue, rule (with the native run), output glue):
+    Tri:   1.8 + 0.02 + 12.0 (run 10.9) + 0.4 s
+    Quad:  1.5 + 98.7 + 2642 (run 2639) + 0.3 s (input glue since
+           then: 2.5 s, cv 1.25 s and SER 1.3 s, measured separately)
+  The first version (27.9 s and 6913 s native) gained step by step (Tri,
+  native time including the input glue): inline small numbers and r_apply
+  by binary search 24.8 s, values in C variables 18.3 s, globals at the
+  start 15.6 s, inlining 15.0 s, specialization 13.1 s, with nested
+  closure literals 12.6 s, lazy frames 12.4 s.  gcc -O2 on the same C:
+  8.3 s (19.9 s for the first version): the rest of the gap to gcc is
+  cc.py's code (no loop-invariant constants: header words with movz/movk
+  in every iteration, moves, its own prologue with a stack check); the gap
+  to Poly/ML is a factor 2.2 (Tri and Quad alike).
+  The garbage collector does not matter here: on Quad the live data stay
+  at about 0.6M words of a 15.7M-word semispace (instrumented gcc build).
+  Input glue: SERA with a theorem per numeral (accumulator a variable,
+  then INST) and INST for pairs (90 s -> 1.3 s on Quad), the encoder
+  clauses by native_fast_rewr (structural matching, INST_TYPE cached,
+  INST: 7.2 s -> 1.25 s).
+  Profiling: gprof on a gcc build of the generated C (build/prof, not in git:
+  driver.c with mulhi, carry, halt and prototypes; the input words dumped
+  from HOL), no perf on this machine.

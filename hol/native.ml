@@ -432,6 +432,33 @@ let native_limbs_conv =
 
 (* |- enc d = cv term, for an encoder applied to a value *)
 
+(* REWR_CONV for an equation whose left-hand side is linear in its
+   variables and is matched structurally (constants by name), by INST and
+   INST_TYPE (cached per type instance) *)
+
+let native_fast_rewr th =
+  let th = SPEC_ALL th in
+  let l = lhs (concl th) in
+  let cache = ref [] in
+  fun tm ->
+    let rec walk p t (vs,tys) =
+      match p,t with
+        Var(_,ty),_ -> (t,p) :: vs,type_match ty (type_of t) tys
+      | Comb(f,x),Comb(g,y) -> walk f g (walk x y (vs,tys))
+      | Const(a,ty1),Const(b,ty2) when a = b -> vs,type_match ty1 ty2 tys
+      | _ -> failwith "native_fast_rewr" in
+    let vs,tys = walk l tm ([],[]) in
+    let th' = try assoc tys !cache with Failure _ ->
+      let th' = INST_TYPE tys th in cache := (tys,th') :: !cache; th' in
+    INST (map (fun (t,v) -> t,inst tys v) vs) th';;
+
+let native_cv_rewrs = ref ([] : (thm * (term -> thm)) list);;
+
+let native_cv_rewr th =
+  try assoc th !native_cv_rewrs with Failure _ ->
+  let c = native_fast_rewr th in
+  native_cv_rewrs := (th,c) :: !native_cv_rewrs; c;;
+
 let rec native_cv_conv tm =
   match tm with
     Comb(Const("Cnum",_),_) -> REFL tm
@@ -440,15 +467,15 @@ let rec native_cv_conv tm =
   | Comb(e,d) ->
       let th =
         match fst (strip_comb e) with
-          Const("cv_of_num",_) -> REWR_CONV cv_of_num tm
+          Const("cv_of_num",_) -> native_cv_rewr cv_of_num tm
         | Const("cv_of_bool",_) ->
             if d = native_t_T then CV_OF_BOOL_T else CV_OF_BOOL_F
-        | Const("cv_of_prod",_) -> REWR_CONV CV_OF_PROD tm
+        | Const("cv_of_prod",_) -> native_cv_rewr CV_OF_PROD tm
         | Const(c,_) ->
             let name = String.sub c 6 (String.length c - 6) in
             let clauses = snd (native_encoder name) in
             let k = fst (dest_const (fst (strip_comb d))) in
-            REWR_CONV (assoc k clauses) tm
+            native_cv_rewr (assoc k clauses) tm
         | _ -> failwith "native_cv_conv" in
       TRANS th (native_cv_conv (rand (concl th)))
   | _ -> failwith "native_cv_conv";;
@@ -461,24 +488,34 @@ let native_sera =
   and length = `LENGTH:num list->num`
   and append = `APPEND:num list->num list->num list`
   and two = `( * ) 2` and one = `CONS 1` in
+  (* the clause for pairs by INST; the one for numbers from a theorem per
+     numeral with a variable accumulator (data have few distinct numbers) *)
+  let va = `a:num list` and vx = `x:cv` and vy = `y:cv` in
+  let spair = SPECL [vx; vy; va] spair in
+  let num v =
+    let n = rand v in
+    let th = REWR_CONV snum (mk_comb(mk_comb(native_t_sera,v),va)) in
+    let thl = native_limbs_conv (mk_comb(native_t_limbs,n)) in
+    let th1 = AP_TERM two (AP_TERM length thl) in
+    let th1 = TRANS th1 (RAND_CONV native_length_conv (rand (concl th1))) in
+    let th1 = TRANS th1 (NUM_MULT_CONV (rand (concl th1))) in
+    let th2 = AP_THM (AP_TERM append thl) va in
+    let th2 = TRANS th2 (native_append_conv (rand (concl th2))) in
+    TRANS th (MK_COMB(AP_TERM cons th1,th2)) in
+  let cache = Hashtbl.create 64 in
   let rec sera v acc =
     match v with
       Comb(Comb(Const("Cpair",_),x),y) ->
-        let th = REWR_CONV spair (mk_comb(mk_comb(native_t_sera,v),acc)) in
+        let th = INST [x,vx; y,vy; acc,va] spair in
         let thy = sera y acc in
         let thx = sera x (rand (concl thy)) in
         let th1 = TRANS (AP_TERM (mk_comb(native_t_sera,x)) thy) thx in
         TRANS th (AP_TERM one th1)
-    | Comb(Const("Cnum",_),n) ->
-        let th = REWR_CONV snum (mk_comb(mk_comb(native_t_sera,v),acc)) in
-        let thl = native_limbs_conv (mk_comb(native_t_limbs,n)) in
-        let th1 = AP_TERM two (AP_TERM length thl) in
-        let th1 = TRANS th1 (RAND_CONV native_length_conv (rand (concl th1)))
-        in
-        let th1 = TRANS th1 (NUM_MULT_CONV (rand (concl th1))) in
-        let th2 = AP_THM (AP_TERM append thl) acc in
-        let th2 = TRANS th2 (native_append_conv (rand (concl th2))) in
-        TRANS th (MK_COMB(AP_TERM cons th1,th2))
+    | Comb(Const("Cnum",_),_) ->
+        let th = try Hashtbl.find cache v with Not_found ->
+          let th = num v in
+          if Hashtbl.length cache < 100000 then Hashtbl.add cache v th; th in
+        INST [acc,va] th
     | _ -> failwith "native_sera" in
   sera;;
 
