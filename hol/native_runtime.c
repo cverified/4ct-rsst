@@ -12,10 +12,13 @@
                        (least significant first, the top one not 0)
        header 2^33 k + 2n
                        constructor k with n fields a[p + 1 .. p + n]
-                       (a pair is k = 0, n = 2; closures are blocks too)
+                       (a pair is k = 0, n = 2)
+       header 2^33 k + 2^32 + 2n
+                       a closure (k its kind, n captured values)
    The heap only grows (no garbage collection); fresh memory is 0.
    Errors halt at once: 1 no equation matches, 2 out of memory, 3 bad
-   closure, 5 bad input (98, stack overflow, comes from cc.py). */
+   closure or equality of functions, 5 bad input (98, stack overflow,
+   comes from cc.py). */
 
 unsigned r_alloc(unsigned n)
 {
@@ -362,6 +365,8 @@ unsigned r_eq(unsigned x, unsigned y)
     px = x >> 2;
     py = y >> 2;
     h = a[px];
+    if ((h & 1) == 0 && ((h >> 32) & 1) != 0)
+      halt(3);
     if (h != a[py])
       return 1;
     if ((h & 1) != 0) {
@@ -371,7 +376,7 @@ unsigned r_eq(unsigned x, unsigned y)
           return 1;
       return 5;
     }
-    n = (h >> 1) & 4294967295;
+    n = (h >> 1) & 2147483647;
     if (n == 0)
       return 5;
     for (i = 1; i < n; i++)

@@ -1,28 +1,30 @@
 (* ========================================================================= *)
-(* Evaluation by native code (like Isabelle's code generation, with the     *)
-(* low-level rule as the only oracle).  NATIVE_CONV eqs tm, for a closed    *)
+(* Evaluation by native code (like Isabelle's code generation, with the      *)
+(* low-level rule as the only oracle).  NATIVE_CONV eqs tm, for a closed     *)
 (* term tm, gives                                                            *)
 (*                                                                           *)
-(*   ARM_COMPUTATION, ARM_CODE_OK ..., SER_INJ ... |- tm = v                 *)
+(*   ARM_COMPUTATION, !x1 ... xn. ARM_CODE_OK code size inp (enc t0),        *)
+(*   !x y. SER (enc x) = SER (enc y) ==> x = y  |-  tm = v                   *)
 (*                                                                           *)
-(* with v a value (numerals, T and F, pairs, constructors of datatypes).    *)
-(* The equations eqs (theorems f p1 ... pn = rhs, the pi patterns:           *)
-(* variables, numerals, SUC p, pairs, constructors) are compiled by an      *)
-(* untrusted compiler, through the C subset and tools/cc.py, to a program   *)
-(* in the instruction subset, which ARM_COMPUTE_PREFIXED runs; everything   *)
-(* else in the result is proved by kernel inferences at each call.  Two     *)
-(* kinds of theorems that are to be proved once (later) are hypotheses for  *)
-(* now: ARM_CODE_OK (the code computes the term from the data, for every     *)
-(* value of the data; per program) and the injectivity of SER after the     *)
-(* encoder of the result type.                                               *)
+(* with v a value (numerals, T and F, pairs, constructors of datatypes), x1, *)
+(* ..., xn the data of tm (its maximal value subterms, the input of the      *)
+(* program) and t0 the term with the data abstracted: tm and tm' that differ *)
+(* only in their data share one compiled program (cached).  The equations    *)
+(* eqs (theorems f p1 ... pn = rhs, the pi patterns: variables, numerals,    *)
+(* SUC p, pairs, constructors) are compiled by an untrusted compiler,        *)
+(* through the C subset and tools/cc.py, to a program in the instruction     *)
+(* subset, which ARM_COMPUTE_PREFIXED runs; everything else in the result is *)
+(* proved by kernel inferences at each call.  The hypotheses other than      *)
+(* ARM_COMPUTATION are the theorems that are to be proved once (later):      *)
+(* ARM_CODE_OK (per program: the code computes t0 from the data, for every   *)
+(* value of the data) and the injectivity of SER after the encoder of the    *)
+(* result type.                                                              *)
 (*                                                                           *)
-(* Values are encoded in the type cv (numbers and pairs, as Candle's and    *)
-(* HOL4's cv); a datatype constructor with index k is Cnum k without        *)
-(* arguments, Cpair (Cnum k) a with one, Cpair (Cnum k) (Cpair a1 (...      *)
-(* an)) with more.  SER serializes a cv into words (prefix form: 2L and the *)
-(* L limbs for a number, 1 for a pair).  The data of tm (its maximal value  *)
-(* subterms) are the input of the program, so tm and tm' that differ only   *)
-(* in their data share one compiled program (cached).                       *)
+(* Values are encoded in the type cv (numbers and pairs, as Candle's and     *)
+(* HOL4's cv); a datatype constructor with index k is Cnum k without         *)
+(* arguments, Cpair (Cnum k) a with one, Cpair (Cnum k) (Cpair a1 (... an))  *)
+(* with more.  SER serializes a cv into words (prefix form: 2L and the L     *)
+(* limbs for a number, 1 for a pair).                                        *)
 (* ========================================================================= *)
 
 needs "arm_tools.ml";;
@@ -158,7 +160,7 @@ let rec native_enc ty =
     Tyapp("num",[]) -> `cv_of_num`
   | Tyapp("bool",[]) -> `cv_of_bool`
   | Tyapp("prod",[a;b]) ->
-      mk_icomb(mk_icomb(`cv_of_prod`,native_enc a),native_enc b)
+      mk_icomb(mk_icomb(mk_const("cv_of_prod",[]),native_enc a),native_enc b)
   | Tyapp("fun",_) -> failwith "native_enc: function type"
   | Tyapp(name,args) ->
       let c = fst (native_encoder name) in
@@ -168,7 +170,8 @@ let rec native_enc ty =
 and native_encoder name =
   try assoc name !native_encoders with Failure _ ->
   let cs,rth = try assoc name (native_datatypes ())
-               with Failure _ -> failwith ("native_enc: no datatype " ^ name) in
+               with Failure _ ->
+                 failwith ("native_enc: no datatype " ^ name) in
   let res = snd (splitlist dest_fun_ty (type_of (fst (hd cs)))) in
   let tvs = snd (dest_type res) in
   if not (forall is_vartype tvs) then failwith "native_enc: datatype" else
@@ -185,7 +188,7 @@ and native_encoder name =
     else if occurs_in res ty then failwith "native_enc: nested datatype"
     else match ty with
         Tyapp("prod",[a;b]) ->
-          mk_icomb(mk_icomb(`cv_of_prod`,enc_arg a),enc_arg b)
+          mk_icomb(mk_icomb(mk_const("cv_of_prod",[]),enc_arg a),enc_arg b)
       | Tyapp(n,args) when n <> "num" && n <> "bool" && args <> [] ->
           let c = fst (native_encoder n) in
           itlist (fun a f -> mk_icomb(f,a)) (rev (map enc_arg args)) c
@@ -227,6 +230,145 @@ let rec native_append_conv tm =
   | _ -> (REWR_CONV (CONJUNCT2 APPEND) THENC RAND_CONV native_append_conv)
            tm;;
 
+(* LIMBS of a numeral >= 2^64: the low 64 bits are split off the binary    *)
+(* numeral structurally (16 nibbles), so the cost per limb is constant      *)
+
+(* (not to be used for rewriting terms with numerals: they contain BIT0) *)
+
+let NATIVE_BIT0 = prove
+ (`!n. BIT0 n = n + n`,
+  INDUCT_TAC THEN ASM_REWRITE_TAC[BIT0_DEF] THEN ARITH_TAC);;
+
+let NATIVE_BIT1 = prove
+ (`!n. BIT1 n = SUC (n + n)`,
+  REWRITE_TAC[BIT1_DEF; NATIVE_BIT0]);;
+
+(* !x. BITb0 (BITb1 (BITb2 (BITb3 x))) = p + 16 * x, p = b0 + 2 b1 + ... *)
+
+let native_nibbles =
+  Array.init 16 (fun p ->
+    let x = `x:num` in
+    let bit i t =
+      mk_comb((if (p lsr i) land 1 = 1 then `BIT1` else `BIT0`),t) in
+    let l = bit 0 (bit 1 (bit 2 (bit 3 x))) in
+    prove(mk_forall(x,mk_eq(l,mk_binop `(+)` (mk_small_numeral p)
+                                   (mk_binop `( * )` `16` x))),
+          GEN_TAC THEN
+          CONV_TAC (LAND_CONV (REWRITE_CONV[NATIVE_BIT0; NATIVE_BIT1])) THEN
+          ARITH_TAC));;
+
+(* k0 + 16 * (k1 + ... + 16 * (k15 + 16 * x)) =                           *)
+(*   (k0 + 16 * (k1 + ... + 16 * k15)) + 2^64 * x                         *)
+
+let native_poly =
+  let ks = map (fun i -> mk_var("k" ^ string_of_int i,`:num`)) (0--15) in
+  let x = `x:num` in
+  let nest last = itlist (fun k t -> mk_binop `(+)` k
+                            (mk_binop `( * )` `16` t)) (butlast ks) last in
+  let l = nest (mk_binop `(+)` (last ks) (mk_binop `( * )` `16` x)) in
+  let r = mk_binop `(+)` (nest (last ks))
+            (mk_binop `( * )` `18446744073709551616` x) in
+  prove(list_mk_forall(ks @ [x],mk_eq(l,r)),
+        REWRITE_TAC[LEFT_ADD_DISTRIB; MULT_ASSOC; GSYM ADD_ASSOC] THEN
+        CONV_TAC NUM_REDUCE_CONV);;
+
+let NATIVE_LIMBS_STEP = prove
+ (`!l m. l < 18446744073709551616 /\ ~(m = 0)
+         ==> LIMBS (l + 18446744073709551616 * m) = CONS l (LIMBS m)`,
+  REPEAT STRIP_TAC THEN GEN_REWRITE_TAC LAND_CONV [LIMBS] THEN
+  ONCE_REWRITE_TAC[ADD_SYM] THEN ONCE_REWRITE_TAC[MULT_SYM] THEN
+  ASM_SIMP_TAC[MOD_MULT_ADD; DIV_MULT_ADD; MOD_LT; DIV_LT;
+               ARITH_RULE `~(18446744073709551616 = 0)`] THEN
+  ASM_REWRITE_TAC[ADD_EQ_0; MULT_EQ_0; ADD_CLAUSES; ARITH_EQ]);;
+
+(* terms used at each call (a quotation is parsed each time it is run) *)
+
+let native_t_bit0 = `BIT0` and native_t_bit1 = `BIT1` and native_t_x = `x:num`
+and native_t_zero = `_0` and native_t_w64 = `18446744073709551616`
+and native_t_add = `(+):num->num->num` and native_t_lt = `(<):num->num->bool`
+and native_t_0 = `0` and native_t_T = `T` and native_t_F = `F`
+and native_t_sera = `SERA` and native_t_ser = `SER`
+and native_t_limbs = `LIMBS`
+and native_t_nil = `[]:num list` and native_t_safe = `ARM_SAFE`
+and native_t_correct = `ARM_CORRECT` and native_t_out0 = `[0]`
+and native_t_b = `b:num` and native_t_length = `LENGTH:num list->num`;;
+
+(* the bound of a limb from its nibbles *)
+
+let native_poly_lt =
+  let ks = map (fun i -> mk_var("k" ^ string_of_int i,`:num`)) (0--15) in
+  let l = itlist (fun k t -> mk_binop `(+)` k (mk_binop `( * )` `16` t))
+            (butlast ks) (last ks) in
+  let ante = list_mk_conj (map (fun k -> mk_binop `(<)` k `16`) ks) in
+  prove(list_mk_forall(ks,mk_imp(ante,mk_binop `(<)` l
+                                 `18446744073709551616`)),
+        REPEAT GEN_TAC THEN ARITH_TAC);;
+
+let native_lt16 =
+  Array.init 16 (fun p ->
+    EQT_ELIM (NUM_LT_CONV (mk_binop `(<)` (mk_small_numeral p) `16`)));;
+
+let NATIVE_ZERO_ADD = prove
+ (`!l k. l + k * _0 = l`,
+  REWRITE_TAC[REWRITE_RULE[NUMERAL] MULT_CLAUSES;
+              REWRITE_RULE[NUMERAL] ADD_CLAUSES]);;
+
+let NATIVE_BIT0_ZERO = REWRITE_RULE[NUMERAL] (CONJUNCT1 BIT0_DEF);;
+
+(* |- c = c' for a chain c and the chain c' without leading zeros *)
+
+let rec native_norm_chain c =
+  match c with
+    Comb(Const("BIT0",_) as b,t) ->
+      let th = native_norm_chain t in
+      if rand (concl th) = native_t_zero then
+        TRANS (AP_TERM b th) NATIVE_BIT0_ZERO
+      else AP_TERM b th
+  | Comb(Const("BIT1",_) as b,t) -> AP_TERM b (native_norm_chain t)
+  | _ -> REFL c;;
+
+(* for a chain c of more than 64 bits: |- c = l + 2^64 * c' and |- l < 2^64 *)
+(* with l a numeral and c' the chain after the low 64 bits                 *)
+
+let native_chunk c =
+  let rec peel k t acc =
+    if k = 0 then t,List.rev acc else
+    match t with
+      Comb(Const(b,_),t') -> peel (k - 1) t' ((b = "BIT1") :: acc)
+    | _ -> failwith "native_chunk" in
+  let rest,bits = peel 64 c [] in
+  let bits = Array.of_list bits in
+  let nib i = (if bits.(4 * i) then 1 else 0) +
+              (if bits.(4 * i + 1) then 2 else 0) +
+              (if bits.(4 * i + 2) then 4 else 0) +
+              (if bits.(4 * i + 3) then 8 else 0) in
+  let bit j = if bits.(j) then native_t_bit1 else native_t_bit0 in
+  let x = native_t_x in
+  let th = ref (SPEC x native_nibbles.(nib 15)) in
+  for i = 14 downto 0 do
+    let e = rand (concl !th) in
+    let th1 = AP_TERM (bit (4 * i)) (AP_TERM (bit (4 * i + 1))
+                (AP_TERM (bit (4 * i + 2)) (AP_TERM (bit (4 * i + 3)) !th)))
+    in
+    th := TRANS th1 (SPEC e native_nibbles.(nib i))
+  done;
+  let ps = map (fun i -> mk_small_numeral (nib i)) (0--15) in
+  let thx = TRANS !th (SPECL (ps @ [x]) native_poly) in
+  (* the limb: L = C[_0] = its chain without leading zeros *)
+  let th0 = INST [native_t_zero,x] thx in
+  let l = lhand (rand (concl th0)) in
+  let thl = TRANS (SYM (TRANS th0 (SPECL [l; native_t_w64]
+                                     NATIVE_ZERO_ADD)))
+              (native_norm_chain (lhs (concl th0))) in
+  let thl = TRANS thl (SYM (SPEC (rand (concl thl)) NUMERAL)) in
+  let thr = INST [rest,x] thx in
+  let thr = TRANS thr (AP_THM (AP_TERM native_t_add thl)
+                         (rand (rand (concl thr)))) in
+  let lt = MP (SPECL ps native_poly_lt)
+              (end_itlist CONJ (map (fun i -> native_lt16.(nib i)) (0--15))) in
+  let lt = EQ_MP (AP_THM (AP_TERM native_t_lt thl) native_t_w64) lt in
+  thr,lt,rest;;
+
 let native_limbs_conv =
   let limbs = GEN_ALL LIMBS in
   let cond_t,cond_f = CONJ_PAIR (SPEC_ALL COND_CLAUSES) in
@@ -239,7 +381,25 @@ let native_limbs_conv =
     | _ -> CONV_RULE (RAND_CONV (REWR_CONV cond_f THENC
              RATOR_CONV (RAND_CONV NUM_MOD_CONV) THENC
              RAND_CONV (RAND_CONV NUM_DIV_CONV THENC conv))) th1 in
-  conv;;
+  let rec long k t =
+    k = 0 || (match t with Comb(_,t') -> long (k - 1) t' | _ -> false) in
+  let rec big tm =
+    let n = rand tm in
+    let c = rand n in
+    if not (long 65 c) then conv tm else
+    let thc,lt,rest = native_chunk c in
+    let thn = TRANS (SPEC c NUMERAL)
+                (TRANS thc (AP_TERM (rator (rand (concl thc)))
+                              (AP_TERM (rator (rand (rand (concl thc))))
+                                 (SYM (SPEC rest NUMERAL))))) in
+    let l,km = dest_binop native_t_add (rand (concl thn)) in
+    let m = rand km in
+    let side = CONJ lt (EQF_ELIM (NUM_EQ_CONV (mk_eq(m,native_t_0)))) in
+    let step = MP (SPECL [l; m] NATIVE_LIMBS_STEP) side in
+    let th = TRANS (AP_TERM (rator tm) thn) step in
+    TRANS th (AP_TERM (rator (rand (concl th))) (big (rand (rand (concl th)))))
+  in
+  big;;
 
 (* |- enc d = cv term, for an encoder applied to a value *)
 
@@ -253,7 +413,7 @@ let rec native_cv_conv tm =
         match fst (strip_comb e) with
           Const("cv_of_num",_) -> REWR_CONV cv_of_num tm
         | Const("cv_of_bool",_) ->
-            if d = `T` then CV_OF_BOOL_T else CV_OF_BOOL_F
+            if d = native_t_T then CV_OF_BOOL_T else CV_OF_BOOL_F
         | Const("cv_of_prod",_) -> REWR_CONV CV_OF_PROD tm
         | Const(c,_) ->
             let name = String.sub c 6 (String.length c - 6) in
@@ -275,14 +435,14 @@ let native_sera =
   let rec sera v acc =
     match v with
       Comb(Comb(Const("Cpair",_),x),y) ->
-        let th = REWR_CONV spair (mk_comb(mk_comb(`SERA`,v),acc)) in
+        let th = REWR_CONV spair (mk_comb(mk_comb(native_t_sera,v),acc)) in
         let thy = sera y acc in
         let thx = sera x (rand (concl thy)) in
-        let th1 = TRANS (AP_TERM (mk_comb(`SERA`,x)) thy) thx in
+        let th1 = TRANS (AP_TERM (mk_comb(native_t_sera,x)) thy) thx in
         TRANS th (AP_TERM one th1)
     | Comb(Const("Cnum",_),n) ->
-        let th = REWR_CONV snum (mk_comb(mk_comb(`SERA`,v),acc)) in
-        let thl = native_limbs_conv (mk_comb(`LIMBS`,n)) in
+        let th = REWR_CONV snum (mk_comb(mk_comb(native_t_sera,v),acc)) in
+        let thl = native_limbs_conv (mk_comb(native_t_limbs,n)) in
         let th1 = AP_TERM two (AP_TERM length thl) in
         let th1 = TRANS th1 (RAND_CONV native_length_conv (rand (concl th1)))
         in
@@ -296,7 +456,8 @@ let native_sera =
 (* |- SER v = list, for a cv term v *)
 
 let native_ser v =
-  TRANS (REWR_CONV SER (mk_comb(`SER`,v))) (native_sera v `[]:num list`);;
+  TRANS (REWR_CONV SER (mk_comb(native_t_ser,v)))
+    (native_sera v native_t_nil);;
 
 (* ------------------------------------------------------------------------- *)
 (* Decoding a list of words to a value of a type (untrusted: its result is   *)
@@ -326,7 +487,8 @@ let native_decode ty ws =
     match ty with
       Tyapp("num",[]) -> let n,rest = dnum ws in mk_numeral n,rest
     | Tyapp("bool",[]) ->
-        let n,rest = dnum ws in (if n =/ num 0 then `F` else `T`),rest
+        let n,rest = dnum ws in
+        (if n =/ num 0 then native_t_F else native_t_T),rest
     | Tyapp("prod",[a;b]) ->
         let x,rest = dec a (one ws) in
         let y,rest = dec b rest in
@@ -654,6 +816,12 @@ let native_word n = string_of_num (num 4 */ n +/ num 1);;
 let native_hdr k n =
   string_of_num (num k */ power_num (num 2) (num 33) +/ num (2 * n));;
 
+(* closures: the flag 2^32 (equality halts on them) *)
+
+let native_clo_hdr k n =
+  string_of_num (num k */ power_num (num 2) (num 33) +/
+                 power_num (num 2) (num 32) +/ num (2 * n));;
+
 (* G_ARGS is the index of the extra arguments (beyond 4) *)
 
 let native_gen_fun f =
@@ -735,7 +903,8 @@ let native_gen_fun f =
         let c = call g xs in
         emit (t ^ " = " ^ c ^ ";"); t
     | Econ(k,args) -> block (native_hdr k (length args)) (map gexp args)
-    | Eclo(id,args) -> block (native_hdr id (length args)) (map gexp args)
+    | Eclo(id,args) ->
+        block (native_clo_hdr id (length args)) (map gexp args)
     | Eapp(g,x) ->
         let g = gexp g in let x = gexp x in
         let t = tmp () in
@@ -922,7 +1091,7 @@ let native_gen_apply () =
     if m + 1 < arity then begin
       let id' = assoc (target,m + 1,arity) !native_closures in
       line (Printf.sprintf "    q = r_alloc(%d);" (m + 2));
-      line (Printf.sprintf "    a[q] = %s;" (native_hdr id' (m + 1)));
+      line (Printf.sprintf "    a[q] = %s;" (native_clo_hdr id' (m + 1)));
       List.iteri (fun i f -> line (Printf.sprintf "    a[q + %d] = %s;"
                                      (i + 1) f)) fields;
       line "    return q << 2;"
@@ -1050,7 +1219,8 @@ let native_gen_io tys =
                 line (Printf.sprintf "      v = a[p + %d];" (i + 1));
                 line "      continue;"
               end else begin
-                line (Printf.sprintf "      se%s(a[p + %d]);" (name t) (i + 1));
+                line (Printf.sprintf "      se%s(a[p + %d]);"
+                        (name t) (i + 1));
                 line "      return 0;"
               end) tys;
             line "    }"
@@ -1138,7 +1308,6 @@ let native_compile eqs vars t0 =
   in
   let rt = native_read_file (Filename.concat !native_root
                                "hol/native_runtime.c") in
-  let protos = "" in
   let main =
     let b = Buffer.create 1024 in
     let line s = Buffer.add_string b s; Buffer.add_char b '\n' in
@@ -1172,7 +1341,7 @@ let native_compile eqs vars t0 =
     Buffer.contents b in
   let text =
     "static unsigned a[" ^ string_of_int h ^ "] = {0};\n\n" ^
-    native_subst_ids table (rt ^ "\n" ^ protos ^ native_gen_apply () ^ "\n" ^
+    native_subst_ids table (rt ^ "\n" ^ native_gen_apply () ^ "\n" ^
       String.concat "\n" (map (fun (_,f) -> native_gen_fun f) funs) ^ "\n" ^
       io ^ main) in
   let dir = Filename.concat !native_root "build/native" in
@@ -1219,7 +1388,7 @@ let native_compile eqs vars t0 =
 let native_is_value tm =
   let ctors = native_constructor_table () in
   let rec value tm =
-    is_numeral tm || tm = `T` || tm = `F` ||
+    is_numeral tm || tm = native_t_T || tm = native_t_F ||
     (match strip_comb tm with
        Const(",",_),[x;y] -> value x && value y
      | Const(c,_),args ->
@@ -1295,15 +1464,15 @@ let NATIVE_CONV eqs tm =
   let inp = vsubst (zip datas vars) prog.pinp in
   let outp = mk_comb(prog.penc,tm) in
   let th_cv = native_cv_conv inp in
-  let th_in = TRANS (AP_TERM `SER` th_cv)
+  let th_in = TRANS (AP_TERM native_t_ser th_cv)
                 (native_ser (rand (concl th_cv))) in
   let dlist = rand (concl th_in) in
   let th_ok = EQ_MP (native_def ARM_CODE_OK [code; size; inp; outp])
                 (SPECL datas (ASSUME prog.pasm)) in
-  let safe = EQ_MP (AP_TERM (list_mk_comb(`ARM_SAFE`,[code; size])) th_in)
+  let safe = EQ_MP (AP_TERM (list_mk_comb(native_t_safe,[code; size])) th_in)
                (CONJUNCT1 th_ok) in
   let safe = EQ_MP (native_def ARM_SAFE [code; size; dlist]) safe in
-  let th_run = ARM_COMPUTE_PREFIXED safe `[0]` `b:num` in
+  let th_run = ARM_COMPUTE_PREFIXED safe native_t_out0 native_t_b in
   let tc = Unix.gettimeofday () in
   let _,ex = dest_exists (concl th_run) in
   let _,body = dest_exists ex in
@@ -1323,10 +1492,11 @@ let NATIVE_CONV eqs tm =
   let n_tm,w_tm = match rand words with
       Comb(Comb(_,n),w) -> n,w
     | _ -> failwith "NATIVE_CONV" in
-  let th_len = native_length_conv (mk_comb(`LENGTH:num list->num`,w_tm)) in
+  let th_len = native_length_conv (mk_comb(native_t_length,w_tm)) in
   let place = native_place prog c0 b0 in
-  let serout = mk_comb(`SER`,outp) in
-  let corr = EQ_MP (AP_THM (AP_TERM (list_mk_comb(`ARM_CORRECT`,[code; size]))
+  let serout = mk_comb(native_t_ser,outp) in
+  let corr = EQ_MP (AP_THM (AP_TERM (list_mk_comb(native_t_correct,
+                                                  [code; size]))
                               th_in) serout) (CONJUNCT2 th_ok) in
   let th_eq = MP (INST (zip [code; size; dlist; serout; c0; b0; n_tm; w_tm]
                           native_result_vars) native_result)
@@ -1335,7 +1505,7 @@ let NATIVE_CONV eqs tm =
   let ws = map dest_numeral (dest_list w_tm) in
   let v = native_decode (type_of tm) ws in
   let th_cv' = native_cv_conv (mk_comb(prog.penc,v)) in
-  let th_out = TRANS (AP_TERM `SER` th_cv')
+  let th_out = TRANS (AP_TERM native_t_ser th_cv')
                  (native_ser (rand (concl th_cv'))) in
   if rand (concl th_out) <> w_tm then failwith "NATIVE_CONV: decoding";
   let th = MP (SPECL [tm; v] (ASSUME prog.pinj))

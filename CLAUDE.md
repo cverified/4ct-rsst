@@ -791,3 +791,69 @@ parentheses around equations and conjunctions; type
 annotations are needed for free variables in hypotheses.
 Vetting of the machine code waits until the machine is
 quieter.
+
+# Evaluation by native code (NATIVE_CONV)
+
+The user's request (2026-11-06): Isabelle-like evaluation (equations
+compiled to a program, the result pulled back to a theorem), in HOL
+Light first, with ARM_COMPUTE as the only oracle and proper kernel
+proofs for the glue at each call; the theorems that are to be proved
+once (per program or in general) are postponed: they are hypotheses.
+The rule extension for output of unknown length was agreed by the user
+(I had proposed a register with the length; implemented as a count
+word at the start of the output block instead, ARM_COMPUTE_PREFIXED
+outs lo: easier from C, same idea).  Benchmarks (the four of the
+Candle compute paper: fact, primes_upto, rev_enum, Game of Life) are
+postponed until this is ready.
+- hol/native.ml (untrusted): type cv = Cnum num | Cpair cv cv; LIMBS,
+  SERA/SER (prefix serialization: 2L and L limbs for a number, 1 for a
+  pair); encoders cv_of_num, cv_of_bool, cv_of_prod and cv_of_T for
+  each datatype (defined on demand, constructor k: Cnum k, Cpair (Cnum
+  k) a, Cpair (Cnum k) (Cpair a1 (... an))); ARM_SAFE, ARM_CORRECT,
+  ARM_CODE_OK code size inp outp (safe for every placement, and a
+  normal halt with x0 = 0 leaves [LENGTH (SER outp); SER outp] at b;
+  registers x9 = b, x10 = b + 8 size as cc.py wants); ARM_WORDS_EQ and
+  NATIVE_RESULT (proved).  NATIVE_CONV eqs tm: tm closed; its maximal
+  value subterms are the data (inputs; programs are cached per term
+  shape and equations); result
+    ARM_COMPUTATION, |- !x1..xn. ARM_CODE_OK code size inp (enc t0),
+    |- !x y. SER (enc x) = SER (enc y) ==> x = y  |-  tm = v.
+  The glue: encoding and SER conversions (linear; LIMBS of a numeral
+  >= 2^64 splits off 64 bits of the binary numeral structurally: 16
+  nibble lemmas, native_poly, NATIVE_LIMBS_STEP, about 1 ms per limb:
+  3^20000 (496 limbs) 0.5 s, against 16 s with NUM_DIV/MOD_CONV per
+  limb, which is quadratic), ARM_SAFE unfolded for the rule, one MP with
+  NATIVE_RESULT (CHOOSE cost 70-90 ms per call: free-variable checks
+  over the code in the hypotheses; SPECL instead of one INST 45 ms),
+  the decoded value checked by the same conversions, injectivity.  Per
+  call (fact 25): 4 ms glue + about 30 ms for as + ld + the run.  Code
+  run at each call must not contain quotations (each is parsed when
+  run, 50-100 us): they are the constants native_t_*.
+- The compiler (OCaml in native.ml): equations (constant applied to
+  patterns: variables, numerals, SUC p, pairs, constructors, T/F; the
+  equation's constant must have its generic type) -> intermediate
+  language (lambda lifting, closures by defunctionalization with a
+  dispatcher r_apply, partial and over-application, let, paired
+  lambdas (GABS), lazy if, /\, \/, ==>) -> C subset (self tail calls
+  as loops, more than 4 arguments through a[G_ARGS + i], type-directed
+  (de)serialization) -> tools/cc.py --hol -> code words.  Built-in:
+  numerals and + - * DIV MOD EXP < <= > >= SUC PRE EVEN ODD MIN MAX,
+  = on any type without functions, ~, FST, SND, COND, LET; default
+  equations for HD TL LENGTH APPEND MAP REVERSE FILTER EL ALL EX MEM
+  ITLIST REPLICATE LAST I o.  Not supported: open terms, nested
+  datatypes, match expressions.
+- hol/native_runtime.c (C subset): values 4n+1 (n < 2^62) or 4p (a block:
+  header 2L+1 for a bignum, 2^33 k + 2n for constructor k with n fields, 2^33
+  k + 2^32 + 2n for a closure: equality halts with 3 on closures, as = at a
+  type variable can meet functions at run time and structural equality of
+  closures would be unsound); bignum + - * DIV MOD EXP (divisor < 2^32 by
+  32-bit steps, otherwise binary long division), compare, structural
+  equality; heap without garbage collection (fresh memory is 0); errors halt
+  at once (1 no equation matches, 2 out of memory, 3 bad closure, 5 bad
+  input; 98 stack overflow from cc.py).  Tested with gcc against Python (4000
+  random cases).  Heap 2^24 words, stack 2^21 (native_heap, native_stack).
+- cc.py got the builtin halt(e).
+- hol/native_test.ml: numbers, the four benchmarks (small), datatypes,
+  options, pairs, laziness, lists, lambdas, closures, partial
+  application, 7 arguments, mutual recursion, strings, failures;
+  native_test_ok.
