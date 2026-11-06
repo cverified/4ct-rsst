@@ -37,7 +37,8 @@ ML \<open>
 let
   val ctxt = \<^context>;
   val consts = [\<^const_name>\<open>tameEnumFilter\<close>,
-    \<^const_name>\<open>samet\<close>, \<^const_name>\<open>pre_iso_test\<close>];
+    \<^const_name>\<open>samet\<close>,
+    \<^const_name>\<open>pre_iso_test\<close>];
   val {eqngr, ...} =
     Code_Preproc.obtain true {ctxt = ctxt, consts = consts, terms = []};
   val all = Graph.all_succs eqngr consts;
