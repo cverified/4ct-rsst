@@ -24,7 +24,8 @@ the instruction subset of\\
 \ref{s:idioms}--\ref{s:tricks} & idioms, bit tricks \\
 \ref{s:control} & control structures \\
 \ref{s:sub} & subroutines, a register convention \\
-\ref{s:routines} & routines: power, signed division, square root \\
+\ref{s:routines} & routines: power, signed division, square root,
+  long addition \\
 \ref{s:bits}--\ref{s:bits2} & bit layout, by hand, bitmask fields \\
 \ref{s:enc} & encodings, aliases \\
 \ref{s:hex} & number tables, ASCII, index
@@ -589,15 +590,6 @@ f:
   br x30
 \end{Verbatim}
 
-\idiom{if x1 < x2 and x3 $\neq$ 0 then A}
-\begin{Verbatim}
-  cmp x1, x2
-  b.hs 1f
-  cmp x3, #0
-  b.eq 1f
-  ...                           // A
-1:
-\end{Verbatim}
 \chartsection{A register convention}
 
 One possible convention, followed by the sample programs; what
@@ -621,8 +613,6 @@ Save the return address and the values needed after the recursive
 call on the stack, as above.  Each active call has its own stack
 frame, so the depth is limited only by the stack size.
 
-\panel
-
 \chartsection{Routines}\chartlabel{s:routines}
 
 \idiom{$x_0 := x_1^{x_2} \bmod 2^{64}$ (repeated squaring); changes
@@ -643,9 +633,11 @@ pow:
 3:
   br x30
 \end{Verbatim}
+
+\panel
+
 \idiom{$x_0 := x_1 / x_2$ signed, rounded toward 0; changes x1, x2, x4}
 \begin{Verbatim}
-// changes x1, x2, x4
 sdiv:
   eor x4, x1, x2                // bit 63: sign of x0
   tst x1, #0x8000000000000000
@@ -679,6 +671,24 @@ isqrt:
   mov x0, x3
   b 1b
 2:
+  br x30
+\end{Verbatim}
+\idiom{$x_1 := x_1 + x_2$, numbers of $x_3 \geq 1$ words (lowest first),
+$x_0 :=$ the carry out; changes x1--x5}
+\begin{Verbatim}
+mpadd:
+  mov x0, #0                    // the carry
+1:
+  ldr x4, [x1]
+  ldr x5, [x2]
+  cmp x0, #1                    // C := carry
+  adcs x4, x4, x5               // + C, sets C
+  adc x0, xzr, xzr              // carry := C
+  str x4, [x1]
+  add x1, x1, #8
+  add x2, x2, #8
+  subs x3, x3, #1               // overwrites C
+  b.ne 1b
   br x30
 \end{Verbatim}
 

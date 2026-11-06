@@ -948,6 +948,22 @@ let native_subst_ids table s =
   done;
   Buffer.contents b;;
 
+(* whether a C expression contains a call (an identifier followed by a
+   parenthesis) *)
+
+let native_has_call s =
+  let n = String.length s in
+  let is_id c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c = '_' in
+  let rec go i =
+    if i >= n then false else
+    if s.[i] = '(' then
+      let j = ref (i - 1) in
+      while !j >= 0 && s.[!j] = ' ' do decr j done;
+      (!j >= 0 && is_id s.[!j]) || go (i + 1)
+    else go (i + 1) in
+  go 0;;
+
 (* the identifiers in a line of C *)
 
 let native_ids s =
@@ -1273,7 +1289,36 @@ let native_gen_fun f =
      before and after k; a parameter is live from the entry on. *)
   let text = Buffer.contents b in
   let text = String.sub text 0 (String.length text - 1) in
-  let lines = Array.of_list (String.split_on_char '\n' text) in
+  let lines = String.split_on_char '\n' text in
+  (* assignments to locals that are never used (pattern variables), with
+     no call on the right, are dropped (until none is left) *)
+  let rec dead lines =
+    let count = Hashtbl.create 64 in
+    List.iter (fun l -> List.iter (fun w ->
+      Hashtbl.replace count w
+        (1 + try Hashtbl.find count w with Not_found -> 0)) (native_ids l))
+      lines;
+    let unused l =
+      match String.split_on_char '=' (String.trim l) with
+        [x; rhs] ->
+          let x = String.trim x in
+          mem x !locals && Hashtbl.find count x = 1 &&
+          not (String.contains rhs '(' && native_has_call rhs) &&
+          String.length rhs > 0 && rhs.[String.length rhs - 1] = ';'
+      | _ -> false in
+    (* not the body of an if or else without braces *)
+    let rec drop prev l =
+      match l with
+        [] -> []
+      | x::t ->
+          let p = String.trim prev in
+          let guarded = p = "else" ||
+            (String.length p > 0 && p.[String.length p - 1] = ')') in
+          if unused x && not guarded then drop prev t
+          else x :: drop x t in
+    let lines' = drop "" lines in
+    if length lines' < length lines then dead lines' else lines in
+  let lines = Array.of_list (dead lines) in
   let first = Hashtbl.create 64 and last = Hashtbl.create 64 in
   Array.iteri (fun i l ->
     List.iter (fun w ->
@@ -1336,7 +1381,11 @@ let native_gen_fun f =
   line ("unsigned " ^ f.nname ^ "(" ^
         String.concat ", " (map (fun p -> "unsigned " ^ p) regs) ^ ")");
   line "{";
-  let decls = "fp" :: rev !raws @ cvars in
+  let ids = Hashtbl.create 256 in
+  List.iter (fun w -> Hashtbl.replace ids w ()) (native_ids body);
+  let used v = Hashtbl.mem ids v in
+  let decls = filter (fun v -> used v || (v = "fp" && not lazy_frame))
+                ("fp" :: rev !raws @ cvars) in
   let rec chunks l = if l = [] then [] else
     let k = min 8 (length l) in
     let h,t = chop_list k l in h :: chunks t in
@@ -1348,7 +1397,8 @@ let native_gen_fun f =
               else Printf.sprintf "a[G_ARGS + %d]" (i - 4) in
     let dst = try Printf.sprintf "a[fp + %d]" (index p slotted)
               with Failure _ -> p in
-    line (Printf.sprintf "  %s = %s;" dst src)) f.nparams;
+    if dst <> p || used p then
+      line (Printf.sprintf "  %s = %s;" dst src)) f.nparams;
   if !looped then begin
     line "  while (1) {";
     Buffer.add_string out body;

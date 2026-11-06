@@ -420,8 +420,18 @@ the same order).  `make` builds the programs and both PDFs
 (no LaTeX warnings), `make test` runs the samples against
 their expected output, `make check` also runs blockcheck.py
 (every code block of the chart assembles and is in the
-subset; the routines pow, sdiv, isqrt run against Python)
+subset; the routines pow, sdiv, isqrt, mpadd run against
+Python; a routine is a block whose first line is its label)
 and panelcheck.py (no panel overflows: LaTeX does not warn).
+The arithmetic panel has a grid of all forms of addition and
+subtraction (the user asked for it); the routines panel has
+mpadd (n-word addition with adcs, the carry kept in x0 across
+the loop test, which overwrites C: the subset has no cbnz;
+the user wanted adcs shown for gmp-style code).  To make room
+(the user: drop something less ARM-related or an example) the
+example "if x1 < x2 and x3 != 0" (misplaced in the
+subroutines panel) went, and the routines start in that
+panel.
 `make decodecheck` (top directory, a few minutes) compares
 insubset.py with ARM_DECODE in HOL Light (the cc.py
 programs, the samples, test.ml, neighbours of mul, udiv and
@@ -500,10 +510,12 @@ mpmul, mostly in the 64-bit scan.
 Size: zeta.c 1007 lines (879 without comments and blank
 lines, 38 functions); cc.py output 4476 lines, 3756
 instructions (since then: 1024 lines, 37 functions, 3185
-instructions).  zeta/hand/: mpmul written by hand and spliced
-into the cc.py output (hand/splice.py, which checks that the
-hand code uses only registers the compiled mpmul clobbers; a
-version using x28 broke when cc.py's allocation changed):
+instructions).  zeta/hand/: mpmul written by hand, the subset
+version through cc.py --asm (see "Restricted C and hand-written
+asm"), the full AArch64 one spliced into the cc.py output
+(hand/splice.py, which checks that the hand code uses only
+registers the compiled mpmul clobbers; a version using x28 broke
+when cc.py's allocation changed):
 within the subset (byte pointers, sign handling inline; inner
 loop 12 instructions against 15) and in full AArch64
 (post-increment, madd; 9).  User time per run (one series,
@@ -572,6 +584,51 @@ shorter): x = x op e in place, a[..] = 0 stores xzr, x >> k as
 a condition is tst with a bitmask, no code after an
 unconditional jump up to the next label, no jump to the next
 label.
+
+# Restricted C and hand-written asm; gcc/clang export
+
+The user's request (2026-11-06): combine restricted C with
+hand-written asm, and export a program as gcc/clang source that runs
+the same (with the asm if possible).  Inline asm was discussed and not
+done (gcc-style operand constraints would have to cooperate with
+cc.py's register allocator; extern functions give the same).
+- cc.py --asm hand.s: the functions in hand.s (label f_NAME, NAME a
+  function of the program, at most 4 parameters, not main) replace the
+  compiled ones; the C definition stays (the specification, and the
+  version of the export without asm).  Checked (read_hand): every
+  instruction in the subset (as + intro/insubset.py), only registers
+  with a fixed role or allocated by cc.py (x0-x8, x11-x15, x17,
+  x19-x25, x27-x29, x30), x9 and x30 only read, x10 (cc.py's stack)
+  not used, no directives, labels only local numbers defined in the
+  same function, branches inside it or to halt.  Callers save what it
+  clobbers: the fixed roles and the registers it uses.  Output for the
+  other functions unchanged (labels renumbered); the reducibility
+  programs and zeta compile to the same code as before.
+- cc.py --gcc out.c: a self-contained C program (unsigned as unsigned
+  long, main as cc_main, prototypes for all functions so the order of
+  definitions does not matter, mulhi/carry by unsigned __int128 if used,
+  halt as exit); exits with the result; -DCC_DUMP=k prints the result
+  and the block a[k + 1 .. k + a[k]] first.  Functions written by hand:
+  on AArch64 (unless -DCC_NO_ASM) as top-level asm behind a trampoline
+  (AAPCS to cc.py's convention: arguments x0..x3 to x0, x2, x3, x4, the
+  address of a in x9, callee-saved registers it uses saved, bl/br x30),
+  otherwise the C definition.  Differences: the C stack instead of
+  cc.py's (no halt 98), no __trace.  No warnings with gcc and clang
+  -Wall -Wextra for zeta, zeta64 (with and without the hand mpmul) and
+  reducesweeppacked; NATIVE_CONV programs: -Wall clean (native.ml now
+  drops assignments to unused locals and declares only used variables),
+  -Wextra warns once (a parameter a function ignores).
+- Tests: zeta64 with the hand mpmul via --asm agrees with gcc (5 cases;
+  bench.py's subset variant now uses --asm: 0.463 s at n = 1000, m =
+  1000, as with the splice); all violations rejected (full AArch64,
+  x10, writing x9/x30, other labels, jumps out, undefined local labels,
+  directives, x18, main); the export of zeta64 with the hand mpmul
+  gives the same bits with gcc and clang, with and without asm (with
+  asm 0.56 s against 0.40 s for gcc's own mpmul at n = 1000, m = 1000:
+  the trampoline costs per call, and mpmul is called very often with
+  short numbers); reducesweeppacked's export returns 0 (31.8 s with gcc
+  -O2); ARM_COMPUTE on zeta64 with the hand mpmul (cc.py --hol --asm)
+  gives the right bits (all words decode).
 
 # Long-term plan (user)
 

@@ -21,14 +21,17 @@ KINDS = ('cc', 'subset', 'full', 'gcc-O2', 'gcc-O3', 'clang-O2',
 
 def machine(bits, kind, n, m):
     """The cc.py build with n and m in the initializer, mpmul replaced by
-    hand/<mpmul>-<kind>.s unless kind is cc."""
+    hand/<mpmul>-<kind>.s unless kind is cc (in the subset: cc.py --asm;
+    full AArch64: spliced in by hand/splice.py)."""
     src, _, hand = SOURCES[bits]
     x = 'build/b%s-%s-%d-%d' % (bits, kind, n, m)
     text = open(src).read().replace('{10, 100}', '{%d, %d}' % (n, m), 1)
     open(x + '.c', 'w').write(text)
-    subprocess.run(['python3', '-I', '../tools/cc.py', x + '.c', x + '.s'],
-                   check=True)
-    if kind != 'cc':
+    asm = ['--asm', 'hand/%s-%s.s' % (hand, kind)] if kind == 'subset' \
+        else []
+    subprocess.run(['python3', '-I', '../tools/cc.py'] + asm +
+                   [x + '.c', x + '.s'], check=True)
+    if kind == 'full':
         subprocess.run(['python3', 'hand/splice.py', x + '.s',
                         'hand/%s-%s.s' % (hand, kind), x + '.s'],
                        check=True)

@@ -3,7 +3,15 @@
 (64-bit words), and print it as AArch64 assembly.
 
 Usage: cc.py [--stack N] [--hol out.hol] [--x86-registers] [--two-reg]
-             in.c out.s [out.asm]
+             [--asm hand.s] [--gcc out.c] in.c [out.s [out.asm]]
+
+--asm hand.s: the functions in hand.s (each starting with a label f_NAME,
+NAME a function of in.c) are written by hand and replace the compiled
+ones; their C definitions stay the specification (and the version without
+asm of the gcc export).  The hand code is checked (see read_hand): in the
+subset, registers, local labels, no jumps out.  --gcc out.c: the program
+as a self-contained C program for gcc or clang that runs the same (see
+print_gcc), with the functions written by hand as asm on AArch64.
 
 The C subset: one static array `a` of `unsigned` with an initializer,
 functions with `unsigned` parameters and scalar `unsigned` locals,
@@ -38,6 +46,7 @@ output, mov t, s directly followed by op t, t, x becomes op t, s, x
 (x != t; on x86 mov t, s; op t, x), unless --two-reg.
 """
 
+import os
 import re
 import sys
 
@@ -66,8 +75,12 @@ TOKEN = re.compile(r'\s*(?:(\d+)|([A-Za-z_]\w*)|(<<=|>>=|<=|>=|==|!=|&&|'
                    r'\[\];,]))')
 
 
-def tokenize(text):
-    text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
+def tokenize(text, spans=None):
+    """The tokens of text; if spans is a list, the (start, end) offsets of
+    the tokens in text are appended to it (comments are blanked out with
+    the same length)."""
+    text = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group()),
+                  text, flags=re.S)
     toks = []
     pos = 0
     text = text.rstrip()
@@ -81,13 +94,17 @@ def tokenize(text):
             toks.append(('id', m.group(2)))
         else:
             toks.append(('op', m.group(3)))
+        if spans is not None:
+            g = 1 if m.group(1) else 2 if m.group(2) else 3
+            spans.append((m.start(g), m.end()))
         pos = m.end()
     return toks
 
 
 class Parser:
-    def __init__(self, toks):
+    def __init__(self, toks, spans=None):
         self.toks = toks
+        self.spans = spans
         self.i = 0
 
     def peek(self, k=0):
@@ -138,6 +155,7 @@ class Parser:
     def function(self):
         t = self.next()[1]
         assert t in ('unsigned', 'int'), t
+        k = self.i
         name = self.next()[1]
         self.expect('(')
         params = []
@@ -149,7 +167,8 @@ class Parser:
                     break
                 self.expect(',')
         body = self.block()
-        return {'name': name, 'params': params, 'body': body}
+        return {'name': name, 'params': params, 'body': body, 'type': t,
+                'span': self.spans[k] if self.spans else None}
 
     def block(self):
         self.expect('{')
@@ -1517,7 +1536,7 @@ class Func:
 
 
 class Program:
-    def __init__(self, size, data, funcs):
+    def __init__(self, size, data, funcs, hand=None):
         self.size = size
         self.data = data
         self.nlabel = 0
@@ -1525,6 +1544,7 @@ class Program:
         for f in funcs:
             self.funcs[f['name']] = Func(f, self)
         self.clobber = {}
+        self.hand = hand or {}     # name -> (lines, registers used)
 
     def order(self):
         """Functions callees first (DFS post-order from main)."""
@@ -1548,6 +1568,13 @@ class Program:
         out = []
         for n in self.order():
             f = self.funcs[n]
+            if n in self.hand:
+                # written by hand: its code as it is; callers save what it
+                # may clobber (the fixed roles and the registers it uses)
+                lines, used = self.hand[n]
+                self.clobber[n] = set(FIXED) | used
+                out += [('label', 'f_' + n), ('raw', lines)]
+                continue
             for extra in ([2, 1, 0] if not f.calls else [0]):
                 try:
                     f.allocate(self.clobber, None, extra)
@@ -1629,7 +1656,7 @@ def check(code):
     regs = set(range(31)) - {18, 26}
     for ins in code:
         op = ins[0]
-        if op == 'label':
+        if op in ('label', 'raw'):
             continue
         if op == 'const':
             assert ins[1] in regs and 0 <= ins[2] <= MASK, ins
@@ -1718,6 +1745,8 @@ def print_asm(code):
             out.append('  jumpreg r%d' % ins[1])
         elif op == 'jump':
             out.append('  jump %s' % ins[1])
+        elif op == 'raw':
+            out += ['  hand ' + l.strip() for l in ins[1] if l.strip()]
     return '\n'.join(out) + '\n'
 
 
@@ -1819,6 +1848,8 @@ def print_arm(code):
             out.append('  adr x%d, %s' % (ins[1], ins[2]))
         elif op == 'jumpreg':
             out.append('  br x%d' % ins[1])
+        elif op == 'raw':
+            out += ins[1]
         else:
             raise AssertionError(ins)
     return out
@@ -1850,6 +1881,285 @@ def print_hol(code, size, flag, data):
     return '\n'.join(out) + '\n'
 
 
+
+# --- functions written by hand (--asm) ---
+
+NOWRITE = ('str', 'stur', 'cmp', 'cmn', 'tst', 'b', 'br')
+
+
+def read_hand(path, funcs):
+    """The functions of an assembly file of hand-written functions: each
+    starts with a label f_NAME (NAME a function of the C program, which
+    stays the specification and the version of the gcc export without
+    asm) and ends before the next one.  Checked: only registers with a
+    fixed role in cc.py (x0-x8, x30) or allocated by it, x9 (the base of
+    a) and x30 only read, x10 (cc.py's stack) not used, no directives,
+    labels only local numbers (1:, 2b, 3f) defined in the same function,
+    branches inside the function or to halt, and every instruction in the
+    subset (assembled by as, decoded by intro/insubset.py, the mirror of
+    the HOL decoder).  Returns name -> (lines, registers used)."""
+    import os
+    import subprocess
+    import tempfile
+    text = open(path).read()
+    names = {f['name']: f for f in funcs}
+    hand = {}
+    cur = None
+    for line in text.split('\n'):
+        code = line.split('//')[0].strip()
+        m = re.match(r'f_(\w+):$', code)
+        if m:
+            cur = m.group(1)
+            if cur not in names:
+                raise CompileError('%s: f_%s is not a function of the '
+                                   'program' % (path, cur))
+            if cur == 'main' or len(names[cur]['params']) > len(A):
+                raise CompileError('%s: %s cannot be written by hand'
+                                   % (path, cur))
+            if cur in hand:
+                raise CompileError('%s: f_%s twice' % (path, cur))
+            hand[cur] = []
+            continue
+        if cur is None:
+            if code:
+                raise CompileError('%s: code before the first f_NAME:'
+                                   % path)
+            continue
+        hand[cur].append(line.rstrip())
+    allowed = FIXED | set(ALLOC) | {BASE}
+    out = {}
+    for name, lines in hand.items():
+        used = set()
+        defined = []
+        for i, line in enumerate(lines):
+            code = line.split('//')[0].strip()
+            m = re.match(r'(\w+):\s*(.*)$', code)
+            if m:
+                if not m.group(1).isdigit():
+                    raise CompileError('%s: label %s in f_%s (only local '
+                                       'numbers)' % (path, m.group(1), name))
+                defined.append((m.group(1), i))
+                code = m.group(2)
+            if not code:
+                continue
+            if code.startswith('.'):
+                raise CompileError('%s: directive in f_%s: %s'
+                                   % (path, name, code))
+            mn = code.split()[0]
+            ops = [o.strip() for o in code[len(mn):].split(',')]
+            regs = [int(r) for r in re.findall(r'\bx(\d+)\b', code)]
+            bad = [r for r in regs if r not in allowed]
+            if bad:
+                raise CompileError('%s: f_%s uses x%d: %s'
+                                   % (path, name, bad[0], code))
+            used |= set(regs)
+            if mn not in NOWRITE and not mn.startswith('b.') and ops and \
+                    ops[0] in ('x%d' % BASE, 'x%d' % LINK):
+                raise CompileError('%s: f_%s writes %s: %s'
+                                   % (path, name, ops[0], code))
+            if mn in ('b', 'adr') or mn.startswith('b.'):
+                t = ops[-1]
+                if not (re.match(r'\d+[bf]$', t) or
+                        (t == 'halt' and mn != 'adr')):
+                    raise CompileError('%s: f_%s jumps outside: %s'
+                                       % (path, name, code))
+        # local references: a definition in the right direction
+        for i, line in enumerate(lines):
+            code = line.split('//')[0]
+            for n, d in re.findall(r'\b(\d+)([bf])\b', code):
+                if d == 'b':
+                    ok = any(m == n and j <= i for m, j in defined)
+                else:
+                    ok = any(m == n and j > i for m, j in defined)
+                if not ok:
+                    raise CompileError('%s: f_%s: %s%s not defined in the '
+                                       'function' % (path, name, n, d))
+        out[name] = (lines, used - {BASE})
+    insubset = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            '..', 'intro', 'insubset.py')
+    with tempfile.TemporaryDirectory() as d:
+        src, obj = os.path.join(d, 'hand.s'), os.path.join(d, 'hand.o')
+        body = ['  .text']
+        for name, (lines, _) in out.items():
+            body += ['f_%s:' % name] + lines
+        open(src, 'w').write('\n'.join(body) + '\n')
+        subprocess.run(['as', '-o', obj, src], check=True)
+        r = subprocess.run(['python3', '-I', insubset, obj],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise CompileError('%s: not in the subset:\n%s'
+                               % (path, r.stdout + r.stderr))
+    return out
+
+
+
+# --- export as a gcc/clang program (--gcc) ---
+
+def print_gcc(text, src, funcs, hand, hand_path):
+    """A self-contained C program for gcc or clang that runs as the cc.py
+    build: the source text (unsigned as unsigned long, main renamed), the
+    builtins mulhi and carry (unsigned __int128) and halt, prototypes, and
+    main, which exits with the result (as the wrapper of a cc.py build
+    does).  Compiled with -DCC_DUMP=k it first prints the result and the
+    words a[k + 1 .. k + n], n = a[k] (a block with a count, as
+    ARM_COMPUTE reports it).  The functions written by hand are included
+    as asm on AArch64 (unless -DCC_NO_ASM), each behind a trampoline from
+    the C calling convention to cc.py's (arguments x0, x2, x3, x4, x9 the
+    address of a, return by br x30; the callee-saved registers it uses are
+    saved); otherwise their C definitions are used.  Differences: the
+    stack is the C stack (cc.py's halts with 98 on overflow), and __trace
+    is not supported."""
+    called = set()
+    for f in funcs:
+        def g(x):
+            if x[0] == 'call':
+                called.add(x[1])
+            elif x[0] == 'carry':
+                called.add('carry')
+            elif x[0] == 'bin' and x[1] == 'H':
+                called.add('mulhi')
+        walk_stmt(f['body'], lambda s, d: None, lambda e, d: walk_expr(e, g))
+    if '__trace' in called:
+        raise CompileError('--gcc: __trace is not supported')
+
+    def proto(name, f):
+        ps = ', '.join('unsigned' for _ in f['params']) or 'void'
+        return '%s %s(%s);' % (f['type'], name, ps)
+
+    def args(f):
+        return ', '.join('x%d' % k for k in range(len(f['params'])))
+
+    # the source with the hand-written functions' definitions renamed
+    edits = sorted((f['span'], f['name']) for f in funcs if f['name'] in hand)
+    body = []
+    pos = 0
+    for (i, j), name in edits:
+        body.append(text[pos:i])
+        body.append('cc_c_' + name)
+        pos = j
+    body.append(text[pos:])
+    out = ['/* %s as a gcc/clang program, exported by tools/cc.py%s.'
+           % (os.path.basename(src),
+              ('\n   (functions written by hand: %s)' %
+               os.path.basename(hand_path)) if hand else ''),
+           '   Exit status: the result of main.  -DCC_DUMP=k: print the',
+           '   result and the block a[k + 1 .. k + a[k]] first.  The',
+           '   functions written by hand run as asm on AArch64, unless',
+           '   -DCC_NO_ASM. */',
+           '',
+           '#include <stdio.h>',
+           '#include <stdlib.h>',
+           '',
+           '#if defined(__aarch64__) && !defined(CC_NO_ASM)',
+           '#define CC_ASM 1',
+           '#else',
+           '#define CC_ASM 0',
+           '#endif',
+           '']
+    if 'mulhi' in called:
+        out += ['static unsigned long mulhi(unsigned long x, unsigned long y)',
+                '{',
+                '  return (unsigned long)(((unsigned __int128)x * y) >> 64);',
+                '}',
+                '']
+    if 'carry' in called:
+        out += ['static unsigned long carry(unsigned long x, unsigned long y,',
+                '                           unsigned long z)',
+                '{',
+                '  return (unsigned long)(((unsigned __int128)x + y + z) >>',
+                '                         64);',
+                '}',
+                '']
+    out += ['void cc_halt(unsigned long e);',
+           '',
+           '#define halt cc_halt',
+           '#define unsigned unsigned long',
+           '#define main cc_main',
+           '']
+    for f in funcs:
+        out.append(proto(f['name'], f))
+        if f['name'] in hand:
+            out.append(proto('cc_c_' + f['name'], f))
+    out += ['', ''.join(body).rstrip('\n'), '']
+    if hand:
+        out.append('#if CC_ASM')
+        for name in hand:
+            f = next(g for g in funcs if g['name'] == name)
+            ps = ''.join('unsigned, ' for _ in f['params'])
+            out.append('%s cc_asm_%s(%sunsigned *);' % (f['type'], name, ps))
+        out += ['#endif', '']
+        for name in hand:
+            f = next(g for g in funcs if g['name'] == name)
+            ps = ', '.join('unsigned x%d' % k
+                           for k in range(len(f['params']))) or 'void'
+            xs = args(f)
+            out += ['%s %s(%s)' % (f['type'], name, ps), '{',
+                    '#if CC_ASM',
+                    '  return cc_asm_%s(%s%sa);' % (name, xs,
+                                                    ', ' if xs else ''),
+                    '#else',
+                    '  return cc_c_%s(%s);' % (name, xs),
+                    '#endif', '}', '']
+    out += ['#undef main',
+            '#undef unsigned',
+            '',
+            'void cc_halt(unsigned long e)',
+            '{',
+            '#ifdef CC_DUMP',
+            '  unsigned long i;',
+            '  printf("%lu\\n", e);',
+            '  for (i = 0; i < a[CC_DUMP]; i++)',
+            '    printf(i ? " %lu" : "%lu", a[CC_DUMP + 1 + i]);',
+            '  printf("\\n");',
+            '#endif',
+            '  exit((int)e);',
+            '}',
+            '',
+            'int main(void)',
+            '{',
+            '  cc_halt(cc_main());',
+            '  return 0;',
+            '}']
+    if hand:
+        asm = []
+        for name, (lines, used) in hand.items():
+            f = next(g for g in funcs if g['name'] == name)
+            k = len(f['params'])
+            saved = sorted(r for r in used if 19 <= r <= 28)
+            pairs = [saved[i:i + 2] for i in range(0, len(saved), 2)]
+            asm += ['  .text', '  .p2align 2',
+                    '  .type cc_asm_%s, %%function' % name,
+                    'cc_asm_%s:' % name,
+                    '  stp x29, x30, [sp, #-16]!',
+                    '  mov x29, sp']
+            for p in pairs:
+                if len(p) == 2:
+                    asm.append('  stp x%d, x%d, [sp, #-16]!' % tuple(p))
+                else:
+                    asm.append('  str x%d, [sp, #-16]!' % p[0])
+            asm.append('  mov x9, x%d' % k)
+            for j in range(k - 1, 0, -1):
+                asm.append('  mov x%d, x%d' % (A[j], j))
+            asm.append('  bl cc_hand_%s' % name)
+            for p in reversed(pairs):
+                if len(p) == 2:
+                    asm.append('  ldp x%d, x%d, [sp], #16' % tuple(p))
+                else:
+                    asm.append('  ldr x%d, [sp], #16' % p[0])
+            asm += ['  ldp x29, x30, [sp], #16', '  ret',
+                    '  .size cc_asm_%s, . - cc_asm_%s' % (name, name),
+                    'cc_hand_%s:' % name]
+            for l in lines:
+                code = l.split('//')[0].rstrip()
+                if code.strip():
+                    asm.append(re.sub(r'\bhalt\b', 'cc_halt', code))
+        out += ['', '#if CC_ASM', '__asm__(']
+        out += ['  "%s\\n"' % l.replace('\\', '\\\\').replace('"', '\\"')
+                for l in asm]
+        out += [');', '#endif']
+    return '\n'.join(out) + '\n'
+
+
 def x86_registers():
     """Only the register numbers that exist on x86-64 too (0-15 without
     4 = rsp and 5 = rbp)."""
@@ -1868,10 +2178,12 @@ def main():
     args = sys.argv[1:]
     stack = 65536
     hol = None
+    gcc = None
+    asm = None
     global THREE
     global REGIDX
     while args[0] in ('--stack', '--hol', '--x86-registers', '--two-reg',
-                      '--no-regidx'):
+                      '--no-regidx', '--asm', '--gcc'):
         if args[0] == '--no-regidx':
             REGIDX = False
             args = args[1:]
@@ -1886,12 +2198,29 @@ def main():
             continue
         if args[0] == '--stack':
             stack = int(args[1])
+        elif args[0] == '--asm':
+            asm = args[1]
+        elif args[0] == '--gcc':
+            gcc = args[1]
         else:
             hol = args[1]
         args = args[2:]
-    src, out = args[0], args[1]
-    size, data, funcs = Parser(tokenize(open(src).read())).program()
-    prog = Program(size + stack, data, funcs)
+    src = args[0]
+    text = open(src).read()
+    spans = []
+    size, data, funcs = Parser(tokenize(text, spans), spans).program()
+    hand = {}
+    if asm is not None:
+        if ALLOC != [11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 27,
+                     28, 29]:
+            raise CompileError('--asm: only with the AArch64 registers')
+        hand = read_hand(asm, funcs)
+    if gcc is not None:
+        open(gcc, 'w').write(print_gcc(text, src, funcs, hand, asm))
+        if len(args) < 2:
+            return
+    out = args[1]
+    prog = Program(size + stack, data, funcs, hand)
     prog.size = size
     code = prog.compile()
     check(code)

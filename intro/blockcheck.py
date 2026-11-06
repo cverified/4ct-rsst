@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the code on the chart: every code block of chart-body.tex
 (except the shell commands and the hand encodings) must assemble and be
-in the subset; the routines (pow, sdiv, isqrt) are run on many values against
-Python.
+in the subset; the routines (pow, sdiv, isqrt, mpadd) are run on many
+values against Python.
 
 Usage: blockcheck.py (in intro/, after make wrapper.o)
 """
@@ -76,6 +76,25 @@ mem:
                               text=True).stdout)
 
 
+def run_mpadd(lines, xs, ys, k, d):
+    '''mpadd on the numbers with the words xs, ys; the result is word k of
+    the sum (or the carry out if k is None).'''
+    n = len(xs)
+    get = '' if k is None else '  ldr x1, =xs\n  ldr x0, [x1, #%d]\n' % (8 * k)
+    src = os.path.join(d, 'm.s')
+    text = ('  .text\n  .global main\nmain:\n  ldr x1, =xs\n  ldr x2, =ys\n'
+            '  mov x3, #%d\n  adr x30, back\n  b mpadd\nback:\n%s  b halt\n'
+            % (n, get)) + '\n'.join(lines) + \
+        ('\n  .ltorg\n  .data\n  .balign 8\nxs:\n  .quad %s\nys:\n'
+         '  .quad %s\n' % (', '.join(map(str, xs)), ', '.join(map(str, ys))))
+    open(src, 'w').write(text)
+    obj, exe = os.path.join(d, 'm.o'), os.path.join(d, 'm')
+    subprocess.run(['as', '-o', obj, src], check=True)
+    subprocess.run(['ld', '-o', exe, 'wrapper.o', obj], check=True)
+    return int(subprocess.run([exe], capture_output=True,
+                              text=True).stdout)
+
+
 def signed(x):
     return x - M if x >> 63 else x
 
@@ -120,6 +139,26 @@ def main():
                         print('%s(%d, %d) = %d, expected %d'
                               % (name, a, c, got, want))
                         bad += 1
+        for b in bs:
+            if not (b and b[0] == 'mpadd:'):
+                continue
+            for n in (1, 2, 3, 4):
+                for _ in range(6):
+                    xs = [random.choice(vals + [M - 1] * 6) for _ in range(n)]
+                    ys = [random.choice(vals + [M - 1, 1] * 3)
+                          for _ in range(n)]
+                    x = sum(w << (64 * i) for i, w in enumerate(xs))
+                    y = sum(w << (64 * i) for i, w in enumerate(ys))
+                    z = x + y
+                    for k in list(range(n)) + [None]:
+                        want = z >> (64 * n) if k is None else \
+                            (z >> (64 * k)) % M
+                        runs += 1
+                        got = run_mpadd(b, xs, ys, k, d)
+                        if got != want:
+                            print('mpadd(%s, %s) word %s = %d, expected %d'
+                                  % (xs, ys, k, got, want))
+                            bad += 1
     print('code blocks: %d assembled, routines %d runs, %s'
           % (len(bs), runs, 'ok' if bad == 0 else '%d problems' % bad))
     sys.exit(1 if bad else 0)
