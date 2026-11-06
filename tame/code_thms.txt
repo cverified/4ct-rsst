@@ -1,0 +1,1187 @@
+AList.update_with_aux
+  AList.update_with_aux ?v ?k ?f [] \<equiv> [(?k, ?f ?v)]
+  AList.update_with_aux ?v ?k ?f (?p # ?ps) \<equiv>
+  if fst ?p = ?k then (?k, ?f (snd ?p)) # ?ps
+  else ?p # AList.update_with_aux ?v ?k ?f ?ps
+Code_Numeral.dup
+  Code_Numeral.dup 0 \<equiv> 0
+  Code_Numeral.dup (Code_Numeral.Pos ?n) \<equiv>
+  Code_Numeral.Pos (num.Bit0 ?n)
+  Code_Numeral.dup (Code_Numeral.Neg ?n) \<equiv>
+  Code_Numeral.Neg (num.Bit0 ?n)
+Code_Numeral.sub
+  Code_Numeral.sub num.One num.One \<equiv> 0
+  Code_Numeral.sub (num.Bit0 ?m) num.One \<equiv>
+  Code_Numeral.Pos (Num.BitM ?m)
+  Code_Numeral.sub (num.Bit1 ?m) num.One \<equiv>
+  Code_Numeral.Pos (num.Bit0 ?m)
+  Code_Numeral.sub num.One (num.Bit0 ?n) \<equiv>
+  Code_Numeral.Neg (Num.BitM ?n)
+  Code_Numeral.sub num.One (num.Bit1 ?n) \<equiv>
+  Code_Numeral.Neg (num.Bit0 ?n)
+  Code_Numeral.sub (num.Bit0 ?m) (num.Bit0 ?n) \<equiv>
+  Code_Numeral.dup (Code_Numeral.sub ?m ?n)
+  Code_Numeral.sub (num.Bit1 ?m) (num.Bit1 ?n) \<equiv>
+  Code_Numeral.dup (Code_Numeral.sub ?m ?n)
+  Code_Numeral.sub (num.Bit1 ?m) (num.Bit0 ?n) \<equiv>
+  Code_Numeral.dup (Code_Numeral.sub ?m ?n) + Code_Numeral.Pos num.One
+  Code_Numeral.sub (num.Bit0 ?m) (num.Bit1 ?n) \<equiv>
+  Code_Numeral.dup (Code_Numeral.sub ?m ?n) - Code_Numeral.Pos num.One
+Enumerator.enum
+  Enumerator.enum ?inner ?outer \<equiv>
+  if ?inner
+     < nat_of_integer
+        (Code_Numeral.Pos (num.Bit1 (num.Bit0 (num.Bit0 num.One)))) \<and>
+     ?outer
+     < nat_of_integer
+        (Code_Numeral.Pos (num.Bit1 (num.Bit0 (num.Bit0 num.One))))
+  then enumTab\<lbrakk>?inner,?outer\<rbrakk> else enumerator ?inner ?outer
+ExcessAt
+  ExcessAt ?g ?v \<equiv>
+  if \<not> finalVertex ?g ?v then 0
+  else excessAtType (tri ?g ?v) (quad ?g ?v) (except ?g ?v)
+ExcessNotAt
+  ExcessNotAt ?g ?v_opt \<equiv>
+  let ps = ExcessTable ?g (vertices_graph ?g)
+  in case ?v_opt of None \<Rightarrow> ExcessNotAtRec ps ?g
+     | Some v \<Rightarrow> ExcessNotAtRec (deleteAround ?g v ps) ?g
+ExcessNotAtRec
+  ExcessNotAtRec [] \<equiv> \<lambda>g. 0
+  ExcessNotAtRec ((?x, ?y) # ?ps) \<equiv>
+  \<lambda>g.
+     max (ExcessNotAtRec ?ps g)
+      (?y + ExcessNotAtRec (deleteAround g ?x ?ps) g)
+ExcessTable
+  ExcessTable ?g \<equiv>
+  List.map_filter
+   (\<lambda>v.
+       let e = ExcessAt ?g v in if 0 < e then Some (v, e) else None)
+HOL.eq
+  ?x = ?x \<equiv> True
+  ?a = ?b \<equiv> equal_class.equal ?a ?b
+IArray.of_fun
+  IArray.of_fun ?f ?n \<equiv>
+  IArray.tabulate (integer_of_nat ?n, ?f \<circ> nat_of_integer)
+IArray.sub
+  ?as\<lbrakk>?n\<rbrakk> \<equiv> IArray.sub' (?as, integer_of_nat ?n)
+IArray.sub'
+  IArray.sub' (IArray ?as, ?n) \<equiv> ?as ! nat_of_integer ?n
+IArray.tabulate
+  IArray.tabulate (?n, ?f) \<equiv>
+  IArray (map (?f \<circ> integer_of_nat) [0..<nat_of_integer ?n])
+If
+  if True then ?x else ?y \<equiv> ?x
+  if False then ?x else ?y \<equiv> ?y
+Let
+  Let ?s ?f \<equiv> ?f ?s
+List.length_tailrec
+  List.length_tailrec [] ?n \<equiv> ?n
+  List.length_tailrec (?x # ?xs) ?n \<equiv>
+  List.length_tailrec ?xs (Suc ?n)
+List.map_filter
+  List.map_filter ?f [] \<equiv> []
+  List.map_filter ?f (?x # ?xs) \<equiv>
+  case ?f ?x of None \<Rightarrow> List.map_filter ?f ?xs
+  | Some y \<Rightarrow> y # List.map_filter ?f ?xs
+List.maps
+  List.maps ?f [] \<equiv> []
+  List.maps ?f (?x # ?xs) \<equiv> ?f ?x @ List.maps ?f ?xs
+List.member
+  List.member [] ?y \<equiv> False
+  List.member (?x # ?xs) ?y \<equiv> ?x = ?y \<or> List.member ?xs ?y
+List.null
+  List.null [] \<equiv> True
+  List.null (?x # ?xs) \<equiv> False
+ListAux.min_list
+  ListAux.min_list (?x # ?xs) \<equiv>
+  if List.null ?xs then ?x else min ?x (ListAux.min_list ?xs)
+ListSum
+  ListSum [] ?f \<equiv> 0
+  ListSum (?l # ?ls) ?f \<equiv> ?f ?l + ListSum ?ls ?f
+Nat.funpow
+  Nat.funpow ?n ?f \<equiv>
+  if equal_class.equal ?n 0 then id else ?f \<circ> Nat.funpow (?n - 1) ?f
+Not
+  \<not> True \<equiv> False
+  \<not> False \<equiv> True
+Num.BitM
+  Num.BitM num.One \<equiv> num.One
+  Num.BitM (num.Bit0 ?n) \<equiv> num.Bit1 (Num.BitM ?n)
+  Num.BitM (num.Bit1 ?n) \<equiv> num.Bit1 (num.Bit0 ?n)
+PlaneGraphIso.compat
+  PlaneGraphIso.compat ?ia ?i \<equiv>
+  list_all
+   (\<lambda>(x, y).
+       list_all (\<lambda>(x', y'). equal_class.equal (x = x') (y = y')) ?i)
+   ?ia
+Seed
+  Seed\<^bsub>?p\<^esub> \<equiv> graph (maxGon ?p)
+Suc
+  Suc ?n \<equiv> ?n + 1
+all_trie
+  all_trie ?p (Trie ?v ?ps) \<equiv>
+  (case ?v of None \<Rightarrow> True | Some x \<Rightarrow> ?p x) \<and>
+  list_all (\<lambda>(k, y). all_trie ?p y) ?ps
+all_tries
+  all_tries ?p \<equiv> all_trie (list_all ?p)
+append
+  [] @ ?ys \<equiv> ?ys
+  (?x # ?xs) @ ?ys \<equiv> ?x # ?xs @ ?ys
+between
+  between ?vs ?ram_1.0 ?ram_2.0 \<equiv>
+  let (pre\<^sub>1, post\<^sub>1) = splitAt ?ram_1.0 ?vs
+  in if List.member post\<^sub>1 ?ram_2.0
+     then let (pre\<^sub>2, post\<^sub>2) = splitAt ?ram_2.0 post\<^sub>1
+          in pre\<^sub>2
+     else let (pre\<^sub>2, post\<^sub>2) = splitAt ?ram_2.0 pre\<^sub>1
+          in post\<^sub>1 @ pre\<^sub>2
+case_list
+  case ?x21.0 # ?x22.0 of [] \<Rightarrow> ?f1.0
+  | x # xa \<Rightarrow> ?f2.0 x xa \<equiv>
+  ?f2.0 ?x21.0 ?x22.0
+  case [] of [] \<Rightarrow> ?f1.0
+  | x # xa \<Rightarrow> ?f2.0 x xa \<equiv>
+  ?f1.0
+case_option
+  case Some ?x2.0 of None \<Rightarrow> ?f1.0
+  | Some x \<Rightarrow> ?f2.0 x \<equiv>
+  ?f2.0 ?x2.0
+  case None of None \<Rightarrow> ?f1.0
+  | Some x \<Rightarrow> ?f2.0 x \<equiv>
+  ?f1.0
+case_prod
+  case (?a, ?b) of (x, xa) \<Rightarrow> ?f x xa \<equiv> ?f ?a ?b
+comp
+  ?f \<circ> ?g \<equiv> \<lambda>x. ?f (?g x)
+concat
+  concat ?xss \<equiv> foldr (@) ?xss []
+conj
+  ?p \<and> True \<equiv> ?p
+  ?p \<and> False \<equiv> False
+  True \<and> ?p \<equiv> ?p
+  False \<and> ?p \<equiv> False
+containsDuplicateEdge
+  containsDuplicateEdge ?g ?f ?v ?is \<equiv>
+  containsUnacceptableEdge
+   (\<lambda>i j.
+       duplicateEdge ?g ?f ?f\<^bsup>i\<^esup> \<bullet> ?v
+        ?f\<^bsup>j\<^esup> \<bullet> ?v)
+   ?is
+containsUnacceptableEdge
+  containsUnacceptableEdge ?n [] \<equiv> False
+  containsUnacceptableEdge ?n (?v # ?vs) \<equiv>
+  case ?vs of [] \<Rightarrow> False
+  | w # ws \<Rightarrow>
+      if ?v < w \<and> ?n ?v w then True
+      else containsUnacceptableEdgeSnd ?n ?v ?vs
+containsUnacceptableEdgeSnd
+  containsUnacceptableEdgeSnd ?n ?v [] \<equiv> False
+  containsUnacceptableEdgeSnd ?n ?v (?w # ?ws) \<equiv>
+  case ?ws of [] \<Rightarrow> False
+  | w' # ws' \<Rightarrow>
+      if ?v < ?w \<and> ?w < w' \<and> ?n ?w w' then True
+      else containsUnacceptableEdgeSnd ?n ?w ?ws
+countVertices
+  countVertices (Graph ?fs ?n ?f ?h) \<equiv> ?n
+d3_const
+  d3_const \<equiv>
+  \<d> (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One)))
+d4_const
+  d4_const \<equiv>
+  \<d> (nat_of_integer (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One))))
+degree
+  degree ?g ?v \<equiv> |facesAt ?g ?v|
+deleteAround
+  deleteAround ?g ?v ?ps \<equiv>
+  let vs = \<lambda>f.
+              let n = f \<bullet> ?v
+              in if equal_class.equal |vertices_face f|
+                     (nat_of_integer
+                       (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One))))
+                 then [n, f \<bullet> n] else [n]
+  in removeKeyList (List.maps vs (facesAt ?g ?v)) ?ps
+directedLength
+  directedLength ?f ?a ?b \<equiv>
+  if equal_class.equal ?a ?b then 0
+  else |between (vertices_face ?f) ?a ?b| + 1
+disj
+  ?p \<or> True \<equiv> True
+  ?p \<or> False \<equiv> ?p
+  True \<or> ?p \<equiv> True
+  False \<or> ?p \<equiv> ?p
+distinct
+  distinct [] \<equiv> True
+  distinct (?x # ?xs) \<equiv> \<not> List.member ?xs ?x \<and> distinct ?xs
+duplicateEdge
+  duplicateEdge ?g ?f ?a ?b \<equiv>
+  nat_of_integer (Code_Numeral.Pos (num.Bit0 num.One))
+  \<le> directedLength ?f ?a ?b \<and>
+  nat_of_integer (Code_Numeral.Pos (num.Bit0 num.One))
+  \<le> directedLength ?f ?b ?a \<and>
+  List.member (neighbors ?g ?a) ?b
+empty_trie
+  empty_trie \<equiv> Trie None []
+enumAppend
+  enumAppend ?nmax ?iss \<equiv>
+  List.maps (\<lambda>is. map (\<lambda>n. is @ [n]) [last is..<Suc ?nmax])
+   ?iss
+enumBase
+  enumBase ?nmax \<equiv> map (\<lambda>i. [i]) [0..<Suc ?nmax]
+enumTab
+  enumTab \<equiv>
+  tabulate2
+   (nat_of_integer
+     (Code_Numeral.Pos (num.Bit1 (num.Bit0 (num.Bit0 num.One)))))
+   (nat_of_integer
+     (Code_Numeral.Pos (num.Bit1 (num.Bit0 (num.Bit0 num.One)))))
+   enumerator
+enum_filter_finals
+  enum_filter_finals ?succs \<equiv>
+  worklist_tree_coll_trie ?succs final_graph fgraph
+enumerator
+  enumerator ?inner ?outer \<equiv>
+  let nmax = ?outer - nat_of_integer (Code_Numeral.Pos (num.Bit0 num.One));
+      k = ?inner - nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))
+  in map (\<lambda>is. [0] @ is @ [?outer - 1])
+      (Nat.funpow k (enumAppend nmax) (enumBase nmax))
+equal_class.equal [bool]
+  equal_class.equal False ?p \<equiv> \<not> ?p
+  equal_class.equal True ?p \<equiv> ?p
+  equal_class.equal ?p False \<equiv> \<not> ?p
+  equal_class.equal ?p True \<equiv> ?p
+  equal_class.equal ?p ?p \<equiv> True
+equal_class.equal [face]
+  equal_class.equal ?x ?x \<equiv> True
+  equal_class.equal (Face ?x1.0 ?x2.0) (Face ?y1.0 ?y2.0) \<equiv>
+  equal_class.equal ?x1.0 ?y1.0 \<and> equal_class.equal ?x2.0 ?y2.0
+equal_class.equal [facetype]
+  equal_class.equal ?x ?x \<equiv> True
+  equal_class.equal Final Nonfinal \<equiv> False
+  equal_class.equal Nonfinal Final \<equiv> False
+  equal_class.equal Nonfinal Nonfinal \<equiv> True
+  equal_class.equal Final Final \<equiv> True
+equal_class.equal [integer]
+  equal_class.equal 0 0 \<equiv> True
+  equal_class.equal 0 (Code_Numeral.Pos ?l) \<equiv> False
+  equal_class.equal 0 (Code_Numeral.Neg ?l) \<equiv> False
+  equal_class.equal (Code_Numeral.Pos ?k) 0 \<equiv> False
+  equal_class.equal (Code_Numeral.Pos ?k) (Code_Numeral.Pos ?l) \<equiv>
+  equal_class.equal ?k ?l
+  equal_class.equal (Code_Numeral.Pos ?k) (Code_Numeral.Neg ?l) \<equiv>
+  False
+  equal_class.equal (Code_Numeral.Neg ?k) 0 \<equiv> False
+  equal_class.equal (Code_Numeral.Neg ?k) (Code_Numeral.Pos ?l) \<equiv>
+  False
+  equal_class.equal (Code_Numeral.Neg ?k) (Code_Numeral.Neg ?l) \<equiv>
+  equal_class.equal ?k ?l
+  equal_class.equal ?k ?k \<equiv> True
+equal_class.equal [list]
+  equal_class.equal ?x ?x \<equiv> True
+  equal_class.equal [] (?x21.0 # ?x22.0) \<equiv> False
+  equal_class.equal (?x21.0 # ?x22.0) [] \<equiv> False
+  equal_class.equal (?x21.0 # ?x22.0) (?y21.0 # ?y22.0) \<equiv>
+  ?x21.0 = ?y21.0 \<and> equal_class.equal ?x22.0 ?y22.0
+  equal_class.equal [] [] \<equiv> True
+equal_class.equal [nat]
+  equal_class.equal ?m ?n \<equiv>
+  equal_class.equal (integer_of_nat ?m) (integer_of_nat ?n)
+equal_class.equal [num]
+  equal_class.equal ?x ?x \<equiv> True
+  equal_class.equal (num.Bit0 ?x2.0) (num.Bit1 ?x3.0) \<equiv> False
+  equal_class.equal (num.Bit1 ?x3.0) (num.Bit0 ?x2.0) \<equiv> False
+  equal_class.equal num.One (num.Bit1 ?x3.0) \<equiv> False
+  equal_class.equal (num.Bit1 ?x3.0) num.One \<equiv> False
+  equal_class.equal num.One (num.Bit0 ?x2.0) \<equiv> False
+  equal_class.equal (num.Bit0 ?x2.0) num.One \<equiv> False
+  equal_class.equal (num.Bit1 ?x3.0) (num.Bit1 ?y3.0) \<equiv>
+  equal_class.equal ?x3.0 ?y3.0
+  equal_class.equal (num.Bit0 ?x2.0) (num.Bit0 ?y2.0) \<equiv>
+  equal_class.equal ?x2.0 ?y2.0
+  equal_class.equal num.One num.One \<equiv> True
+equal_class.equal [prod]
+  equal_class.equal ?x ?x \<equiv> True
+  equal_class.equal (?x1.0, ?x2.0) (?y1.0, ?y2.0) \<equiv>
+  ?x1.0 = ?y1.0 \<and> ?x2.0 = ?y2.0
+except
+  except ?g ?v \<equiv>
+  |filter
+    (\<lambda>f.
+        final_face f \<and>
+        nat_of_integer (Code_Numeral.Pos (num.Bit1 (num.Bit0 num.One)))
+        \<le> |vertices_face f|)
+    (facesAt ?g ?v)|
+excessAtType
+  excessAtType ?t ?q ?e \<equiv>
+  if equal_class.equal ?e 0
+  then if nat_of_integer (Code_Numeral.Pos (num.Bit1 (num.Bit1 num.One)))
+          < ?t + ?q
+       then squanderTarget else \<b> ?t ?q - ?t * d3_const - ?q * d4_const
+  else if \<not> equal_class.equal (?t + ?q + ?e)
+                  (nat_of_integer
+                    (Code_Numeral.Pos (num.Bit0 (num.Bit1 num.One))))
+       then 0
+       else if equal_class.equal ?t
+                (nat_of_integer
+                  (Code_Numeral.Pos (num.Bit1 (num.Bit0 num.One))))
+            then \<a> else squanderTarget
+excessTCount
+  \<a> \<equiv>
+  nat_of_integer
+   (Code_Numeral.Pos
+     (num.Bit1
+       (num.Bit1
+         (num.Bit1
+           (num.Bit0
+             (num.Bit1
+               (num.Bit0
+                 (num.Bit0
+                   (num.Bit1
+                     (num.Bit0
+                       (num.Bit0 (num.Bit0 (num.Bit1 num.One)))))))))))))
+faceListAt
+  faceListAt (Graph ?fs ?n ?f ?h) \<equiv> ?f
+faceSquanderLowerBound
+  faceSquanderLowerBound ?g \<equiv>
+  \<Sum>\<^bsub>f\<in>finals ?g\<^esub> \<d> |vertices_face f|
+faces
+  faces (Graph ?fs ?n ?f ?h) \<equiv> ?fs
+facesAt
+  facesAt ?g ?v \<equiv> faceListAt ?g ! ?v
+fgraph
+  fgraph ?g \<equiv> map vertices_face (faces ?g)
+filter
+  filter ?p [] \<equiv> []
+  filter ?p (?x # ?xs) \<equiv>
+  if ?p ?x then ?x # filter ?p ?xs else filter ?p ?xs
+finalVertex
+  finalVertex ?g ?v \<equiv> list_all final_face (facesAt ?g ?v)
+final_face
+  final_face (Face ?vs Final) \<equiv> True
+  final_face (Face ?vs Nonfinal) \<equiv> False
+final_graph
+  final_graph ?g \<equiv> List.null (nonFinals ?g)
+finals
+  finals ?g \<equiv> filter final_face (faces ?g)
+fold
+  fold ?f [] ?s \<equiv> ?s
+  fold ?f (?x # ?xs) ?s \<equiv> fold ?f ?xs (?f ?x ?s)
+foldl
+  foldl ?f ?a [] \<equiv> ?a
+  foldl ?f ?a (?x # ?xs) \<equiv> foldl ?f (?f ?a ?x) ?xs
+foldr
+  foldr ?f [] \<equiv> id
+  foldr ?f (?x # ?xs) \<equiv> ?f ?x \<circ> foldr ?f ?xs
+fst
+  fst (?x1.0, ?x2.0) \<equiv> ?x1.0
+generatePolygonTame
+  generatePolygonTame ?n ?v ?f ?g \<equiv>
+  let enumeration = Enumerator.enum ?n |vertices_face ?f|;
+      enumeration =
+        filter (\<lambda>is. \<not> containsDuplicateEdge ?g ?f ?v is)
+         enumeration;
+      vertexLists = map (indexToVertexList ?f ?v) enumeration
+  in filter (\<lambda>g'. \<not> notame g')
+      (map (subdivFace ?g ?f) vertexLists)
+graph
+  graph ?n \<equiv>
+  let vs = [0..<?n]; fs = [Face vs Final, Face (rev vs) Nonfinal]
+  in Graph fs ?n (replicate ?n fs) (replicate ?n 0)
+hash
+  hash ?fs \<equiv>
+  let n = nof_vertices ?fs
+  in [n, |?fs|] @
+     qsort (\<lambda>x y. y < x)
+      (map (\<lambda>i.
+               foldl (+) 0
+                (List.map_filter
+                  (\<lambda>x. if List.member x i then Some |x| else None)
+                  ?fs))
+        [0..<n])
+hd
+  hd (?x21.0 # ?x22.0) \<equiv> ?x21.0
+height
+  height ?g ?v \<equiv> heights ?g ! ?v
+heights
+  heights (Graph ?fs ?n ?f ?h) \<equiv> ?h
+heightsNewVertices
+  heightsNewVertices ?h_1.0 ?h_2.0 ?n \<equiv>
+  map (\<lambda>i. min (?h_1.0 + i + 1) (?h_2.0 + ?n - i)) [0..<?n]
+hideDups
+  hideDups [] \<equiv> []
+  hideDups (?b # ?bs) \<equiv> Some ?b # hideDupsRec ?b ?bs
+hideDupsRec
+  hideDupsRec ?a [] \<equiv> []
+  hideDupsRec ?a (?b # ?bs) \<equiv>
+  if ?a = ?b then None # hideDupsRec ?b ?bs
+  else Some ?b # hideDupsRec ?b ?bs
+id
+  id \<equiv> \<lambda>x. x
+implies
+  ?p \<longrightarrow> True \<equiv> True
+  ?p \<longrightarrow> False \<equiv> \<not> ?p
+  True \<longrightarrow> ?p \<equiv> ?p
+  False \<longrightarrow> ?p \<equiv> True
+indexToVertexList
+  indexToVertexList ?f ?v ?is \<equiv>
+  hideDups (map (\<lambda>k. ?f\<^bsup>k\<^esup> \<bullet> ?v) ?is)
+insert_mod2_trie
+  insert_mod2_trie ?p ?f ?x ?s \<equiv>
+  if ?p ?x then insert_mod_trie (?f ?x) ?s else ?s
+insert_mod_trie
+  insert_mod_trie ?x ?m \<equiv>
+  let k = hash ?x; ys = lookup_tries ?m k
+  in if list_ex (iso_test ?x) ys then ?m else update_trie k (?x # ys) ?m
+insert_tries
+  insert_tries ?ks ?v \<equiv>
+  update_with_trie ?ks (case_option [?v] ((#) ?v))
+inserts_tries
+  inserts_tries ?key \<equiv> fold (\<lambda>v. insert_tries (?key v) v)
+integer_of_nat
+  integer_of_nat (Code_Target_Nat.Nat ?x) \<equiv> ?x
+interval_class.all_interval
+  interval_class.all_interval ?p ?a ?b \<equiv>
+  (?a < ?b \<longrightarrow>
+   ?p ?a \<and> interval_class.all_interval ?p (?a + 1) ?b) \<and>
+  (?a = ?b \<longrightarrow> ?p ?a)
+is_tame
+  is_tame ?g \<equiv>
+  tame10 ?g \<and> tame11a ?g \<and> tame12o ?g \<and> is_tame13a ?g
+is_tame13a
+  is_tame13a ?g \<equiv> squanderLowerBound ?g < squanderTarget
+iso_test
+  iso_test ?g_1.0 ?g_2.0 \<equiv>
+  pr_iso_test ?g_1.0 ?g_2.0 \<or> pr_iso_test ?g_1.0 (map rev ?g_2.0)
+last
+  last (?x # ?xs) \<equiv> if List.null ?xs then ?x else last ?xs
+less [integer]
+  0 < 0 \<equiv> False
+  0 < Code_Numeral.Pos ?l \<equiv> True
+  0 < Code_Numeral.Neg ?l \<equiv> False
+  Code_Numeral.Pos ?k < 0 \<equiv> False
+  Code_Numeral.Pos ?k < Code_Numeral.Pos ?l \<equiv> ?k < ?l
+  Code_Numeral.Pos ?k < Code_Numeral.Neg ?l \<equiv> False
+  Code_Numeral.Neg ?k < 0 \<equiv> True
+  Code_Numeral.Neg ?k < Code_Numeral.Pos ?l \<equiv> True
+  Code_Numeral.Neg ?k < Code_Numeral.Neg ?l \<equiv> ?l < ?k
+less [nat]
+  ?m < ?n \<equiv> integer_of_nat ?m < integer_of_nat ?n
+less [num]
+  ?m < num.One \<equiv> False
+  num.One < num.Bit0 ?n \<equiv> True
+  num.One < num.Bit1 ?n \<equiv> True
+  num.Bit0 ?m < num.Bit0 ?n \<equiv> ?m < ?n
+  num.Bit0 ?m < num.Bit1 ?n \<equiv> ?m \<le> ?n
+  num.Bit1 ?m < num.Bit1 ?n \<equiv> ?m < ?n
+  num.Bit1 ?m < num.Bit0 ?n \<equiv> ?m < ?n
+less_eq [integer]
+  0 \<le> 0 \<equiv> True
+  0 \<le> Code_Numeral.Pos ?l \<equiv> True
+  0 \<le> Code_Numeral.Neg ?l \<equiv> False
+  Code_Numeral.Pos ?k \<le> 0 \<equiv> False
+  Code_Numeral.Pos ?k \<le> Code_Numeral.Pos ?l \<equiv> ?k \<le> ?l
+  Code_Numeral.Pos ?k \<le> Code_Numeral.Neg ?l \<equiv> False
+  Code_Numeral.Neg ?k \<le> 0 \<equiv> True
+  Code_Numeral.Neg ?k \<le> Code_Numeral.Pos ?l \<equiv> True
+  Code_Numeral.Neg ?k \<le> Code_Numeral.Neg ?l \<equiv> ?l \<le> ?k
+less_eq [nat]
+  ?m \<le> ?n \<equiv> integer_of_nat ?m \<le> integer_of_nat ?n
+less_eq [num]
+  num.One \<le> ?n \<equiv> True
+  num.Bit0 ?m \<le> num.One \<equiv> False
+  num.Bit1 ?m \<le> num.One \<equiv> False
+  num.Bit0 ?m \<le> num.Bit0 ?n \<equiv> ?m \<le> ?n
+  num.Bit0 ?m \<le> num.Bit1 ?n \<equiv> ?m \<le> ?n
+  num.Bit1 ?m \<le> num.Bit1 ?n \<equiv> ?m \<le> ?n
+  num.Bit1 ?m \<le> num.Bit0 ?n \<equiv> ?m < ?n
+list_all
+  list_all ?p [] \<equiv> True
+  list_all ?p (?x # ?xs) \<equiv> ?p ?x \<and> list_all ?p ?xs
+list_ex
+  list_ex ?p [] \<equiv> False
+  list_ex ?p (?x # ?xs) \<equiv> ?p ?x \<or> list_ex ?p ?xs
+list_update
+  [][?i := ?y] \<equiv> []
+  (?x # ?xs)[?i := ?y] \<equiv>
+  if equal_class.equal ?i 0 then ?y # ?xs else ?x # ?xs[?i - 1 := ?y]
+lookup_trie
+  lookup_trie (Trie ?v ?m) [] \<equiv> ?v
+  lookup_trie (Trie ?v ?m) (?k # ?ks) \<equiv>
+  case map_of ?m ?k of None \<Rightarrow> None
+  | Some st \<Rightarrow> lookup_trie st ?ks
+lookup_tries
+  lookup_tries ?t ?ks \<equiv>
+  case lookup_trie ?t ?ks of None \<Rightarrow> []
+  | Some vs \<Rightarrow> vs
+makeFaceFinal
+  makeFaceFinal ?f ?g \<equiv>
+  Graph (makeFaceFinalFaceList ?f (faces ?g)) (countVertices ?g)
+   (map (makeFaceFinalFaceList ?f) (faceListAt ?g)) (heights ?g)
+makeFaceFinalFaceList
+  makeFaceFinalFaceList ?f ?fs \<equiv> replace ?f [setFinal ?f] ?fs
+map
+  map ?f [] \<equiv> []
+  map ?f (?x21.0 # ?x22.0) \<equiv> ?f ?x21.0 # map ?f ?x22.0
+mapAt
+  mapAt [] ?f ?as \<equiv> ?as
+  mapAt (?n # ?ns) ?f ?as \<equiv>
+  if ?n < |?as| then mapAt ?ns ?f (?as[?n := ?f (?as ! ?n)])
+  else mapAt ?ns ?f ?as
+map_of
+  map_of [] ?k \<equiv> None
+  map_of ((?l, ?v) # ?ps) ?k \<equiv>
+  if ?l = ?k then Some ?v else map_of ?ps ?k
+max
+  max ?a ?b \<equiv> if ?a \<le> ?b then ?b else ?a
+maxGon
+  maxGon ?p \<equiv>
+  ?p + nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))
+merge
+  merge [] ?i \<equiv> ?i
+  merge (?xy # ?xys) ?i \<equiv>
+  let (x, y) = ?xy
+  in if list_all (\<lambda>(x', y'). x \<noteq> x') ?i
+     then ?xy # merge ?xys ?i else merge ?xys ?i
+min
+  min ?a ?b \<equiv> if ?a \<le> ?b then ?a else ?b
+minimal
+  minimal ?m (?x # ?xs) \<equiv>
+  if List.null ?xs then ?x
+  else let mxs = minimal ?m ?xs in if ?m ?x \<le> ?m mxs then ?x else mxs
+minimalFace
+  minimalFace \<equiv> minimal (length \<circ> vertices_face)
+minimalVertex
+  minimalVertex ?g ?f \<equiv> minimal (height ?g) (vertices_face ?f)
+minus [integer]
+  ?k - 0 \<equiv> ?k
+  0 - ?l \<equiv> - ?l
+  Code_Numeral.Pos ?m - Code_Numeral.Pos ?n \<equiv> Code_Numeral.sub ?m ?n
+  Code_Numeral.Pos ?m - Code_Numeral.Neg ?n \<equiv>
+  Code_Numeral.Pos (?m + ?n)
+  Code_Numeral.Neg ?m - Code_Numeral.Pos ?n \<equiv>
+  Code_Numeral.Neg (?m + ?n)
+  Code_Numeral.Neg ?m - Code_Numeral.Neg ?n \<equiv> Code_Numeral.sub ?n ?m
+minus [nat]
+  integer_of_nat (?m - ?n) \<equiv>
+  max 0 (integer_of_nat ?m - integer_of_nat ?n)
+nat_of_integer
+  integer_of_nat (nat_of_integer ?k) \<equiv> max 0 ?k
+neighbors
+  neighbors ?g ?v \<equiv> map (\<lambda>f. f \<bullet> ?v) (facesAt ?g ?v)
+nextElem
+  nextElem [] ?b ?x \<equiv> ?b
+  nextElem (?a # ?as) ?b ?x \<equiv>
+  if ?x = ?a
+  then case ?as of [] \<Rightarrow> ?b | a' # as' \<Rightarrow> a'
+  else nextElem ?as ?b ?x
+nextVertex
+  ?f \<bullet> \<equiv> let vs = vertices_face ?f in nextElem vs (hd vs)
+nextVertices
+  ?f\<^bsup>?n\<^esup> \<bullet> ?v \<equiv> Nat.funpow ?n ?f \<bullet> ?v
+next_tame
+  next_tame\<^bsub>?p\<^esub> \<equiv>
+  filter (\<lambda>g. \<not> final_graph g \<or> is_tame g) \<circ>
+  next_tame0\<^bsub>?p\<^esub>
+next_tame0
+  next_tame0\<^bsub>?p\<^esub> ?g \<equiv>
+  let fs = nonFinals ?g
+  in if List.null fs then []
+     else let f = minimalFace fs; v = minimalVertex ?g f
+          in List.maps (\<lambda>i. generatePolygonTame i v f ?g)
+              (polysizes ?p ?g)
+nof_vertices
+  nof_vertices \<equiv> length \<circ> remdups \<circ> concat
+nonFinals
+  nonFinals ?g \<equiv> filter (\<lambda>f. \<not> final_face f) (faces ?g)
+notame
+  notame ?g \<equiv> \<not> (tame10ub ?g \<and> tame11b ?g)
+nth
+  (?x # ?xs) ! ?n \<equiv>
+  if equal_class.equal ?n 0 then ?x else ?xs ! (?n - 1)
+one_class.one [nat]
+  integer_of_nat 1 \<equiv> Code_Numeral.Pos num.One
+plus [integer]
+  ?k + 0 \<equiv> ?k
+  0 + ?l \<equiv> ?l
+  Code_Numeral.Pos ?m + Code_Numeral.Pos ?n \<equiv>
+  Code_Numeral.Pos (?m + ?n)
+  Code_Numeral.Pos ?m + Code_Numeral.Neg ?n \<equiv> Code_Numeral.sub ?m ?n
+  Code_Numeral.Neg ?m + Code_Numeral.Pos ?n \<equiv> Code_Numeral.sub ?n ?m
+  Code_Numeral.Neg ?m + Code_Numeral.Neg ?n \<equiv>
+  Code_Numeral.Neg (?m + ?n)
+plus [nat]
+  integer_of_nat (?m + ?n) \<equiv> integer_of_nat ?m + integer_of_nat ?n
+plus [num]
+  num.One + num.One \<equiv> num.Bit0 num.One
+  num.One + num.Bit0 ?n \<equiv> num.Bit1 ?n
+  num.One + num.Bit1 ?n \<equiv> num.Bit0 (?n + num.One)
+  num.Bit0 ?m + num.One \<equiv> num.Bit1 ?m
+  num.Bit0 ?m + num.Bit0 ?n \<equiv> num.Bit0 (?m + ?n)
+  num.Bit0 ?m + num.Bit1 ?n \<equiv> num.Bit1 (?m + ?n)
+  num.Bit1 ?m + num.One \<equiv> num.Bit0 (?m + num.One)
+  num.Bit1 ?m + num.Bit0 ?n \<equiv> num.Bit1 (?m + ?n)
+  num.Bit1 ?m + num.Bit1 ?n \<equiv> num.Bit0 (?m + ?n + num.One)
+polysizes
+  polysizes ?p ?g \<equiv>
+  let lb = squanderLowerBound ?g
+  in filter (\<lambda>n. lb + \<d> n < squanderTarget)
+      [nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))..<
+       Suc (maxGon ?p)]
+pr_iso_test
+  pr_iso_test ?fs_1.0 ?fs_2.0 \<equiv> pr_iso_test_rec [] ?fs_1.0 ?fs_2.0
+pr_iso_test_rec
+  pr_iso_test_rec ?i [] ?fs_2.0 \<equiv> List.null ?fs_2.0
+  pr_iso_test_rec ?i (?f_1.0 # ?fs_1.0) ?fs_2.0 \<equiv>
+  list_ex
+   (\<lambda>F\<^sub>2.
+       equal_class.equal |?f_1.0| |F\<^sub>2| \<and>
+       (let d = |F\<^sub>2| - 1
+        in d < |F\<^sub>2| \<and>
+           \<not> interval_class.all_interval
+                   (Not \<circ>
+                    (\<lambda>n.
+                        let I' = zip ?f_1.0 (rotate n F\<^sub>2)
+                        in PlaneGraphIso.compat I' ?i \<and>
+                           pr_iso_test_rec (merge I' ?i) ?fs_1.0
+                            (remove1 F\<^sub>2 ?fs_2.0)))
+                   0 d))
+   ?fs_2.0
+pre_iso_test
+  pre_iso_test ?fs \<equiv>
+  \<not> List.member ?fs [] \<and>
+  list_all distinct ?fs \<and> distinct (map rotate_min ?fs)
+qsort
+  qsort ?le [] \<equiv> []
+  qsort ?le (?x # ?xs) \<equiv>
+  qsort ?le (filter (\<lambda>y. \<not> ?le ?x y) ?xs) @
+  [?x] @ qsort ?le (filter (?le ?x) ?xs)
+quad
+  quad ?g ?v \<equiv>
+  |filter
+    (\<lambda>f.
+        final_face f \<and>
+        equal_class.equal |vertices_face f|
+         (nat_of_integer (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One)))))
+    (facesAt ?g ?v)|
+remdups
+  remdups [] \<equiv> []
+  remdups (?x # ?xs) \<equiv>
+  if List.member ?xs ?x then remdups ?xs else ?x # remdups ?xs
+remove1
+  remove1 ?x [] \<equiv> []
+  remove1 ?x (?y # ?xs) \<equiv>
+  if ?x = ?y then ?xs else ?y # remove1 ?x ?xs
+removeKey
+  removeKey ?a ?ps \<equiv> filter (\<lambda>p. ?a \<noteq> fst p) ?ps
+removeKeyList
+  removeKeyList [] ?ps \<equiv> ?ps
+  removeKeyList (?w # ?ws) ?ps \<equiv> removeKey ?w (removeKeyList ?ws ?ps)
+replace
+  replace ?x ?ys [] \<equiv> []
+  replace ?x ?ys (?z # ?zs) \<equiv>
+  if ?z = ?x then ?ys @ ?zs else ?z # replace ?x ?ys ?zs
+replacefacesAt
+  replacefacesAt ?ns ?fa ?fs ?f \<equiv> mapAt ?ns (replace ?fa ?fs) ?f
+replicate
+  replicate ?n ?x \<equiv>
+  if equal_class.equal ?n 0 then [] else ?x # replicate (?n - 1) ?x
+rev
+  rev ?xs \<equiv> fold (#) ?xs []
+rotate
+  rotate ?n \<equiv> Nat.funpow ?n rotate1
+rotate1
+  rotate1 [] \<equiv> []
+  rotate1 (?x # ?xs) \<equiv> ?xs @ [?x]
+rotate_min
+  rotate_min ?vs \<equiv> rotate_to ?vs (ListAux.min_list ?vs)
+rotate_to
+  rotate_to ?vs ?v \<equiv> ?v # snd (splitAt ?v ?vs) @ fst (splitAt ?v ?vs)
+samet
+  samet ?fgto ?ags \<equiv>
+  case ?fgto of None \<Rightarrow> False
+  | Some tfgs \<Rightarrow>
+      let tags = tries_of_list hash ?ags
+      in all_tries
+          (\<lambda>fg. list_ex (iso_test fg) (lookup_tries tags (hash fg)))
+          tfgs \<and>
+         all_tries
+          (\<lambda>ag. list_ex (iso_test ag) (lookup_tries tfgs (hash ag)))
+          tags
+setFinal
+  setFinal ?f \<equiv> Face (vertices_face ?f) Final
+size [list]
+  |?xs| \<equiv> List.length_tailrec ?xs 0
+snd
+  snd (?x1.0, ?x2.0) \<equiv> ?x2.0
+splitAt
+  splitAt ?c ?as \<equiv> splitAtRec ?c [] ?as
+splitAtRec
+  splitAtRec ?c ?bs [] \<equiv> (?bs, [])
+  splitAtRec ?c ?bs (?a # ?as) \<equiv>
+  if ?a = ?c then (?bs, ?as) else splitAtRec ?c (?bs @ [?a]) ?as
+splitFace
+  splitFace ?g ?ram_1.0 ?ram_2.0 ?oldF ?newVs \<equiv>
+  let fs = faces ?g; n = countVertices ?g; Fs = faceListAt ?g;
+      h = heights ?g;
+      vs\<^sub>1 = between (vertices_face ?oldF) ?ram_1.0 ?ram_2.0;
+      vs\<^sub>2 = between (vertices_face ?oldF) ?ram_2.0 ?ram_1.0;
+      (f\<^sub>1, f\<^sub>2) = split_face ?oldF ?ram_1.0 ?ram_2.0 ?newVs;
+      Fs = replacefacesAt vs\<^sub>1 ?oldF [f\<^sub>1] Fs;
+      Fs = replacefacesAt vs\<^sub>2 ?oldF [f\<^sub>2] Fs;
+      Fs = replacefacesAt [?ram_1.0] ?oldF [f\<^sub>2, f\<^sub>1] Fs;
+      Fs = replacefacesAt [?ram_2.0] ?oldF [f\<^sub>1, f\<^sub>2] Fs;
+      Fs = Fs @ replicate |?newVs| [f\<^sub>1, f\<^sub>2]
+  in (f\<^sub>1, f\<^sub>2,
+      Graph (replace ?oldF [f\<^sub>2] fs @ [f\<^sub>1]) (n + |?newVs|) Fs
+       (h @ heightsNewVertices (h ! ?ram_1.0) (h ! ?ram_2.0) |?newVs|))
+split_face
+  split_face ?f ?ram_1.0 ?ram_2.0 ?newVs \<equiv>
+  let vs = vertices_face ?f;
+      f\<^sub>1 = [?ram_1.0] @ between vs ?ram_1.0 ?ram_2.0 @ [?ram_2.0];
+      f\<^sub>2 = [?ram_2.0] @ between vs ?ram_2.0 ?ram_1.0 @ [?ram_1.0]
+  in (Face (rev ?newVs @ f\<^sub>1) Nonfinal,
+      Face (f\<^sub>2 @ ?newVs) Nonfinal)
+squanderFace
+  \<d> ?n \<equiv>
+  if equal_class.equal ?n
+      (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One)))
+  then 0
+  else if equal_class.equal ?n
+           (nat_of_integer (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One))))
+       then nat_of_integer
+             (Code_Numeral.Pos
+               (num.Bit0
+                 (num.Bit1
+                   (num.Bit0
+                     (num.Bit1
+                       (num.Bit0
+                         (num.Bit0
+                           (num.Bit0
+                             (num.Bit0
+                               (num.Bit0
+                                 (num.Bit0 (num.Bit0 num.One))))))))))))
+       else if equal_class.equal ?n
+                (nat_of_integer
+                  (Code_Numeral.Pos (num.Bit1 (num.Bit0 num.One))))
+            then nat_of_integer
+                  (Code_Numeral.Pos
+                    (num.Bit1
+                      (num.Bit1
+                        (num.Bit0
+                          (num.Bit0
+                            (num.Bit1
+                              (num.Bit0
+                                (num.Bit1
+                                  (num.Bit1
+                                    (num.Bit0
+(num.Bit1 (num.Bit0 (num.Bit0 num.One)))))))))))))
+            else if equal_class.equal ?n
+                     (nat_of_integer
+                       (Code_Numeral.Pos (num.Bit0 (num.Bit1 num.One))))
+                 then nat_of_integer
+                       (Code_Numeral.Pos
+                         (num.Bit0
+                           (num.Bit0
+                             (num.Bit0
+                               (num.Bit0
+                                 (num.Bit1
+                                   (num.Bit0
+                                     (num.Bit1
+ (num.Bit1 (num.Bit1 (num.Bit1 (num.Bit0 (num.Bit1 num.One)))))))))))))
+                 else squanderTarget
+squanderLowerBound
+  squanderLowerBound ?g \<equiv>
+  faceSquanderLowerBound ?g + ExcessNotAt ?g None
+squanderTarget
+  squanderTarget \<equiv>
+  nat_of_integer
+   (Code_Numeral.Pos
+     (num.Bit0
+       (num.Bit1
+         (num.Bit0
+           (num.Bit0
+             (num.Bit1
+               (num.Bit1
+                 (num.Bit0
+                   (num.Bit0
+                     (num.Bit0
+                       (num.Bit0
+                         (num.Bit1 (num.Bit1 (num.Bit1 num.One))))))))))))))
+squanderVertex
+  \<b> ?p ?q \<equiv>
+  if equal_class.equal ?p 0 \<and>
+     equal_class.equal ?q
+      (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One)))
+  then nat_of_integer
+        (Code_Numeral.Pos
+          (num.Bit1
+            (num.Bit0
+              (num.Bit0
+                (num.Bit0
+                  (num.Bit0
+                    (num.Bit1
+                      (num.Bit0
+                        (num.Bit0
+                          (num.Bit0
+                            (num.Bit0
+                              (num.Bit0 (num.Bit1 num.One)))))))))))))
+  else if equal_class.equal ?p 0 \<and>
+          equal_class.equal ?q
+           (nat_of_integer (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One))))
+       then nat_of_integer
+             (Code_Numeral.Pos
+               (num.Bit0
+                 (num.Bit0
+                   (num.Bit0
+                     (num.Bit0
+                       (num.Bit0
+                         (num.Bit1
+                           (num.Bit1
+                             (num.Bit1
+                               (num.Bit1
+                                 (num.Bit0
+                                   (num.Bit1
+                                     (num.Bit0
+ (num.Bit0 num.One))))))))))))))
+       else if equal_class.equal ?p 1 \<and>
+               equal_class.equal ?q
+                (nat_of_integer (Code_Numeral.Pos (num.Bit0 num.One)))
+            then nat_of_integer
+                  (Code_Numeral.Pos
+                    (num.Bit1
+                      (num.Bit0
+                        (num.Bit1
+                          (num.Bit1
+                            (num.Bit1
+                              (num.Bit0
+                                (num.Bit0
+                                  (num.Bit1
+                                    (num.Bit1
+(num.Bit0 (num.Bit0 (num.Bit1 num.One)))))))))))))
+            else if equal_class.equal ?p 1 \<and>
+                    equal_class.equal ?q
+                     (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One)))
+                 then nat_of_integer
+                       (Code_Numeral.Pos
+                         (num.Bit0
+                           (num.Bit0
+                             (num.Bit0
+                               (num.Bit0
+                                 (num.Bit0
+                                   (num.Bit1
+                                     (num.Bit0
+ (num.Bit0 (num.Bit0 (num.Bit0 (num.Bit0 (num.Bit1 num.One)))))))))))))
+                 else if equal_class.equal ?p
+                          (nat_of_integer
+                            (Code_Numeral.Pos (num.Bit0 num.One))) \<and>
+                         equal_class.equal ?q 1
+                      then nat_of_integer
+                            (Code_Numeral.Pos
+                              (num.Bit1
+                                (num.Bit1
+                                  (num.Bit1
+                                    (num.Bit1
+(num.Bit1
+  (num.Bit0
+    (num.Bit0
+      (num.Bit0 (num.Bit1 (num.Bit1 (num.Bit1 (num.Bit1 num.One)))))))))))))
+                      else if equal_class.equal ?p
+                               (nat_of_integer
+                                 (Code_Numeral.Pos
+                                   (num.Bit0 num.One))) \<and>
+                              equal_class.equal ?q
+                               (nat_of_integer
+                                 (Code_Numeral.Pos (num.Bit0 num.One)))
+                           then nat_of_integer
+                                 (Code_Numeral.Pos
+                                   (num.Bit0
+                                     (num.Bit0
+ (num.Bit1
+   (num.Bit0
+     (num.Bit1
+       (num.Bit0
+         (num.Bit0
+           (num.Bit0
+             (num.Bit0 (num.Bit0 (num.Bit0 (num.Bit0 num.One)))))))))))))
+                           else if equal_class.equal ?p
+                                    (nat_of_integer
+(Code_Numeral.Pos (num.Bit0 num.One))) \<and>
+                                   equal_class.equal ?q
+                                    (nat_of_integer
+(Code_Numeral.Pos (num.Bit1 num.One)))
+                                then nat_of_integer
+(Code_Numeral.Pos
+  (num.Bit0
+    (num.Bit1
+      (num.Bit1
+        (num.Bit1
+          (num.Bit0
+            (num.Bit1
+              (num.Bit0
+                (num.Bit0
+                  (num.Bit0
+                    (num.Bit1
+                      (num.Bit0 (num.Bit0 (num.Bit1 num.One))))))))))))))
+                                else if equal_class.equal ?p
+   (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))) \<and>
+  equal_class.equal ?q 1
+                                     then nat_of_integer
+     (Code_Numeral.Pos
+       (num.Bit0
+         (num.Bit1
+           (num.Bit0
+             (num.Bit0
+               (num.Bit0
+                 (num.Bit1
+                   (num.Bit0
+                     (num.Bit0
+                       (num.Bit0 (num.Bit0 (num.Bit1 num.One))))))))))))
+                                     else if equal_class.equal ?p
+        (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))) \<and>
+       equal_class.equal ?q
+        (nat_of_integer (Code_Numeral.Pos (num.Bit0 num.One)))
+    then nat_of_integer
+          (Code_Numeral.Pos
+            (num.Bit1
+              (num.Bit0
+                (num.Bit1
+                  (num.Bit0
+                    (num.Bit0
+                      (num.Bit1
+                        (num.Bit1
+                          (num.Bit1
+                            (num.Bit1
+                              (num.Bit1
+                                (num.Bit1 (num.Bit1 num.One)))))))))))))
+    else if equal_class.equal ?p
+             (nat_of_integer
+               (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One)))) \<and>
+            equal_class.equal ?q 0
+         then nat_of_integer
+               (Code_Numeral.Pos
+                 (num.Bit0
+                   (num.Bit1
+                     (num.Bit0
+                       (num.Bit1
+                         (num.Bit0
+                           (num.Bit0
+                             (num.Bit0
+                               (num.Bit1
+                                 (num.Bit1
+                                   (num.Bit0 (num.Bit1 num.One))))))))))))
+         else if equal_class.equal ?p
+                  (nat_of_integer
+                    (Code_Numeral.Pos (num.Bit0 (num.Bit0 num.One)))) \<and>
+                 equal_class.equal ?q 1
+              then nat_of_integer
+                    (Code_Numeral.Pos
+                      (num.Bit1
+                        (num.Bit1
+                          (num.Bit1
+                            (num.Bit0
+                              (num.Bit0
+                                (num.Bit0
+                                  (num.Bit1
+                                    (num.Bit0
+(num.Bit0 (num.Bit1 (num.Bit1 num.One))))))))))))
+              else if equal_class.equal ?p
+                       (nat_of_integer
+                         (Code_Numeral.Pos
+                           (num.Bit1 (num.Bit0 num.One)))) \<and>
+                      equal_class.equal ?q 0
+                   then nat_of_integer
+                         (Code_Numeral.Pos
+                           (num.Bit1
+                             (num.Bit1
+                               (num.Bit0
+                                 (num.Bit1
+                                   (num.Bit0
+                                     (num.Bit0
+ (num.Bit0 (num.Bit1 num.One)))))))))
+                   else if equal_class.equal ?p
+                            (nat_of_integer
+                              (Code_Numeral.Pos
+                                (num.Bit1 (num.Bit0 num.One)))) \<and>
+                           equal_class.equal ?q 1
+                        then nat_of_integer
+                              (Code_Numeral.Pos
+                                (num.Bit0
+                                  (num.Bit1
+                                    (num.Bit0
+(num.Bit1
+  (num.Bit1
+    (num.Bit0
+      (num.Bit1
+        (num.Bit0
+          (num.Bit0
+            (num.Bit0 (num.Bit1 (num.Bit1 (num.Bit0 num.One))))))))))))))
+                        else if equal_class.equal ?p
+                                 (nat_of_integer
+                                   (Code_Numeral.Pos
+                                     (num.Bit0 (num.Bit1 num.One)))) \<and>
+                                equal_class.equal ?q 0
+                             then nat_of_integer
+                                   (Code_Numeral.Pos
+                                     (num.Bit0
+ (num.Bit1
+   (num.Bit1
+     (num.Bit0
+       (num.Bit0
+         (num.Bit0
+           (num.Bit1
+             (num.Bit1
+               (num.Bit0 (num.Bit1 (num.Bit0 (num.Bit1 num.One)))))))))))))
+                             else if equal_class.equal ?p
+(nat_of_integer (Code_Numeral.Pos (num.Bit1 (num.Bit1 num.One)))) \<and>
+                                     equal_class.equal ?q 0
+                                  then nat_of_integer
+  (Code_Numeral.Pos
+    (num.Bit1
+      (num.Bit0
+        (num.Bit1
+          (num.Bit1
+            (num.Bit1
+              (num.Bit0
+                (num.Bit0
+                  (num.Bit1
+                    (num.Bit0
+                      (num.Bit0
+                        (num.Bit0 (num.Bit1 (num.Bit1 num.One))))))))))))))
+                                  else squanderTarget
+subdivFace
+  subdivFace ?g ?f ?vos \<equiv>
+  subdivFace' ?g ?f (the (hd ?vos)) 0 (tl ?vos)
+subdivFace'
+  subdivFace' ?g ?f ?u ?n [] \<equiv> makeFaceFinal ?f ?g
+  subdivFace' ?g ?f ?u ?n (?vo # ?vos) \<equiv>
+  case ?vo of None \<Rightarrow> subdivFace' ?g ?f ?u (Suc ?n) ?vos
+  | Some v \<Rightarrow>
+      if equal_class.equal (?f \<bullet> ?u) v \<and> equal_class.equal ?n 0
+      then subdivFace' ?g ?f v 0 ?vos
+      else let ws = [countVertices ?g..<countVertices ?g + ?n];
+               (f\<^sub>1, f\<^sub>2, g') = splitFace ?g ?u v ?f ws
+           in subdivFace' g' f\<^sub>2 v 0 ?vos
+tabulate2
+  tabulate2 ?m ?n ?f \<equiv>
+  IArray.of_fun (\<lambda>i. IArray.of_fun (?f i) ?n) ?m
+tame10
+  tame10 ?g \<equiv>
+  let n = countVertices ?g
+  in nat_of_integer
+      (Code_Numeral.Pos (num.Bit1 (num.Bit0 (num.Bit1 num.One))))
+     \<le> n \<and>
+     n \<le> nat_of_integer
+              (Code_Numeral.Pos (num.Bit1 (num.Bit1 (num.Bit1 num.One))))
+tame10ub
+  tame10ub ?g \<equiv>
+  countVertices ?g
+  \<le> nat_of_integer
+         (Code_Numeral.Pos (num.Bit1 (num.Bit1 (num.Bit1 num.One))))
+tame11a
+  tame11a ?g \<equiv>
+  list_all
+   (\<lambda>v.
+       nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))
+       \<le> degree ?g v)
+   (vertices_graph ?g)
+tame11b
+  tame11b ?g \<equiv>
+  list_all
+   (\<lambda>v.
+       degree ?g v
+       \<le> (if equal_class.equal (except ?g v) 0
+              then nat_of_integer
+                    (Code_Numeral.Pos (num.Bit1 (num.Bit1 num.One)))
+              else nat_of_integer
+                    (Code_Numeral.Pos (num.Bit0 (num.Bit1 num.One)))))
+   (vertices_graph ?g)
+tame12o
+  tame12o ?g \<equiv>
+  list_all
+   (\<lambda>v.
+       \<not> equal_class.equal (except ?g v) 0 \<and>
+       equal_class.equal (degree ?g v)
+        (nat_of_integer
+          (Code_Numeral.Pos
+            (num.Bit0 (num.Bit1 num.One)))) \<longrightarrow>
+       equal_class.equal (vertextype ?g v)
+        (nat_of_integer (Code_Numeral.Pos (num.Bit1 (num.Bit0 num.One))), 0,
+         1))
+   (vertices_graph ?g)
+tameEnumFilter
+  tameEnumFilter ?p \<equiv>
+  enum_filter_finals next_tame\<^bsub>?p\<^esub> [Seed\<^bsub>?p\<^esub>]
+the
+  the (Some ?x2.0) \<equiv> ?x2.0
+times [integer]
+  ?k * 0 \<equiv> 0
+  0 * ?l \<equiv> 0
+  Code_Numeral.Pos ?m * Code_Numeral.Pos ?n \<equiv>
+  Code_Numeral.Pos (?m * ?n)
+  Code_Numeral.Pos ?m * Code_Numeral.Neg ?n \<equiv>
+  Code_Numeral.Neg (?m * ?n)
+  Code_Numeral.Neg ?m * Code_Numeral.Pos ?n \<equiv>
+  Code_Numeral.Neg (?m * ?n)
+  Code_Numeral.Neg ?m * Code_Numeral.Neg ?n \<equiv>
+  Code_Numeral.Pos (?m * ?n)
+times [nat]
+  integer_of_nat (?m * ?n) \<equiv> integer_of_nat ?m * integer_of_nat ?n
+times [num]
+  ?m * num.One \<equiv> ?m
+  num.One * ?n \<equiv> ?n
+  num.Bit0 ?m * num.Bit0 ?n \<equiv> num.Bit0 (num.Bit0 (?m * ?n))
+  num.Bit0 ?m * num.Bit1 ?n \<equiv> num.Bit0 (?m * num.Bit1 ?n)
+  num.Bit1 ?m * num.Bit0 ?n \<equiv> num.Bit0 (num.Bit1 ?m * ?n)
+  num.Bit1 ?m * num.Bit1 ?n \<equiv> num.Bit1 (?m + ?n + num.Bit0 (?m * ?n))
+tl
+  tl [] \<equiv> []
+  tl (?x21.0 # ?x22.0) \<equiv> ?x22.0
+tri
+  tri ?g ?v \<equiv>
+  |filter
+    (\<lambda>f.
+        final_face f \<and>
+        equal_class.equal |vertices_face f|
+         (nat_of_integer (Code_Numeral.Pos (num.Bit1 num.One))))
+    (facesAt ?g ?v)|
+tries_of_list
+  tries_of_list ?key ?vs \<equiv> inserts_tries ?key ?vs (Trie None [])
+uminus [integer]
+  - 0 \<equiv> 0
+  - Code_Numeral.Pos ?m \<equiv> Code_Numeral.Neg ?m
+  - Code_Numeral.Neg ?m \<equiv> Code_Numeral.Pos ?m
+update_trie
+  update_trie ?ks ?v \<equiv> update_with_trie ?ks (\<lambda>_. ?v)
+update_with_trie
+  update_with_trie [] ?f (Trie ?v ?ps) \<equiv> Trie (Some (?f ?v)) ?ps
+  update_with_trie (?k # ?ks) ?f (Trie ?v ?ps) \<equiv>
+  Trie ?v
+   (AList.update_with_aux empty_trie ?k (update_with_trie ?ks ?f) ?ps)
+upt
+  [?i..<?j] \<equiv> if ?i < ?j then ?i # [Suc ?i..<?j] else []
+vertextype
+  vertextype ?g ?v \<equiv> (tri ?g ?v, quad ?g ?v, except ?g ?v)
+vertices_face
+  vertices_face (Face ?vs ?f) \<equiv> ?vs
+vertices_graph
+  vertices_graph (Graph ?fs ?n ?f ?h) \<equiv> [0..<?n]
+worklist_tree
+  worklist_tree ?succs ?f ?ws ?s \<equiv>
+  case worklist_tree_aux ?succs ?f (?ws, ?s) of None \<Rightarrow> None
+  | Some (ws, xa) \<Rightarrow> Some xa
+worklist_tree_aux
+  worklist_tree_aux ?succs ?f (?ws, ?s) \<equiv>
+  case ?ws of [] \<Rightarrow> Some ([], ?s)
+  | x # ws' \<Rightarrow>
+      worklist_tree_aux ?succs ?f (?succs x @ ws', ?f x ?s)
+worklist_tree_coll_aux_trie
+  worklist_tree_coll_aux_trie ?succs ?p ?f \<equiv>
+  worklist_tree ?succs (insert_mod2_trie ?p ?f)
+worklist_tree_coll_trie
+  worklist_tree_coll_trie ?succs ?p ?f ?ws \<equiv>
+  worklist_tree_coll_aux_trie ?succs ?p ?f ?ws (Trie None [])
+zero_class.zero [nat]
+  integer_of_nat 0 \<equiv> 0
+zip
+  zip [] ?ys \<equiv> []
+  zip ?xs [] \<equiv> []
+  zip (?x # ?xs) (?y # ?ys) \<equiv> (?x, ?y) # zip ?xs ?ys
