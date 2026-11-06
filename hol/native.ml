@@ -225,11 +225,33 @@ and native_encoder name =
 (* cv term, LIMBS, LENGTH, APPEND (on its first argument only) and SER.      *)
 (* ------------------------------------------------------------------------- *)
 
-let rec native_length_conv tm =
-  match tm with
-    Comb(_,Const("NIL",_)) -> REWR_CONV (CONJUNCT1 LENGTH) tm
-  | _ -> (REWR_CONV (CONJUNCT2 LENGTH) THENC RAND_CONV native_length_conv
-          THENC NUM_SUC_CONV) tm;;
+(* |- LENGTH l = n for an explicit list l: a loop from the end of the list  *)
+(* (no recursion along the list: code lists have tens of thousands of words *)
+(* and HOL Light's stack is small)                                          *)
+
+let native_length_conv =
+  let nil,cons = CONJ_PAIR LENGTH in
+  let cons = SPEC_ALL cons in
+  let h,t = dest_comb (rand (lhs (concl cons))) in
+  let h = rand h in
+  let suc = `SUC` in
+  fun tm ->
+    let l = rand tm in
+    let ety = hd (snd (dest_type (type_of l))) in
+    let tyi = [ety,`:A`] in
+    let cons = INST_TYPE tyi cons and h = inst tyi h and t = inst tyi t in
+    let rec suffixes l acc =
+      match l with
+        Comb(Comb(Const("CONS",_),_),rest) -> suffixes rest (l :: acc)
+      | Const("NIL",_) -> acc
+      | _ -> failwith "native_length_conv" in
+    let th0 = INST_TYPE tyi nil in
+    List.fold_left (fun th sl ->
+        let hd_tm,tl_tm = dest_comb sl in
+        let th1 = INST [rand hd_tm,h; tl_tm,t] cons in
+        let th2 = TRANS th1 (AP_TERM suc th) in
+        TRANS th2 (NUM_SUC_CONV (rand (concl th2))))
+      th0 (suffixes l []);;
 
 let rec native_append_conv tm =
   match tm with
@@ -706,8 +728,9 @@ and native_app env h args =
       let e = native_tr ((v,c)::env) (list_mk_comb(b,tl args)) in
       Elet(c,tr (hd args),e)
   | Var(_,_) -> itlist (fun a f -> Eapp(f,tr a)) (rev args) (tr h)
-  | Comb(Const("GABS",_),_) ->
-      itlist (fun a f -> Eapp(f,tr a)) (rev args) (tr h)
+  | Const("GABS",_) when args <> [] ->
+      itlist (fun a f -> Eapp(f,tr a)) (rev (tl args))
+        (native_gabs env (mk_comb(h,hd args)))
   | Const("LET",_) when length args >= 2 ->
       let f = hd args and e = el 1 args and rest = tl (tl args) in
       let core =
@@ -1569,7 +1592,9 @@ let native_place prog c0 b0 =
   with Failure _ ->
   let th = native_def (arm_def "ARM_PLACE") [prog.pcode; prog.psize; c0; b0]
   in
-  let th = CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV[prog.plen] THENC
+  (* SUBS_CONV, not a rewrite: a term net of LENGTH code would recurse    *)
+  (* along the whole code list                                            *)
+  let th = CONV_RULE (RAND_CONV (SUBS_CONV[prog.plen] THENC
                                  NUM_REDUCE_CONV)) th in
   let th = EQT_ELIM th in
   prog.pplace := (c0,b0,th) :: !(prog.pplace);
