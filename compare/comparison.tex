@@ -1,0 +1,196 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,tabularx,microtype}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6ex}
+
+\title{Native computation in HOL Light:\\
+  \emph{Kepler in One Kernel} compared with our ARM rule}
+\author{Notes for the 4CT project}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+
+\section{The two projects}
+
+\textbf{Kepler in One Kernel} (J.~Urban; implemented by GPT-6.3 Astra,
+with help from Claude Opus 5.5; repository
+\url{https://github.com/JUrban/hl-native-reflection}, read at commit
+\code{c9c6fcf}) adds one kernel rule \code{X86\_RUN} to HOL Light. The
+rule takes a theorem
+$\vdash \mathsf{nc\_computes}(c,m,n,p,k,b,R)$ and literal inputs $a,d$.
+This theorem is an s2n-bignum \code{ensures} judgement about the x86-64
+bytes $c$, for every placement and all inputs. The rule runs $c$ in a
+monitored child process and returns $\vdash R\ \bar a\ \bar d\ \bar r$.
+The machine code that is proved is a 987-byte interpreter for a stack
+language over numbers and pairs. A proof-producing compiler turns HOL
+equations into its bytecode. With this they proved Flyspeck's three
+computational parts (23,242 nonlinear cases, 43,078 linear programs and
+the tame graph classification) in one HOL Light process, and so
+$\vdash$\code{the\_kepler\_conjecture} with no hypotheses. The run
+logged 21,725 native observations.
+
+\textbf{Our project} adds the rule \code{ARM\_COMPUTE} to HOL Light. It
+takes a safety theorem for a program in a small AArch64 subset. The
+semantics is our own simple one, with 106 statements in
+\code{hol/arm\_rule.ml}. The rule runs the program natively and returns
+a theorem with the hypothesis \code{ARM\_COMPUTATION}. The theorem says
+that a halted run exists with the reported registers and output words.
+The programs come from a restricted C subset through our compiler
+\code{cc.py}. The main use is the reducibility part of the Four Colour
+Theorem. \code{NATIVE\_CONV} builds Isabelle-style evaluation of HOL
+equations on top of the rule: equations to C to machine code, with the
+glue proved by kernel inferences.
+
+\section{Side by side}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{2.9cm}LL@{}}
+\toprule
+& \textbf{Kepler in One Kernel} & \textbf{Ours} \\
+\midrule
+Machine & x86-64; the s2n-bignum model already in HOL Light
+  & AArch64 subset (64-bit only, 17 instruction kinds); our own
+    model, later to be related to HOL4's L3 arm8 \\
+Program theorem & total: \code{ensures} (eventually reaches the return
+    address with the relation $R$ on input and output)
+  & partial: safety only (the program does not fault; it halts or can
+    step); termination comes from the run \\
+What is proved per program & one interpreter, once (stock HOL Light,
+    about 6 minutes); each bytecode program gets a proof from the
+    compiler
+  & every program needs its own safety theorem; for the 4CT and zeta
+    programs this is still assumed \\
+Result theorem & $\vdash R\ \bar a\ \bar d\ \bar r$, no hypotheses
+  & \code{ARM\_COMPUTATION} $\vdash \exists s\,s'.$ initial, steps,
+    halted, registers and output words \\
+Where the meaning is fixed & SHA-256 of the kernel state up to
+    \code{nc\_computes}; the axiom list is rechecked at every call
+  & at activation the kernel checks that the semantics' definitions are
+    present, as in Candle's \code{compute\_init} \\
+Execution & a seccomp/ptrace monitor (175 lines of C) with guard pages;
+    the stop is an \code{INT3} at the return address, and the
+    first-stop lemma is proved
+  & \code{as} + \code{ld} + exec; no sandbox, relying on the safety
+    theorem; halting means ``pc just after the code'' \\
+Trusted code & rule 113 lines, pin 24 lines, monitor, Linux, processor
+    $\approx$ model
+  & \code{arm\_rule.ml} (855 lines, mostly the 106 statements),
+    \code{as}/\code{ld}, Linux, processor $\approx$ model \\
+Compiler & proof-producing to bytecode; not trusted
+  & HOL equations $\to$ C subset $\to$ \code{cc.py} $\to$ native code;
+    correctness is postponed (\code{ARM\_CODE\_OK} is a hypothesis) \\
+Accounting & global audit log of all calls
+  & \code{ARM\_COMPUTATION} as a hypothesis of every result \\
+Parallelism & OCaml threads, up to 72 monitors from one process
+  & none (one call at a time) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The two rules have the same shape. A theorem about \emph{all} runs of
+fixed code is combined with \emph{one} observed run, and the kernel
+builds the result term itself. Neither rule trusts the program. Both
+trust the monitoring code, the OS and the agreement of the processor
+with a formal model. The differences are in what the program theorem
+says (theirs total and functional, ours partial and relational) and in
+where the proof burden lies. They prove one interpreter once and get
+fresh proofs per bytecode program. We want native code from a compiler,
+which means safety theorems per program or a verified compiler (our
+plan: proofs at the C level, Dafny/Why3 style, carried down).
+
+\section{Timings}
+
+The machines differ: theirs is a shared 2017 Xeon Platinum 8173M, ours
+a 4-core AArch64 machine. The work differs too, so the ratios below are
+indications only.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}LL@{}}
+\toprule
+& \textbf{Kepler in One Kernel} & \textbf{Ours} \\
+\midrule
+Per native call & about 10 ms (monitor launch; 64-bit addition
+    9--10 ms)
+  & about 30 ms (\code{as} + \code{ld} + run), plus the glue
+    (4 ms for fact 25) \\
+Tame, triangles & 93.3 s traversal call + 14.6 s table call
+    (proved, interpreted bytecode)
+  & 12.4 s with \code{NATIVE\_CONV}: compile 1.8 s, run 10.9 s
+    (equations cheated, no coverage proof) \\
+Tame, quadrilaterals & 34,812 s of summed calls; 1,417 s elapsed with
+    36 workers
+  & 2,639 s on one core (input glue 2.5 s) \\
+Reference points & Candle: 9.0 h for the quadrilateral case in one
+    session; their unverified C enumerator: 0.57 s for triangles
+  & Isabelle's generated SML in Poly/ML: 4.9 s (triangles), 1,169 s
+    (quadrilaterals) \\
+4CT reducibility & ---
+  & 46.8 s for the whole check in one call (native 45.4 s), against
+    54.2 s for the original \code{reduce.c} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+On the quadrilateral case we are about 13 times faster per core: native
+code against an interpreter. Our code is still a factor 2.2 slower
+than Poly/ML on the same algorithm. Their check does more, though. It
+proves coverage with Flyspeck's own definitions and verifies
+isomorphisms against hints, while ours evaluates the AFP's
+\code{samet (tameEnumFilter p) Arch} with cheated code equations. Their
+speed comes from parallelism, which is sound because each worker
+returns a theorem to the one kernel. Their interpreter has bounded
+resources: on the hexagon case 92 jobs were refused and needed a
+different traversal method.
+
+\section{Status of the proofs}
+
+Their chain is complete: the interpreter is proved, the bytecode
+programs get proofs, the link to Flyspeck's own constants is proved,
+and the final theorem has no hypotheses beyond the rule. A fresh
+unattended replay has so far reproduced everything up to the graph
+computations.
+
+Our chain has open links. The safety theorems of the 4CT and zeta
+programs are assumed. \code{NATIVE\_CONV} leaves the correctness of the
+compiled code (\code{ARM\_CODE\_OK}) and an injectivity theorem as
+hypotheses. The tame equations are cheated (only the performance was
+of interest). The link from the reducibility program to a reducibility
+statement about configurations is not yet started.
+
+\section{What each could take from the other}
+
+\begin{itemize}
+\item \emph{Interpreter plus proof-producing compilation} avoids both a
+  verified compiler and per-program machine proofs. That is the
+  cheapest way to close our \code{NATIVE\_CONV} hypotheses, at the
+  price of interpretation (for tame about 13 times slower than our
+  native code).
+\item \emph{A functional contract with a refusal path}
+  ($R\,a\,d\,r$, and a nonzero status gives no theorem) fits
+  checkers well. Our relational form keeps the rule
+  independent of any particular specification. Their contract puts the
+  specification inside the program theorem.
+\item \emph{The hash pin} makes the meaning of the contract precise
+  even with lookalike definitions. Our activation checks the
+  statements one by one, which is easier to read (\code{make doc}
+  prints them) and is what a Candle conservativity proof needs.
+\item \emph{Sandboxing} (seccomp, guard pages) is defence in depth.
+  With a proved safety theorem we don't need it logically, but while
+  safety theorems are assumed it would be prudent.
+\item \emph{Threads in one process} with many native calls apply to us
+  directly once a computation is split, as in their tame jobs.
+\item From our side: \emph{native code from a compiler} (about 13
+  times faster than their interpreter on tame), \emph{relocation} (the
+  rule chooses the placement, so the theorem holds for every placement
+  allowed by \code{ARM\_PLACE}), a \emph{small, separate machine
+  semantics} meant for a conservativity proof in Candle, and an
+  \emph{ARM} target besides x86.
+\end{itemize}
+
+\end{document}

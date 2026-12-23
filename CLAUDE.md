@@ -1034,3 +1034,11 @@ infrastructure is to deal with the equations); no proofs in the port
   Profiling: gprof on a gcc build of the generated C (build/prof, not in git:
   driver.c with mulhi, carry, halt and prototypes; the input words dumped
   from HOL), no perf on this machine.
+
+# Comparison with Kepler in One Kernel
+
+compare/comparison.tex (`make -C compare`, A4, 4 pages; the user's
+request, 2026-12-23): our ARM_COMPUTE/NATIVE_CONV against J. Urban's
+hl-native-reflection (X86_RUN, a proved 987-byte interpreter,
+proof-producing bytecode compiler, Kepler in one HOL Light process;
+clone in build/ext/, read at commit c9c6fcf).
