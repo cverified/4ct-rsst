@@ -1,8 +1,9 @@
 (* ========================================================================= *)
-(* RSST: the planarity that the proof needs.  In a connected plane graph a   *)
-(* set of edges that meets every region in an even number of darts is a cut  *)
-(* (EVEN_CUT), from Euler's formula by counting sets: the cuts are 2 EXP     *)
-(* (V - 1) in number, and the even sets are not more.  From it (2.4).        *)
+(* RSST: the planarity that the proof needs.  A graph with a rotation is     *)
+(* plane if and only if every set of edges that meets every region in an     *)
+(* even number of darts is a cut (PLANE_EVEN).  This is from Euler's formula *)
+(* by counting sets: there are 2 EXP (V - C) cuts and 2 EXP (E - F + C - I)  *)
+(* even sets, and every cut is even.  From it (2.4).                         *)
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
@@ -89,59 +90,6 @@ let KERNEL_IMAGE = prove
       DISCH_THEN(SUBST1_TAC o SYM o CONJUNCT2) THEN
       REWRITE_TAC[SDIFF_CANCEL]]]);;
 
-(* a family of sets closed under SDIFF that links any two elements of s has  *)
-(* at least half of the subsets of s                                         *)
-
-let LINKED_HALF = prove
- (`!(S0:(B->bool)->bool) s.
-     FINITE s /\ (!a. a IN S0 ==> a SUBSET s) /\ {} IN S0 /\
-     (!a b. a IN S0 /\ b IN S0 ==> SDIFF a b IN S0) /\
-     (!x y. x IN s /\ y IN s ==> SDIFF {x} {y} IN S0)
-     ==> 2 EXP CARD s <= 2 * CARD S0`,
-  REPEAT STRIP_TAC THEN
-  SUBGOAL_THEN `FINITE (S0:(B->bool)->bool)` ASSUME_TAC THENL
-   [MATCH_MP_TAC FINITE_SUBSET THEN EXISTS_TAC `{a:B->bool | a SUBSET s}` THEN
-    ASM_SIMP_TAC[FINITE_POWERSET; SUBSET; IN_ELIM_THM] THEN ASM SET_TAC[];
-    ALL_TAC] THEN
-  ASM_CASES_TAC `s:B->bool = {}` THENL
-   [ASM_REWRITE_TAC[CARD_CLAUSES; EXP] THEN
-    MATCH_MP_TAC(ARITH_RULE `~(n = 0) ==> 1 <= 2 * n`) THEN
-    ASM_SIMP_TAC[CARD_EQ_0] THEN ASM SET_TAC[]; ALL_TAC] THEN
-  FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [GSYM MEMBER_NOT_EMPTY]) THEN
-  DISCH_THEN(X_CHOOSE_TAC `z:B`) THEN
-  SUBGOAL_THEN
-   `!a:B->bool. FINITE a ==> a SUBSET s
-                ==> a IN S0 \/ SDIFF {z} a IN S0` ASSUME_TAC THENL
-   [MATCH_MP_TAC FINITE_INDUCT_STRONG THEN ASM_REWRITE_TAC[INSERT_SUBSET] THEN
-    MAP_EVERY X_GEN_TAC [`x:B`; `a:B->bool`] THEN STRIP_TAC THEN STRIP_TAC THEN
-    SUBGOAL_THEN `(x:B) INSERT a = SDIFF {x} a` SUBST1_TAC THENL
-     [REWRITE_TAC[EXTENSION; IN_SDIFF; IN_INSERT; NOT_IN_EMPTY] THEN
-      ASM_MESON_TAC[]; ALL_TAC] THEN
-    SUBGOAL_THEN `SDIFF {z:B} {x} IN S0` ASSUME_TAC THENL
-     [ASM_SIMP_TAC[]; ALL_TAC] THEN
-    FIRST_X_ASSUM(DISJ_CASES_TAC o C MATCH_MP (ASSUME `(a:B->bool) SUBSET s`))
-    THENL
-     [DISJ2_TAC THEN REWRITE_TAC[GSYM SDIFF_ASSOC] THEN ASM_SIMP_TAC[];
-      DISJ1_TAC THEN
-      SUBGOAL_THEN `SDIFF {x:B} a = SDIFF (SDIFF {z} {x}) (SDIFF {z} a)`
-        (fun th -> ASM_SIMP_TAC[th]) THEN
-      REWRITE_TAC[EXTENSION; IN_SDIFF] THEN GEN_TAC THEN CONV_TAC TAUT];
-    ALL_TAC] THEN
-  ASM_SIMP_TAC[GSYM CARD_POWERSET] THEN
-  MATCH_MP_TAC LE_TRANS THEN
-  EXISTS_TAC `CARD (S0 UNION IMAGE (SDIFF {z:B}) S0)` THEN CONJ_TAC THENL
-   [MATCH_MP_TAC CARD_SUBSET THEN
-    ASM_SIMP_TAC[FINITE_UNION; FINITE_IMAGE] THEN
-    REWRITE_TAC[SUBSET; IN_ELIM_THM; IN_UNION; IN_IMAGE] THEN
-    REWRITE_TAC[GSYM SUBSET] THEN X_GEN_TAC `a:B->bool` THEN DISCH_TAC THEN
-    FIRST_X_ASSUM(MP_TAC o SPEC `a:B->bool`) THEN
-    ANTS_TAC THENL [ASM_MESON_TAC[FINITE_SUBSET]; ASM_REWRITE_TAC[]] THEN
-    MESON_TAC[SDIFF_CANCEL];
-    MP_TAC(ISPECL [`S0:(B->bool)->bool`; `IMAGE (SDIFF {z:B}) S0`]
-      CARD_UNION_LE) THEN
-    MP_TAC(ISPECL [`SDIFF {z:B}`; `S0:(B->bool)->bool`] CARD_IMAGE_LE) THEN
-    ASM_SIMP_TAC[FINITE_IMAGE] THEN ARITH_TAC]);;
-
 (* ------------------------------------------------------------------------- *)
 (* Connected graphs.                                                         *)
 (* ------------------------------------------------------------------------- *)
@@ -174,23 +122,6 @@ let CONNECTED_RTC = prove
 let ROTATION_FINITE_VERT = prove
  (`!G:(A->bool)#(A->A->bool)#(A->A->A). ROTATION G ==> FINITE (VERT G)`,
   SIMP_TAC[ROTATION]);;
-
-let CONNECTED_ISOLATED = prove
- (`!G:(A->bool)#(A->A->bool)#(A->A->A).
-     ROTATION G /\ CONNECTED G /\ ~(DARTS G = {}) ==> ISOLATED G = {}`,
-  REPEAT STRIP_TAC THEN
-  REWRITE_TAC[EXTENSION; NOT_IN_EMPTY; ISOLATED; IN_ELIM_THM] THEN
-  X_GEN_TAC `u:A` THEN STRIP_TAC THEN
-  FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [GSYM MEMBER_NOT_EMPTY]) THEN
-  REWRITE_TAC[EXISTS_PAIR_THM; IN_DARTS] THEN
-  DISCH_THEN(X_CHOOSE_THEN `x:A` (X_CHOOSE_TAC `y:A`)) THEN
-  MP_TAC(ISPECL [`G:(A->bool)#(A->A->bool)#(A->A->A)`; `u:A`; `x:A`]
-    CONNECTED_RTC) THEN
-  ANTS_TAC THENL
-   [ASM_SIMP_TAC[ROTATION_FINITE_VERT] THEN ASM_MESON_TAC[ROTATION_ADJ];
-    ALL_TAC] THEN
-  DISCH_THEN(MP_TAC o GEN_REWRITE_RULE I [RTC_CASES_R]) THEN
-  ASM_REWRITE_TAC[] THEN DISCH_THEN SUBST_ALL_TAC THEN ASM_MESON_TAC[]);;
 
 (* ------------------------------------------------------------------------- *)
 (* Edges as sets of two vertices.                                            *)
@@ -269,33 +200,6 @@ let CUT_ADDITIVE = prove
     ASM_SIMP_TAC[IN_CUT; IN_SDIFF] THEN
     CONV_TAC TAUT;
     ASM_MESON_TAC[CUT_SUBSET; SUBSET; IN_SDIFF]]);;
-
-let CUT_KERNEL = prove
- (`!G:(A->bool)#(A->A->bool)#(A->A->A).
-     ROTATION G /\ CONNECTED G
-     ==> CARD {p | p SUBSET VERT G /\ CUT G p = {}} <= 2`,
-  REPEAT STRIP_TAC THEN MATCH_MP_TAC LE_TRANS THEN
-  EXISTS_TAC `CARD {{},VERT (G:(A->bool)#(A->A->bool)#(A->A->A))}` THEN
-  CONJ_TAC THENL
-   [MATCH_MP_TAC CARD_SUBSET THEN
-    REWRITE_TAC[FINITE_INSERT; FINITE_EMPTY] THEN
-    REWRITE_TAC[SUBSET; IN_ELIM_THM; IN_INSERT; NOT_IN_EMPTY] THEN
-    REWRITE_TAC[GSYM SUBSET] THEN X_GEN_TAC `p:A->bool` THEN STRIP_TAC THEN
-    SUBGOAL_THEN `!u v:A. RTC (ADJ G) u v ==> (u IN p <=> v IN p)`
-    ASSUME_TAC THENL
-     [MATCH_MP_TAC RTC_INDUCT THEN REWRITE_TAC[] THEN
-      CONJ_TAC THENL [ALL_TAC; MESON_TAC[]] THEN
-      REPEAT GEN_TAC THEN DISCH_TAC THEN
-      SUBGOAL_THEN `~(EDGE (u:A,v) IN CUT G p)` MP_TAC THENL
-       [ASM_REWRITE_TAC[NOT_IN_EMPTY]; ASM_SIMP_TAC[IN_CUT]];
-      ASM_CASES_TAC `p:A->bool = {}` THEN ASM_REWRITE_TAC[] THEN
-      FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [GSYM MEMBER_NOT_EMPTY]) THEN
-      DISCH_THEN(X_CHOOSE_TAC `x:A`) THEN
-      MATCH_MP_TAC SUBSET_ANTISYM THEN ASM_REWRITE_TAC[SUBSET] THEN
-      X_GEN_TAC `y:A` THEN DISCH_TAC THEN
-      ASM_MESON_TAC[CONNECTED_RTC; ROTATION_FINITE_VERT; SUBSET]];
-    SIMP_TAC[CARD_CLAUSES; FINITE_INSERT; FINITE_EMPTY] THEN
-    COND_CASES_TAC THEN ARITH_TAC]);;
 
 (* parity of a symmetric difference *)
 
@@ -458,30 +362,6 @@ let LINK_VERTEX = prove
   INDUCT_TAC THEN ASM_SIMP_TAC[FPOW; LINK_REFL] THEN
   ASM_MESON_TAC[LINK_NEXT; LINK_TRANS; ROTATION_ADJ]);;
 
-let LINK_ALL = prove
- (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) d e.
-     ROTATION G /\ CONNECTED G /\ d IN DARTS G /\ e IN DARTS G
-     ==> LINK G d e`,
-  GEN_TAC THEN REWRITE_TAC[FORALL_PAIR_THM; IN_DARTS] THEN
-  MAP_EVERY X_GEN_TAC [`a:A`; `b:A`; `x:A`; `y:A`] THEN STRIP_TAC THEN
-  SUBGOAL_THEN
-   `!u v:A. RTC (ADJ G) u v
-            ==> !p q. ADJ G u p /\ ADJ G v q ==> LINK G (u,p) (v,q)`
-  (MP_TAC o SPECL [`a:A`; `x:A`]) THENL
-   [MATCH_MP_TAC RTC_INDUCT_R THEN CONJ_TAC THENL
-     [ASM_MESON_TAC[LINK_VERTEX]; ALL_TAC] THEN
-    MAP_EVERY X_GEN_TAC [`u:A`; `v:A`; `w:A`] THEN STRIP_TAC THEN
-    MAP_EVERY X_GEN_TAC [`p:A`; `q:A`] THEN STRIP_TAC THEN
-    MATCH_MP_TAC LINK_TRANS THEN EXISTS_TAC `(u:A,v:A)` THEN
-    ASM_SIMP_TAC[LINK_VERTEX] THEN
-    MATCH_MP_TAC LINK_TRANS THEN EXISTS_TAC `(v:A,u:A)` THEN
-    ASM_SIMP_TAC[LINK_FLIP] THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
-    ASM_MESON_TAC[ROTATION_ADJ];
-    ANTS_TAC THENL
-     [MATCH_MP_TAC CONNECTED_RTC THEN
-      ASM_SIMP_TAC[ROTATION_FINITE_VERT] THEN ASM_MESON_TAC[ROTATION_ADJ];
-      DISCH_THEN MATCH_MP_TAC THEN ASM_REWRITE_TAC[]]]);;
-
 (* ------------------------------------------------------------------------- *)
 (* A cut is even: going around a region one enters p as often as one leaves. *)
 (* ------------------------------------------------------------------------- *)
@@ -541,7 +421,7 @@ let CUT_EVEN = prove
     ASM_SIMP_TAC[]]);;
 
 (* ------------------------------------------------------------------------- *)
-(* The main result: an even set of edges is a cut.                           *)
+(* Finiteness.                                                               *)
 (* ------------------------------------------------------------------------- *)
 
 let FINITE_EDGES = prove
@@ -552,92 +432,502 @@ let FINITE_REGIONS = prove
  (`!G:(A->bool)#(A->A->bool)#(A->A->A). ROTATION G ==> FINITE (REGIONS G)`,
   SIMP_TAC[REGIONS; SIMPLE_IMAGE; FINITE_IMAGE; ROTATION_FINITE_DARTS]);;
 
-let BOUNDARIES_HALF = prove
- (`!G:(A->bool)#(A->A->bool)#(A->A->A).
-     ROTATION G /\ CONNECTED G
-     ==> 2 EXP CARD (REGIONS G) <= 2 * CARD (BOUNDARIES G)`,
-  REPEAT STRIP_TAC THEN MATCH_MP_TAC LINKED_HALF THEN
-  ASM_SIMP_TAC[FINITE_REGIONS; BOUNDARIES_SDIFF] THEN REPEAT CONJ_TAC THENL
-   [REWRITE_TAC[BOUNDARIES; FORALL_IN_IMAGE; BDRY] THEN SET_TAC[];
-    REWRITE_TAC[BOUNDARIES; IN_IMAGE] THEN
-    EXISTS_TAC `{}:(A->bool)->bool` THEN
-    REWRITE_TAC[IN_ELIM_THM; EMPTY_SUBSET; BDRY; NOT_IN_EMPTY; EMPTY_GSPEC;
-                CARD_CLAUSES] THEN
-    CONV_TAC NUM_REDUCE_CONV THEN SET_TAC[];
-    REWRITE_TAC[REGIONS; IN_ELIM_THM] THEN REPEAT STRIP_TAC THEN
-    ASM_REWRITE_TAC[GSYM LINK] THEN MATCH_MP_TAC LINK_ALL THEN
-    ASM_REWRITE_TAC[]]);;
+(* ------------------------------------------------------------------------- *)
+(* The sets that are even in every class of f.                               *)
+(* ------------------------------------------------------------------------- *)
 
-let EVEN_COUNT = prove
- (`!V E R K B c k.
-     V + R = E + 2 /\ K * c = 2 EXP V /\ K <= 2 /\
-     k * B = 2 EXP E /\ 2 EXP R <= 2 * B ==> k <= c`,
+let PARITY = new_definition
+ `PARITY (f:B->C) s a = {c | c IN IMAGE f s /\
+                             ODD (CARD {x | x IN a /\ f x = c})}`;;
+
+let PARITY_ADDITIVE = prove
+ (`!(f:B->C) s. FINITE s ==> ADDITIVE (PARITY f s) s`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[ADDITIVE] THEN
+  MAP_EVERY X_GEN_TAC [`a:B->bool`; `b:B->bool`] THEN STRIP_TAC THEN
+  REWRITE_TAC[EXTENSION; IN_SDIFF; PARITY; IN_ELIM_THM] THEN
+  X_GEN_TAC `c:C` THEN ASM_CASES_TAC `c IN IMAGE (f:B->C) s` THEN
+  ASM_REWRITE_TAC[] THEN
+  MP_TAC(ISPECL [`{x:B | x IN s /\ (f:B->C) x = c}`; `\x:B. x IN a`;
+    `\x:B. x IN b`] ODD_CARD_SDIFF) THEN
+  ASM_SIMP_TAC[FINITE_RESTRICT] THEN MATCH_MP_TAC(TAUT
+    `(p' <=> p) /\ (q' <=> q) /\ (r' <=> r)
+     ==> (p <=> ~(q <=> r)) ==> (p' <=> ~(q' <=> r'))`) THEN
+  REPEAT CONJ_TAC THEN
+  AP_TERM_TAC THEN AP_TERM_TAC THEN ASM SET_TAC[]);;
+
+let PARITY_SING = prove
+ (`!(f:B->C) s x. x IN s ==> PARITY f s {x} = {f x}`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[EXTENSION; PARITY; IN_ELIM_THM; IN_SING]
+  THEN X_GEN_TAC `c:C` THEN ASM_CASES_TAC `c = (f:B->C) x` THENL
+   [ASM_REWRITE_TAC[] THEN
+    SUBGOAL_THEN `{x' | x' = x /\ (f:B->C) x' = f x} = {x}` SUBST1_TAC THENL
+     [SET_TAC[]; SIMP_TAC[CARD_CLAUSES; FINITE_EMPTY; NOT_IN_EMPTY]] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM SET_TAC[];
+    SUBGOAL_THEN `{x' | x' = x /\ (f:B->C) x' = c} = {}` SUBST1_TAC THENL
+     [ASM SET_TAC[]; ASM_REWRITE_TAC[CARD_CLAUSES]] THEN
+    CONV_TAC NUM_REDUCE_CONV]);;
+
+let PARITY_EMPTY = prove
+ (`!(f:B->C) s. PARITY f s {} = {}`,
+  REWRITE_TAC[PARITY; NOT_IN_EMPTY; EMPTY_GSPEC; CARD_CLAUSES] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN SET_TAC[]);;
+
+let INSERT_SDIFF = prove
+ (`!x (s:B->bool). ~(x IN s) ==> x INSERT s = SDIFF {x} s`,
+  REWRITE_TAC[EXTENSION; IN_SDIFF; IN_INSERT; NOT_IN_EMPTY] THEN
+  MESON_TAC[]);;
+
+let PARITY_ONTO = prove
+ (`!(f:B->C) s. FINITE s
+     ==> IMAGE (PARITY f s) {a | a SUBSET s} = {t | t SUBSET IMAGE f s}`,
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC SUBSET_ANTISYM THEN CONJ_TAC THENL
+   [REWRITE_TAC[SUBSET; FORALL_IN_IMAGE; IN_ELIM_THM; PARITY] THEN MESON_TAC[];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `!t. FINITE t ==> t SUBSET IMAGE (f:B->C) s
+                 ==> ?a. a SUBSET s /\ PARITY f s a = t` MP_TAC THENL
+   [MATCH_MP_TAC FINITE_INDUCT_STRONG THEN REPEAT STRIP_TAC THENL
+     [EXISTS_TAC `{}:B->bool` THEN REWRITE_TAC[PARITY_EMPTY; EMPTY_SUBSET];
+      ALL_TAC] THEN
+    FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [INSERT_SUBSET]) THEN
+    REWRITE_TAC[IN_IMAGE] THEN DISCH_THEN(CONJUNCTS_THEN2
+      (X_CHOOSE_THEN `y:B` STRIP_ASSUME_TAC) ASSUME_TAC) THEN
+    FIRST_X_ASSUM(MP_TAC o check (is_imp o concl)) THEN
+    ASM_REWRITE_TAC[] THEN DISCH_THEN(X_CHOOSE_THEN `a:B->bool`
+      STRIP_ASSUME_TAC) THEN
+    EXISTS_TAC `SDIFF {y:B} a` THEN
+    MP_TAC(ISPECL [`f:B->C`; `s:B->bool`] PARITY_ADDITIVE) THEN
+    ASM_REWRITE_TAC[ADDITIVE] THEN DISCH_THEN(MP_TAC o SPECL
+      [`{y:B}`; `a:B->bool`]) THEN
+    ASM_SIMP_TAC[SING_SUBSET; SDIFF_SUBSET; PARITY_SING] THEN
+    DISCH_TAC THEN CONV_TAC SYM_CONV THEN MATCH_MP_TAC INSERT_SDIFF THEN
+    ASM_MESON_TAC[];
+    REWRITE_TAC[SUBSET; IN_ELIM_THM; IN_IMAGE] THEN
+    REWRITE_TAC[GSYM IN_IMAGE; GSYM SUBSET] THEN
+    ASM_MESON_TAC[FINITE_SUBSET; FINITE_IMAGE]]);;
+
+(* a family of sets closed under SDIFF that has {x,y} for x and y in the     *)
+(* same class, has all the sets that are even in every class                 *)
+
+let PARITY_KERNEL = prove
+ (`!(S0:(B->bool)->bool) s (f:B->C).
+     FINITE s /\ (!a. a IN S0 ==> a SUBSET s /\ PARITY f s a = {}) /\
+     {} IN S0 /\ (!a b. a IN S0 /\ b IN S0 ==> SDIFF a b IN S0) /\
+     (!x y. x IN s /\ y IN s /\ f x = f y ==> SDIFF {x} {y} IN S0)
+     ==> CARD S0 * 2 EXP CARD (IMAGE f s) = 2 EXP CARD s`,
   REPEAT STRIP_TAC THEN
-  SUBGOAL_THEN `2 EXP R * k <= 2 EXP R * c` MP_TAC THENL
-   [MATCH_MP_TAC LE_TRANS THEN EXISTS_TAC `2 * 2 EXP E` THEN CONJ_TAC THENL
-     [SUBST1_TAC(SYM(ASSUME `k * B = 2 EXP E`)) THEN
-      MATCH_MP_TAC LE_TRANS THEN EXISTS_TAC `(2 * B) * k` THEN
-      CONJ_TAC THENL [ASM_REWRITE_TAC[LE_MULT_RCANCEL]; ALL_TAC] THEN
-      REWRITE_TAC[MULT_AC; LE_REFL];
-      MATCH_MP_TAC(ARITH_RULE `2 * a <= 2 * b ==> a <= b`) THEN
-      SUBGOAL_THEN `2 * 2 * 2 EXP E = 2 EXP R * 2 EXP V` SUBST1_TAC THENL
-       [SUBGOAL_THEN `2 * 2 * 2 EXP E = 2 EXP (E + 2)` SUBST1_TAC THENL
-         [REWRITE_TAC[EXP_ADD] THEN ARITH_TAC; ALL_TAC] THEN
-        REWRITE_TAC[GSYM EXP_ADD] THEN AP_TERM_TAC THEN
-        ASM_ARITH_TAC; ALL_TAC] THEN
-      SUBST1_TAC(SYM(ASSUME `K * c = 2 EXP V`)) THEN
-      REWRITE_TAC[ARITH_RULE `2 * f * c = f * 2 * c`] THEN
-      ASM_SIMP_TAC[LE_MULT_LCANCEL; LE_MULT_RCANCEL]];
-    REWRITE_TAC[LE_MULT_LCANCEL; EXP_EQ_0] THEN CONV_TAC NUM_REDUCE_CONV]);;
+  SUBGOAL_THEN `S0 = {a | a SUBSET s /\ PARITY (f:B->C) s a = {}}`
+  SUBST1_TAC THENL
+   [MATCH_MP_TAC SUBSET_ANTISYM THEN CONJ_TAC THENL
+     [REWRITE_TAC[SUBSET; IN_ELIM_THM] THEN ASM_SIMP_TAC[GSYM SUBSET];
+      ALL_TAC] THEN
+    REWRITE_TAC[SUBSET; IN_ELIM_THM] THEN REWRITE_TAC[GSYM SUBSET] THEN
+    SUBGOAL_THEN `!n a. CARD a = n /\ a SUBSET s /\ PARITY (f:B->C) s a = {}
+                        ==> a IN S0` (fun th -> MESON_TAC[th]) THEN
+    MATCH_MP_TAC num_WF THEN X_GEN_TAC `n:num` THEN DISCH_TAC THEN
+    X_GEN_TAC `a:B->bool` THEN STRIP_TAC THEN
+    ASM_CASES_TAC `a:B->bool = {}` THEN ASM_REWRITE_TAC[] THEN
+    SUBGOAL_THEN `FINITE (a:B->bool)` ASSUME_TAC THENL
+     [ASM_MESON_TAC[FINITE_SUBSET]; ALL_TAC] THEN
+    FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [GSYM MEMBER_NOT_EMPTY]) THEN
+    DISCH_THEN(X_CHOOSE_TAC `x:B`) THEN
+    SUBGOAL_THEN `?y. y IN a /\ ~(y = x) /\ (f:B->C) y = f x`
+    STRIP_ASSUME_TAC THENL
+     [REWRITE_TAC[TAUT `a /\ ~b /\ c <=> ~(a /\ c ==> b)`] THEN
+      REWRITE_TAC[GSYM NOT_FORALL_THM] THEN DISCH_TAC THEN
+      SUBGOAL_THEN `(f:B->C) x IN PARITY f s a` MP_TAC THENL
+       [REWRITE_TAC[PARITY; IN_ELIM_THM] THEN
+        SUBGOAL_THEN `{y | y IN a /\ (f:B->C) y = f x} = {x}` SUBST1_TAC THENL
+         [ASM SET_TAC[];
+          SIMP_TAC[CARD_CLAUSES; FINITE_EMPTY; NOT_IN_EMPTY]] THEN
+        CONV_TAC NUM_REDUCE_CONV THEN ASM SET_TAC[];
+        ASM_REWRITE_TAC[NOT_IN_EMPTY]]; ALL_TAC] THEN
+    SUBGOAL_THEN `(x:B) IN s /\ y IN s` STRIP_ASSUME_TAC THENL
+     [ASM SET_TAC[]; ALL_TAC] THEN
+    ABBREV_TAC `p = SDIFF {x:B} {y}` THEN
+    SUBGOAL_THEN `(p:B->bool) IN S0` ASSUME_TAC THENL
+     [ASM_MESON_TAC[]; ALL_TAC] THEN
+    SUBGOAL_THEN `SDIFF p (a:B->bool) IN S0` ASSUME_TAC THENL
+     [SUBGOAL_THEN `SDIFF p a = a DELETE (x:B) DELETE y` ASSUME_TAC THENL
+       [EXPAND_TAC "p" THEN
+        REWRITE_TAC[EXTENSION; IN_SDIFF; IN_DELETE; IN_SING] THEN
+        ASM_MESON_TAC[]; ALL_TAC] THEN
+      FIRST_X_ASSUM(MP_TAC o SPEC `CARD (SDIFF p (a:B->bool))` o
+        check (fun th -> can (find_term ((=) `(<):num->num->bool`))
+                           (concl th))) THEN
+      MATCH_MP_TAC(TAUT `p /\ (q ==> r) ==> (p ==> q) ==> r`) THEN
+      CONJ_TAC THENL
+       [ASM_REWRITE_TAC[] THEN EXPAND_TAC "n" THEN
+        MATCH_MP_TAC CARD_PSUBSET THEN ASM_REWRITE_TAC[] THEN ASM SET_TAC[];
+        DISCH_THEN MATCH_MP_TAC THEN REWRITE_TAC[] THEN
+        CONJ_TAC THENL [ASM_REWRITE_TAC[] THEN ASM SET_TAC[]; ALL_TAC] THEN
+        MP_TAC(ISPECL [`f:B->C`; `s:B->bool`] PARITY_ADDITIVE) THEN
+        ASM_REWRITE_TAC[ADDITIVE] THEN DISCH_THEN(MP_TAC o SPECL
+          [`p:B->bool`; `a:B->bool`]) THEN
+        ASM_SIMP_TAC[SDIFF_SELF]];
+      ASM_MESON_TAC[SDIFF_CANCEL]];
+    MP_TAC(ISPECL [`PARITY (f:B->C) s`; `s:B->bool`] KERNEL_IMAGE) THEN
+    ASM_SIMP_TAC[PARITY_ADDITIVE; PARITY_ONTO; CARD_POWERSET;
+                 FINITE_IMAGE]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The components: the sets without a cut are the unions of components.      *)
+(* ------------------------------------------------------------------------- *)
+
+let COMP = new_definition
+ `COMP (G:(A->bool)#(A->A->bool)#(A->A->A)) u = {v | RTC (ADJ G) u v}`;;
+
+let COMP_REFL = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) u. u IN COMP G u`,
+  REWRITE_TAC[COMP; IN_ELIM_THM; RTC_REFL]);;
+
+let RTC_SYM_ADJ = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)).
+     ROTATION G ==> !u v. RTC (ADJ G) u v ==> RTC (ADJ G) v u`,
+  GEN_TAC THEN DISCH_TAC THEN MATCH_MP_TAC RTC_INDUCT THEN
+  REWRITE_TAC[RTC_REFL] THEN CONJ_TAC THENL
+   [ASM_MESON_TAC[ROTATION_ADJ; RTC_INC]; MESON_TAC[RTC_TRANS]]);;
+
+let COMP_EQ = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) u v.
+     ROTATION G ==> (COMP G u = COMP G v <=> RTC (ADJ G) u v)`,
+  REPEAT STRIP_TAC THEN EQ_TAC THENL
+   [DISCH_TAC THEN
+    MP_TAC(ISPECL [`G:(A->bool)#(A->A->bool)#(A->A->A)`; `v:A`] COMP_REFL) THEN
+    FIRST_X_ASSUM(SUBST1_TAC o SYM) THEN REWRITE_TAC[COMP; IN_ELIM_THM];
+    DISCH_TAC THEN REWRITE_TAC[EXTENSION; COMP; IN_ELIM_THM] THEN
+    ASM_MESON_TAC[RTC_TRANS; RTC_SYM_ADJ]]);;
+
+let COMPONENTS_COMP = prove
+ (`!G:(A->bool)#(A->A->bool)#(A->A->A).
+     COMPONENTS G = IMAGE (COMP G) (VERT G)`,
+  GEN_TAC THEN REWRITE_TAC[COMPONENTS; GSYM COMP] THEN SET_TAC[]);;
+
+let CUT_EMPTY = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) p. ROTATION G
+     ==> (CUT G p = {} <=> !u v. RTC (ADJ G) u v ==> (u IN p <=> v IN p))`,
+  REPEAT STRIP_TAC THEN EQ_TAC THENL
+   [DISCH_TAC THEN MATCH_MP_TAC RTC_INDUCT THEN REWRITE_TAC[] THEN
+    CONJ_TAC THENL [ALL_TAC; MESON_TAC[]] THEN
+    REPEAT GEN_TAC THEN DISCH_TAC THEN
+    SUBGOAL_THEN `~(EDGE (u:A,v) IN CUT G p)` MP_TAC THENL
+     [ASM_REWRITE_TAC[NOT_IN_EMPTY]; ASM_SIMP_TAC[IN_CUT]];
+    DISCH_TAC THEN REWRITE_TAC[EXTENSION; CUT; IN_ELIM_THM; NOT_IN_EMPTY] THEN
+    ASM_MESON_TAC[RTC_INC]]);;
+
+let CUT_KERNEL_CARD = prove
+ (`!G:(A->bool)#(A->A->bool)#(A->A->A). ROTATION G
+     ==> CARD {p | p SUBSET VERT G /\ CUT G p = {}} =
+         2 EXP CARD (COMPONENTS G)`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `FINITE (COMPONENTS (G:(A->bool)#(A->A->bool)#(A->A->A)))`
+  ASSUME_TAC THENL
+   [ASM_SIMP_TAC[COMPONENTS_COMP; FINITE_IMAGE; ROTATION_FINITE_VERT];
+    ALL_TAC] THEN
+  ASM_SIMP_TAC[GSYM CARD_POWERSET] THEN
+  CONV_TAC SYM_CONV THEN MATCH_MP_TAC CARD_IMAGE_INJ_EQ THEN
+  EXISTS_TAC `\p. {c | c IN COMPONENTS (G:(A->bool)#(A->A->bool)#(A->A->A)) /\
+                       c SUBSET p}` THEN
+  REWRITE_TAC[IN_ELIM_THM] THEN REPEAT CONJ_TAC THENL
+   [MATCH_MP_TAC FINITE_SUBSET THEN
+    EXISTS_TAC `{p | p SUBSET
+      VERT (G:(A->bool)#(A->A->bool)#(A->A->A))}` THEN
+    ASM_SIMP_TAC[FINITE_POWERSET; ROTATION_FINITE_VERT] THEN SET_TAC[];
+    SET_TAC[];
+    X_GEN_TAC `t:(A->bool)->bool` THEN DISCH_TAC THEN
+    ASM_SIMP_TAC[CUT_EMPTY] THEN REWRITE_TAC[EXISTS_UNIQUE] THEN
+    EXISTS_TAC `{u:A | u IN VERT G /\ COMP G u IN t}` THEN
+    SUBGOAL_THEN `!u v:A. RTC (ADJ G) u v ==> (u IN VERT G <=> v IN VERT G)`
+    ASSUME_TAC THENL
+     [MATCH_MP_TAC RTC_INDUCT THEN REWRITE_TAC[] THEN
+      CONJ_TAC THENL [ASM_MESON_TAC[ROTATION_ADJ]; MESON_TAC[]]; ALL_TAC] THEN
+    REPEAT CONJ_TAC THENL
+     [SET_TAC[];
+      REPEAT STRIP_TAC THEN REWRITE_TAC[IN_ELIM_THM] THEN
+      SUBGOAL_THEN `COMP G (u:A) = COMP G v` SUBST1_TAC THENL
+       [ASM_SIMP_TAC[COMP_EQ]; ASM_MESON_TAC[]];
+      REWRITE_TAC[EXTENSION; IN_ELIM_THM] THEN X_GEN_TAC `c:A->bool` THEN
+      REWRITE_TAC[GSYM EXTENSION] THEN
+      ASM_CASES_TAC `c IN COMPONENTS (G:(A->bool)#(A->A->bool)#(A->A->A))`
+      THENL
+       [ALL_TAC; ASM SET_TAC[]] THEN
+      ASM_REWRITE_TAC[] THEN
+      FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE RAND_CONV [COMPONENTS_COMP]) THEN
+      REWRITE_TAC[IN_IMAGE] THEN DISCH_THEN(X_CHOOSE_THEN `u:A`
+        (CONJUNCTS_THEN2 SUBST1_TAC ASSUME_TAC)) THEN
+      EQ_TAC THENL
+       [REWRITE_TAC[SUBSET; IN_ELIM_THM] THEN MESON_TAC[COMP_REFL];
+        DISCH_TAC THEN REWRITE_TAC[SUBSET; IN_ELIM_THM] THEN
+        X_GEN_TAC `v:A` THEN
+        GEN_REWRITE_TAC (LAND_CONV o RAND_CONV) [COMP] THEN
+        REWRITE_TAC[IN_ELIM_THM] THEN DISCH_TAC THEN
+        SUBGOAL_THEN `COMP G (v:A) = COMP G u` SUBST1_TAC THENL
+         [ASM_SIMP_TAC[COMP_EQ] THEN ASM_MESON_TAC[RTC_SYM_ADJ];
+          ASM_MESON_TAC[]]];
+      X_GEN_TAC `p:A->bool` THEN STRIP_TAC THEN
+      FIRST_X_ASSUM(SUBST_ALL_TAC o SYM) THEN
+      MATCH_MP_TAC(SET_RULE
+        `(!u:A. u IN p <=> u IN v /\ P u) ==> p = {u | u IN v /\ P u}`) THEN
+      X_GEN_TAC `u:A` THEN REWRITE_TAC[IN_ELIM_THM] THEN EQ_TAC THENL
+       [DISCH_TAC THEN
+        SUBGOAL_THEN `(u:A) IN VERT G` ASSUME_TAC THENL
+         [ASM_MESON_TAC[SUBSET]; ALL_TAC] THEN
+        SUBGOAL_THEN `COMP G (u:A) IN COMPONENTS G /\ COMP G u SUBSET p`
+        STRIP_ASSUME_TAC THENL [CONJ_TAC; ALL_TAC] THENL
+         [REWRITE_TAC[COMPONENTS_COMP] THEN MATCH_MP_TAC FUN_IN_IMAGE THEN
+          ASM_REWRITE_TAC[];
+          REWRITE_TAC[SUBSET; COMP; IN_ELIM_THM] THEN ASM_MESON_TAC[];
+          ASM_REWRITE_TAC[]];
+        MESON_TAC[SUBSET; COMP_REFL]]]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The boundaries: the sets of regions that are even in every component.     *)
+(* ------------------------------------------------------------------------- *)
+
+let RCOMP = new_definition
+ `RCOMP (G:(A->bool)#(A->A->bool)#(A->A->A)) (r:A#A->bool) =
+    COMP G (FST (@d. d IN r))`;;
+
+let REGION_RTC = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) d e.
+     ROTATION G /\ d IN DARTS G /\ e IN REGION G d
+     ==> RTC (ADJ G) (FST d) (FST e)`,
+  REWRITE_TAC[REGION; IN_ELIM_THM; IN_UNIV] THEN REPEAT STRIP_TAC THEN
+  FIRST_X_ASSUM SUBST1_TAC THEN SPEC_TAC(`k:num`,`k:num`) THEN
+  SUBGOAL_THEN `!k. FPOW (FACE G) k d IN DARTS G /\
+                    RTC (ADJ G) (FST(d:A#A)) (FST(FPOW (FACE G) k d))`
+   (fun th -> REWRITE_TAC[th]) THEN
+  INDUCT_TAC THEN ASM_REWRITE_TAC[FPOW; RTC_REFL] THEN
+  ASM_SIMP_TAC[FACE_IN] THEN
+  ONCE_REWRITE_TAC[RTC_CASES_L] THEN DISJ2_TAC THEN
+  EXISTS_TAC `FST(FPOW (FACE G) k (d:A#A))` THEN ASM_REWRITE_TAC[] THEN
+  FIRST_X_ASSUM(MP_TAC o CONJUNCT1) THEN
+  SPEC_TAC(`FPOW (FACE G) k (d:A#A)`,`e:A#A`) THEN
+  REWRITE_TAC[FORALL_PAIR_THM; IN_DARTS; FACE]);;
+
+let RCOMP_REGION = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) d.
+     ROTATION G /\ d IN DARTS G ==> RCOMP G (REGION G d) = COMP G (FST d)`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[RCOMP] THEN
+  SUBGOAL_THEN `(@e. e IN REGION G d) IN REGION G (d:A#A)` MP_TAC THENL
+   [CONV_TAC SELECT_CONV THEN MESON_TAC[REGION_REFL]; ALL_TAC] THEN
+  SPEC_TAC(`@e. e IN REGION G (d:A#A)`,`e:A#A`) THEN REPEAT STRIP_TAC THEN
+  ASM_SIMP_TAC[COMP_EQ] THEN ASM_MESON_TAC[REGION_RTC; RTC_SYM_ADJ]);;
+
+let LINK_RTC = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) a b x y.
+     ROTATION G /\ ADJ G a b /\ ADJ G x y /\ RTC (ADJ G) a x
+     ==> LINK G (a,b) (x,y)`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN
+   `!u v:A. RTC (ADJ G) u v
+            ==> !p q. ADJ G u p /\ ADJ G v q ==> LINK G (u,p) (v,q)`
+   (fun th -> ASM_MESON_TAC[th]) THEN
+  MATCH_MP_TAC RTC_INDUCT_R THEN CONJ_TAC THENL
+   [ASM_MESON_TAC[LINK_VERTEX]; ALL_TAC] THEN
+  MAP_EVERY X_GEN_TAC [`u:A`; `v:A`; `w:A`] THEN STRIP_TAC THEN
+  MAP_EVERY X_GEN_TAC [`p:A`; `q:A`] THEN STRIP_TAC THEN
+  MATCH_MP_TAC LINK_TRANS THEN EXISTS_TAC `(u:A,v:A)` THEN
+  ASM_SIMP_TAC[LINK_VERTEX] THEN
+  MATCH_MP_TAC LINK_TRANS THEN EXISTS_TAC `(v:A,u:A)` THEN
+  ASM_SIMP_TAC[LINK_FLIP] THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+  ASM_MESON_TAC[ROTATION_ADJ]);;
+
+let EMPTY_BOUNDARY = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)). {} IN BOUNDARIES G`,
+  GEN_TAC THEN REWRITE_TAC[BOUNDARIES; IN_IMAGE] THEN
+  EXISTS_TAC `{}:(A->bool)->bool` THEN
+  REWRITE_TAC[IN_ELIM_THM; EMPTY_SUBSET; BDRY; NOT_IN_EMPTY; EMPTY_GSPEC;
+              CARD_CLAUSES] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN SET_TAC[]);;
+
+let LINK_RCOMP = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) r r'.
+     ROTATION G /\ r IN REGIONS G /\ r' IN REGIONS G /\
+     RCOMP G r = RCOMP G r' ==> SDIFF {r} {r'} IN BOUNDARIES G`,
+  REWRITE_TAC[REGIONS_PAIR] THEN REPEAT STRIP_TAC THEN
+  UNDISCH_TAC `RCOMP G r = RCOMP (G:(A->bool)#(A->A->bool)#(A->A->A)) r'` THEN
+  ASM_REWRITE_TAC[] THEN
+  ASM_SIMP_TAC[RCOMP_REGION; IN_DARTS; COMP_EQ; GSYM LINK] THEN
+  DISCH_TAC THEN MATCH_MP_TAC LINK_RTC THEN ASM_REWRITE_TAC[]);;
+
+let BOUNDARY_EVEN = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) t.
+     ROTATION G /\ t IN BOUNDARIES G
+     ==> t SUBSET REGIONS G /\ PARITY (RCOMP G) (REGIONS G) t = {}`,
+  REWRITE_TAC[BOUNDARIES; IN_IMAGE; IN_ELIM_THM] THEN REPEAT GEN_TAC THEN
+  STRIP_TAC THEN FIRST_X_ASSUM SUBST1_TAC THEN
+  CONJ_TAC THENL [REWRITE_TAC[BDRY] THEN SET_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `!s. FINITE s ==> s SUBSET EDGES G ==>
+      PARITY (RCOMP G) (REGIONS G)
+        (BDRY (G:(A->bool)#(A->A->bool)#(A->A->A)) s) = {}`
+   (fun th -> ASM_MESON_TAC[th; FINITE_EDGES; FINITE_SUBSET]) THEN
+  MATCH_MP_TAC FINITE_INDUCT_STRONG THEN CONJ_TAC THENL
+   [DISCH_TAC THEN REWRITE_TAC[BDRY; NOT_IN_EMPTY; EMPTY_GSPEC; CARD_CLAUSES]
+    THEN CONV_TAC NUM_REDUCE_CONV THEN
+    REWRITE_TAC[EMPTY_GSPEC; PARITY_EMPTY]; ALL_TAC] THEN
+  MAP_EVERY X_GEN_TAC [`e:A->bool`; `s:(A->bool)->bool`] THEN
+  REWRITE_TAC[INSERT_SUBSET] THEN STRIP_TAC THEN STRIP_TAC THEN
+  ASM_SIMP_TAC[INSERT_SDIFF] THEN
+  FIRST_ASSUM(MP_TAC o MATCH_MP BDRY_ADDITIVE) THEN REWRITE_TAC[ADDITIVE] THEN
+  DISCH_THEN(MP_TAC o SPECL [`{e:A->bool}`; `s:(A->bool)->bool`]) THEN
+  ASM_REWRITE_TAC[SING_SUBSET] THEN DISCH_THEN SUBST1_TAC THEN
+  MP_TAC(ISPECL [`RCOMP (G:(A->bool)#(A->A->bool)#(A->A->A))`;
+    `REGIONS (G:(A->bool)#(A->A->bool)#(A->A->A))`] PARITY_ADDITIVE) THEN
+  ASM_SIMP_TAC[FINITE_REGIONS; ADDITIVE] THEN DISCH_THEN(MP_TAC o SPECL
+   [`BDRY (G:(A->bool)#(A->A->bool)#(A->A->A)) {e}`;
+    `BDRY (G:(A->bool)#(A->A->bool)#(A->A->A)) s`]) THEN
+  ANTS_TAC THENL [REWRITE_TAC[BDRY] THEN SET_TAC[]; ALL_TAC] THEN
+  DISCH_THEN SUBST1_TAC THEN ASM_SIMP_TAC[SDIFF_EMPTY] THEN
+  UNDISCH_TAC `e IN EDGES (G:(A->bool)#(A->A->bool)#(A->A->A))` THEN
+  REWRITE_TAC[EDGES; IN_IMAGE; EXISTS_PAIR_THM; IN_DARTS] THEN
+  DISCH_THEN(X_CHOOSE_THEN `u:A` (X_CHOOSE_THEN `v:A`
+    (CONJUNCTS_THEN2 SUBST1_TAC ASSUME_TAC))) THEN
+  ASM_SIMP_TAC[BDRY_EDGE] THEN
+  SUBGOAL_THEN `ADJ G (v:A) u` ASSUME_TAC THENL
+   [ASM_MESON_TAC[ROTATION_ADJ]; ALL_TAC] THEN
+  SUBGOAL_THEN `REGION G (u:A,v) IN REGIONS G /\ REGION G (v:A,u) IN REGIONS G`
+  STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[REGIONS_PAIR]; ALL_TAC] THEN
+  MP_TAC(ISPECL [`RCOMP (G:(A->bool)#(A->A->bool)#(A->A->A))`;
+    `REGIONS (G:(A->bool)#(A->A->bool)#(A->A->A))`] PARITY_ADDITIVE) THEN
+  ASM_SIMP_TAC[FINITE_REGIONS; ADDITIVE; SING_SUBSET; PARITY_SING] THEN
+  DISCH_TAC THEN
+  SUBGOAL_THEN `RCOMP G (REGION G (u:A,v)) = RCOMP G (REGION G (v,u))`
+   (fun th -> REWRITE_TAC[th; SDIFF_SELF]) THEN
+  ASM_SIMP_TAC[RCOMP_REGION; IN_DARTS; COMP_EQ] THEN
+  ASM_MESON_TAC[RTC_INC]);;
+
+let RCOMP_CARD = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)). ROTATION G
+     ==> CARD (IMAGE (RCOMP G) (REGIONS G)) + CARD (ISOLATED G) =
+         CARD (COMPONENTS G)`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `!u v:A. u IN ISOLATED G ==> (RTC (ADJ G) u v <=> v = u)`
+  ASSUME_TAC THENL
+   [REWRITE_TAC[ISOLATED; IN_ELIM_THM] THEN REPEAT STRIP_TAC THEN
+    ONCE_REWRITE_TAC[RTC_CASES_R] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `CARD (ISOLATED (G:(A->bool)#(A->A->bool)#(A->A->A))) =
+                CARD (IMAGE (COMP G) (ISOLATED G))` SUBST1_TAC THENL
+   [CONV_TAC SYM_CONV THEN MATCH_MP_TAC CARD_IMAGE_INJ THEN CONJ_TAC THENL
+     [ASM_SIMP_TAC[COMP_EQ] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+    MATCH_MP_TAC FINITE_SUBSET THEN
+    EXISTS_TAC `VERT (G:(A->bool)#(A->A->bool)#(A->A->A))` THEN
+    ASM_SIMP_TAC[ROTATION_FINITE_VERT] THEN REWRITE_TAC[ISOLATED] THEN
+    SET_TAC[]; ALL_TAC] THEN
+  MATCH_MP_TAC CARD_UNION_EQ THEN
+  ASM_SIMP_TAC[COMPONENTS_COMP; FINITE_IMAGE; ROTATION_FINITE_VERT] THEN
+  SUBGOAL_THEN `IMAGE (RCOMP G) (REGIONS G) =
+    IMAGE (COMP G) {u:A | ?v. ADJ G u v}` SUBST1_TAC THENL
+   [REWRITE_TAC[EXTENSION; IN_IMAGE; IN_ELIM_THM; REGIONS_PAIR] THEN
+    REWRITE_TAC[GSYM EXTENSION] THEN
+    ASM_MESON_TAC[RCOMP_REGION; IN_DARTS; FST]; ALL_TAC] THEN
+  REWRITE_TAC[GSYM IMAGE_UNION] THEN CONJ_TAC THENL
+   [REWRITE_TAC[EXTENSION; IN_INTER; NOT_IN_EMPTY; IN_IMAGE; IN_ELIM_THM] THEN
+    REWRITE_TAC[GSYM EXTENSION] THEN X_GEN_TAC `c:A->bool` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `RTC (ADJ G) (x':A) x` MP_TAC THENL
+     [ASM_MESON_TAC[COMP_EQ]; ASM_SIMP_TAC[]] THEN
+    DISCH_THEN SUBST_ALL_TAC THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[ISOLATED; IN_ELIM_THM]) THEN ASM_MESON_TAC[];
+    AP_TERM_TAC THEN
+    REWRITE_TAC[EXTENSION; IN_UNION; ISOLATED; IN_ELIM_THM] THEN
+    ASM_MESON_TAC[ROTATION_ADJ]]);;
+
+let BOUNDARIES_CARD = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)). ROTATION G
+     ==> CARD (BOUNDARIES G) * 2 EXP CARD (IMAGE (RCOMP G) (REGIONS G)) =
+         2 EXP CARD (REGIONS G)`,
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC PARITY_KERNEL THEN
+  ASM_SIMP_TAC[FINITE_REGIONS; BOUNDARIES_SDIFF; BOUNDARY_EVEN; LINK_RCOMP]
+  THEN REWRITE_TAC[EMPTY_BOUNDARY]);;
+
+(* ------------------------------------------------------------------------- *)
+(* A graph is plane when every even set of edges is a cut, and only then.    *)
+(* So one can recognize a plane graph without counting regions.              *)
+(* ------------------------------------------------------------------------- *)
+
+let EVEN_EDGES = new_definition
+ `EVEN_EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)) s <=>
+    s SUBSET EDGES G /\ BDRY G s = {}`;;
+
+let PLANE_COUNT = prove
+ (`!v r e i c c' (K:num) B Z k.
+     c' + i = c /\ K = 2 EXP c /\ K * Z = 2 EXP v /\ k * B = 2 EXP e /\
+     B * 2 EXP c' = 2 EXP r
+     ==> (2 * (v + r + i) = 2 * e + 4 * c <=> k = Z)`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `2 EXP (e + c + c') * Z = 2 EXP (r + v) * k` ASSUME_TAC THENL
+   [REWRITE_TAC[EXP_ADD] THEN
+    SUBST1_TAC(SYM(ASSUME `k * B = 2 EXP e`)) THEN
+    SUBST1_TAC(SYM(ASSUME `B * 2 EXP c' = 2 EXP r`)) THEN
+    SUBST1_TAC(SYM(ASSUME `K * Z = 2 EXP v`)) THEN
+    SUBST1_TAC(SYM(ASSUME `K = 2 EXP c`)) THEN
+    REWRITE_TAC[MULT_AC]; ALL_TAC] THEN
+  SUBGOAL_THEN `~(k = 0) /\ ~(Z = 0)` STRIP_ASSUME_TAC THENL
+   [CONJ_TAC THEN DISCH_THEN SUBST_ALL_TAC THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[MULT_CLAUSES]) THEN
+    ASM_MESON_TAC[EXP_EQ_0; ARITH_RULE `~(2 = 0)`]; ALL_TAC] THEN
+  TRANS_TAC EQ_TRANS `e + c + c' = r + v:num` THEN CONJ_TAC THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  EQ_TAC THENL
+   [DISCH_THEN SUBST_ALL_TAC THEN
+    FIRST_X_ASSUM(MP_TAC o check (free_in `Z:num` o concl) o
+      check (free_in `k:num` o concl)) THEN
+    REWRITE_TAC[EQ_MULT_LCANCEL; EXP_EQ_0] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN SIMP_TAC[];
+    DISCH_THEN SUBST_ALL_TAC THEN
+    FIRST_X_ASSUM(MP_TAC o check (fun th ->
+      free_in `e + c + c':num` (concl th))) THEN
+    ASM_REWRITE_TAC[EQ_MULT_RCANCEL; EQ_EXP] THEN ARITH_TAC]);;
+
+let PLANE_EVEN = prove
+ (`!G:(A->bool)#(A->A->bool)#(A->A->A).
+     PLANE G <=> ROTATION G /\
+                 !s. EVEN_EDGES G s ==> ?p. p SUBSET VERT G /\ s = CUT G p`,
+  GEN_TAC THEN REWRITE_TAC[PLANE] THEN
+  ASM_CASES_TAC `ROTATION (G:(A->bool)#(A->A->bool)#(A->A->A))` THEN
+  ASM_REWRITE_TAC[] THEN ASM_SIMP_TAC[DARTS_EDGES] THEN
+  TRANS_TAC EQ_TRANS
+   `CARD {s | EVEN_EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)) s} =
+    CARD (IMAGE (CUT G) {p | p SUBSET VERT G})` THEN
+  CONJ_TAC THENL
+   [MATCH_MP_TAC PLANE_COUNT THEN
+    MAP_EVERY EXISTS_TAC
+     [`CARD (IMAGE (RCOMP G)
+         (REGIONS (G:(A->bool)#(A->A->bool)#(A->A->A))))`;
+      `CARD {p | p SUBSET VERT G /\
+                 CUT (G:(A->bool)#(A->A->bool)#(A->A->A)) p = {}}`;
+      `CARD (BOUNDARIES (G:(A->bool)#(A->A->bool)#(A->A->A)))`] THEN
+    ASM_SIMP_TAC[RCOMP_CARD; BOUNDARIES_CARD] THEN
+    CONJ_TAC THENL [ASM_SIMP_TAC[CUT_KERNEL_CARD]; ALL_TAC] THEN
+    REWRITE_TAC[BOUNDARIES; EVEN_EDGES] THEN
+    ASM_SIMP_TAC[KERNEL_IMAGE; CUT_ADDITIVE; BDRY_ADDITIVE; FINITE_EDGES;
+                 ROTATION_FINITE_VERT];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `IMAGE (CUT G) {p | p SUBSET VERT G} SUBSET
+    {s | EVEN_EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)) s}` ASSUME_TAC THENL
+   [REWRITE_TAC[SUBSET; FORALL_IN_IMAGE; IN_ELIM_THM] THEN
+    ASM_SIMP_TAC[EVEN_EDGES; CUT_EVEN; CUT_SUBSET]; ALL_TAC] THEN
+  SUBGOAL_THEN `FINITE {s | EVEN_EDGES
+    (G:(A->bool)#(A->A->bool)#(A->A->A)) s}` ASSUME_TAC THENL
+   [MATCH_MP_TAC FINITE_SUBSET THEN
+    EXISTS_TAC `{s | s SUBSET EDGES (G:(A->bool)#(A->A->bool)#(A->A->A))}` THEN
+    ASM_SIMP_TAC[FINITE_POWERSET; FINITE_EDGES] THEN
+    REWRITE_TAC[EVEN_EDGES] THEN
+    SET_TAC[]; ALL_TAC] THEN
+  TRANS_TAC EQ_TRANS `IMAGE (CUT G) {p | p SUBSET VERT G} =
+    {s | EVEN_EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)) s}` THEN
+  CONJ_TAC THENL
+   [EQ_TAC THENL
+     [DISCH_TAC THEN MATCH_MP_TAC CARD_SUBSET_EQ THEN ASM_REWRITE_TAC[];
+      DISCH_THEN SUBST1_TAC THEN REFL_TAC];
+    POP_ASSUM(K ALL_TAC) THEN POP_ASSUM MP_TAC THEN
+    REWRITE_TAC[SUBSET; EXTENSION; FORALL_IN_IMAGE; IN_IMAGE; IN_ELIM_THM] THEN
+    REWRITE_TAC[GSYM EXTENSION] THEN MESON_TAC[]]);;
 
 let EVEN_CUT = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) s.
-     PLANE G /\ CONNECTED G /\ s SUBSET EDGES G /\ BDRY G s = {}
+     PLANE G /\ s SUBSET EDGES G /\ BDRY G s = {}
      ==> ?p. p SUBSET VERT G /\ s = CUT G p`,
-  REPEAT STRIP_TAC THEN
-  FIRST_X_ASSUM(STRIP_ASSUME_TAC o GEN_REWRITE_RULE I [PLANE]) THEN
-  ASM_CASES_TAC `DARTS (G:(A->bool)#(A->A->bool)#(A->A->A)) = {}` THENL
-   [EXISTS_TAC `{}:A->bool` THEN REWRITE_TAC[EMPTY_SUBSET] THEN
-    MP_TAC(ISPECL [`G:(A->bool)#(A->A->bool)#(A->A->A)`; `{}:A->bool`]
-      CUT_SUBSET) THEN
-    UNDISCH_TAC `s SUBSET EDGES (G:(A->bool)#(A->A->bool)#(A->A->A))` THEN
-    ASM_REWRITE_TAC[EDGES; IMAGE_CLAUSES; SUBSET_EMPTY] THEN
-    REPEAT DISCH_TAC THEN ASM_REWRITE_TAC[];
-    ALL_TAC] THEN
-  SUBGOAL_THEN
-   `IMAGE (CUT G) {p | p SUBSET VERT G} =
-    {s | s SUBSET EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)) /\
-         BDRY G s = {}}` MP_TAC THENL
-   [MATCH_MP_TAC CARD_SUBSET_LE THEN REPEAT CONJ_TAC THENL
-     [MATCH_MP_TAC FINITE_SUBSET THEN
-      EXISTS_TAC `{s | s SUBSET
-        EDGES (G:(A->bool)#(A->A->bool)#(A->A->A))}` THEN
-      ASM_SIMP_TAC[FINITE_POWERSET; FINITE_EDGES] THEN SET_TAC[];
-      REWRITE_TAC[SUBSET; FORALL_IN_IMAGE; IN_ELIM_THM] THEN
-      REWRITE_TAC[GSYM SUBSET] THEN ASM_SIMP_TAC[CUT_EVEN; CUT_SUBSET];
-      MATCH_MP_TAC EVEN_COUNT THEN
-      MAP_EVERY EXISTS_TAC
-       [`CARD (VERT (G:(A->bool)#(A->A->bool)#(A->A->A)))`;
-        `CARD (EDGES (G:(A->bool)#(A->A->bool)#(A->A->A)))`;
-        `CARD (REGIONS (G:(A->bool)#(A->A->bool)#(A->A->A)))`;
-        `CARD {p | p SUBSET VERT G /\
-                   CUT (G:(A->bool)#(A->A->bool)#(A->A->A)) p = {}}`;
-        `CARD (BOUNDARIES (G:(A->bool)#(A->A->bool)#(A->A->A)))`] THEN
-      ASM_SIMP_TAC[CUT_KERNEL; BOUNDARIES_HALF] THEN
-      REWRITE_TAC[BOUNDARIES] THEN
-      ASM_SIMP_TAC[KERNEL_IMAGE; CUT_ADDITIVE; BDRY_ADDITIVE; FINITE_EDGES;
-                   ROTATION_FINITE_VERT] THEN
-      MP_TAC(ISPEC `G:(A->bool)#(A->A->bool)#(A->A->A)` DARTS_EDGES) THEN
-      MP_TAC(ISPEC `G:(A->bool)#(A->A->bool)#(A->A->A)` CONNECTED_ISOLATED)
-      THEN ASM_REWRITE_TAC[] THEN DISCH_TAC THEN
-      UNDISCH_TAC `2 * (CARD (VERT G) + CARD (REGIONS G) +
-        CARD (ISOLATED G)) = CARD (DARTS G) +
-        4 * CARD (COMPONENTS (G:(A->bool)#(A->A->bool)#(A->A->A)))` THEN
-      RULE_ASSUM_TAC(REWRITE_RULE[CONNECTED]) THEN
-      ASM_REWRITE_TAC[CARD_CLAUSES] THEN ARITH_TAC];
-    REWRITE_TAC[EXTENSION] THEN DISCH_THEN(MP_TAC o SPEC `s:(A->bool)->bool`)
-    THEN REWRITE_TAC[IN_IMAGE; IN_ELIM_THM] THEN
-    REWRITE_TAC[GSYM EXTENSION] THEN ASM_MESON_TAC[]]);;
+  REWRITE_TAC[PLANE_EVEN; EVEN_EDGES] THEN MESON_TAC[]);;
 
 (* ------------------------------------------------------------------------- *)
 (* Triangles as regions.                                                     *)
