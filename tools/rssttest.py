@@ -210,6 +210,26 @@ def check_projection(rows, conf, f):
   k = o.index(walk[0])
   assert o[k:] + o[:k] == walk
 
+def check_contract(r, x, s, reg):
+  """The ring is an induced circuit on the infinite region; the contract
+  is sparse, has at most 4 edges and a triad if it has 4 (3.6)."""
+  ring = {(i, i % r + 1) for i in range(1, r + 1)}
+  assert [set(o) for o in reg if (1, 2) in o] == [ring]
+  back = {(b, a) for a, b in ring}
+  assert {(u, v) for u in s for v in s[u] if u <= r and v <= r} == ring | back
+  xs = {d for a, b in x for d in ((a, b), (b, a))}
+  assert len(x) <= 4 and len(xs) == 2 * len(x) and not xs & (ring | back)
+  assert all(v in s[u] for u, v in xs)
+  tris = [o for o in reg if (1, 2) not in o]
+  assert all(sum(d in xs for d in o) <= 1 for o in tris)
+  if len(x) == 4:
+    ends = {u for u, _ in xs}
+    faces = lambda v, e: any(v in {u for u, _ in o} and v not in e and
+                             (e in o or (e[1], e[0]) in o) for o in tris)
+    assert any(len(ends & set(s[v])) >= 3 and
+               (len(s[v]) > 5 or not all(faces(v, e) for e in xs))
+               for v in s if v > r)
+
 def main():
   secs = float(sys.argv[1]) if len(sys.argv) > 1 else 40
   random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
@@ -220,6 +240,7 @@ def main():
     reg = regions(s)
     assert [len(o) for o in reg if (1, 2) in o] == [r]
     assert all(len(o) == 3 for o in reg if (1, 2) not in o)
+    check_contract(r, x, s, reg)
   # index: a vertex of maximal degree of each configuration
   start = collections.defaultdict(list)
   for c in confs:
