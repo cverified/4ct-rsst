@@ -7,3 +7,4 @@ build/
 hol/temp.ml
 doc/armspec.tex
 doc/armspec.pdf
+__pycache__/
