@@ -204,7 +204,8 @@ let dc_unl t = map (fun p -> let r,v = dest_pair p in dc_int r,v)
   (dest_list t);;
 
 let dc_numth tm = EQT_ELIM (NUM_REDUCE_CONV tm);;
-let NMP th = MP th (dc_numth (lhand (concl th)));;
+let NMP th =              (* discharge an antecedent about numerals *)
+  let th = SPEC_ALL th in MP th (dc_numth (lhand (concl th)));;
 
 let dc_neq =
   let tab = Hashtbl.create 200 in
@@ -317,23 +318,35 @@ let rec dc_lin t =
       Num.mult_num k c,map (fun (a,c) -> a,Num.mult_num k c) l
   | _ -> num_0,[t,num_1];;
 
+let DC_ADD = INTEGER_RULE `!m x x' y y' z:int. (z == x + y) (mod m) ==>
+    (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' + y') (mod m)`
+and DC_SUB = INTEGER_RULE `!m x x' y y' z:int. (z == x - y) (mod m) ==>
+    (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' - y') (mod m)`
+and DC_MUL = INTEGER_RULE `!m x x' y y' z:int. (z == x * y) (mod m) ==>
+    (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' * y') (mod m)`
+and DC_REFL = INTEGER_RULE `!x n:int. (x == x) (mod n)`
+and DC_MULT = INTEGER_RULE `!p q m k:int. p = q + m * k ==> (p == q) (mod m)`;;
+
+let DC_ADDN = prove
+ (`!m a b p q. (&a:int == p) (mod m) ==> (&b == q) (mod m)
+               ==> (&(a + b) == p + q) (mod m)`,
+  REWRITE_TAC[GSYM INT_OF_NUM_ADD] THEN CONV_TAC INTEGER_RULE)
+and DC_MULN = prove
+ (`!m a b p q. (&a:int == p) (mod m) ==> (&b == q) (mod m)
+               ==> (&(a * b) == p * q) (mod m)`,
+  REWRITE_TAC[GSYM INT_OF_NUM_MUL] THEN CONV_TAC INTEGER_RULE);;
+
 let rec dc_cong t =       (* |- (&t == p) (mod &2^64), p over the atoms *)
   let [cadd;csub;cmul] = CONJUNCTS W_CONG in
-  let ADD = INTEGER_RULE `!m x x' y y' z:int. (z == x + y) (mod m) ==>
-      (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' + y') (mod m)`
-  and SUB = INTEGER_RULE `!m x x' y y' z:int. (z == x - y) (mod m) ==>
-      (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' - y') (mod m)`
-  and MUL = INTEGER_RULE `!m x x' y y' z:int. (z == x * y) (mod m) ==>
-      (x == x') (mod m) ==> (y == y') (mod m) ==> (z == x' * y') (mod m)` in
   let two rule clause x y =
     MATCH_MP (MATCH_MP (MATCH_MP rule (SPECL [x; y] clause)) (dc_cong x))
              (dc_cong y) in
   match strip_comb t with
-    Const("WADD",_),[x;y] -> two ADD cadd x y
-  | Const("WSUB",_),[x;y] -> two SUB csub x y
-  | Const("WMUL",_),[x;y] when is_numeral y -> two MUL cmul x y
+    Const("WADD",_),[x;y] -> two DC_ADD cadd x y
+  | Const("WSUB",_),[x;y] -> two DC_SUB csub x y
+  | Const("WMUL",_),[x;y] when is_numeral y -> two DC_MUL cmul x y
   | _ -> SPECL [mk_comb(`int_of_num`,t); `&18446744073709551616:int`]
-           (INTEGER_RULE `!x n:int. (x == x) (mod n)`);;
+           DC_REFL;;
 
 let dc_wadd = `WADD` and dc_wsub = `WSUB` and dc_wmul = `WMUL`;;
 
@@ -374,30 +387,536 @@ let dc_index parts =     (* parts: values and the factors they get *)
             if Num.eq_num c num_0 then s else add s (mk_numeral c);;
 
 let dc_addr sum i =      (* |- sum MOD 2^64 = (b + 8 * i) MOD 2^64 *)
-  let refl = INTEGER_RULE `!x n:int. (x == x) (mod n)` in
   let m = `&18446744073709551616:int` in
-  let ADD = INTEGER_RULE `!m x x' y y':int.
-      (x == x') (mod m) ==> (y == y') (mod m) ==> (x + y == x' + y') (mod m)`
-  and MUL = INTEGER_RULE `!m x x' y y':int.
-      (x == x') (mod m) ==> (y == y') (mod m)
-      ==> (x * y == x' * y') (mod m)` in
   let rec cong t =
     match t with
       Comb(Comb(Const("+",_),x),y) ->
-        CONV_RULE (RATOR_CONV (LAND_CONV (REWR_CONV INT_OF_NUM_ADD)))
-          (MATCH_MP (MATCH_MP ADD (cong x)) (cong y))
+        MATCH_MP (MATCH_MP DC_ADDN (cong x)) (cong y)
     | Comb(Comb(Const("*",_),x),y) ->
-        CONV_RULE (RATOR_CONV (LAND_CONV (REWR_CONV INT_OF_NUM_MUL)))
-          (MATCH_MP (MATCH_MP MUL (cong x)) (cong y))
-    | _ -> if is_numeral t then SPECL [mk_comb(`int_of_num`,t); m] refl
-           else dc_cong t in
-  let th1 = cong sum and th2 = cong (subst [i,`i:num`] `b + 8 * i`) in
+        MATCH_MP (MATCH_MP DC_MULN (cong x)) (cong y)
+    | _ -> dc_cong t in
+  let th1 = cong sum and th2 = cong (vsubst [i,`i:num`] `b + 8 * i`) in
   let poly th = rand (rator (concl th)) in
   let p = poly th1 and q = poly th2 in
   let d = rhs (concl (INT_POLY_CONV (mk_binop `(-):int->int->int` p q))) in
   let k = Num.div_num (dest_intconst d) dc_two64 in
-  let eq = INT_ARITH (mk_eq(p,mk_binop `(+):int->int->int` q
-             (mk_binop `( * ):int->int->int` m (mk_intconst k)))) in
-  let th3 = MATCH_MP (INTEGER_RULE
-    `p:int = q + m * k ==> (p == q) (mod m)`) eq in
+  let r = mk_binop `(+):int->int->int` q
+            (mk_binop `( * ):int->int->int` m (mk_intconst k)) in
+  let eq = TRANS (INT_POLY_CONV p) (SYM (INT_POLY_CONV r)) in
+  let th3 = MATCH_MP DC_MULT eq in
   MATCH_MP (MATCH_MP (MATCH_MP CONG_NUM th1) th2) th3;;
+
+(* ------------------------------------------------------------------------- *)
+(* Tuples and sums: the values that go around a loop or out of it.           *)
+(* ------------------------------------------------------------------------- *)
+
+let dc_tuple = function [] -> `one` | l -> end_itlist (curry mk_pair) l;;
+let dc_varstruct = function [] -> `u:1` | l -> dc_tuple l;;
+
+let dc_inl y ty = mk_icomb(inst [ty,`:B`] `INL:A->A+B`,y)
+and dc_inr y ty = mk_icomb(inst [ty,`:A`] `INR:B->A+B`,y);;
+
+let rec dc_inj tys j e =
+  match tys with
+    [_] -> e
+  | _::t -> let rest = end_itlist (fun a b -> mk_type("sum",[a;b])) t in
+      if j = 0 then dc_inl e rest else dc_inr (dc_inj t (j - 1) e) (hd tys)
+  | [] -> failwith "dc_inj";;
+
+let dc_sumcase = end_itlist (fun f g -> list_mk_icomb "SUMCASE" [f; g]);;
+
+(* X e, for X made from SUMCASE and abstractions, e from INL, INR, tuples *)
+
+let rec dc_apply tm =
+  let f,e = dest_comb tm in
+  if is_abs f then BETA_CONV tm else
+  match f with
+    Comb(Comb(Const("SUMCASE",_),_),_) ->
+      (GEN_REWRITE_CONV I [SUMCASE] THENC dc_apply) tm
+  | _ -> GEN_BETA_CONV tm;;
+
+(* from |- P (x,y,z) to |- !p. P p, given P and the variables *)
+
+let rec dc_gen_tuple q vs th =
+  match vs with
+    [] -> let one_ind = prove(`!P. P one ==> !x:1. P x`,
+            REPEAT STRIP_TAC THEN ONCE_REWRITE_TAC[one] THEN
+            ASM_REWRITE_TAC[]) in
+          let v = genvar `:1` in
+          CONV_RULE (BINDER_CONV BETA_CONV)
+            (MP (SPEC q one_ind)
+                (EQ_MP (SYM (BETA_CONV (mk_comb(q,`one`)))) th))
+  | [v] -> GEN v th
+  | v::t ->
+      let p = genvar (type_of (dc_tuple t)) in
+      let q' = mk_abs(p,rhs (concl (BETA_CONV (mk_comb(q,mk_pair(v,p)))))) in
+      let th1 = GEN v (dc_gen_tuple q' t th) in
+      let eq = ISPEC q FORALL_PAIR_THM in
+      let eq = CONV_RULE (LAND_CONV (BINDER_CONV BETA_CONV) THENC
+        RAND_CONV (BINDER_CONV (BINDER_CONV BETA_CONV))) eq in
+      EQ_MP (SYM eq) th1;;
+
+(* ------------------------------------------------------------------------- *)
+(* The code and its instructions.                                            *)
+(* ------------------------------------------------------------------------- *)
+
+let dc_instrs k0 words =
+  let hyp0 = list_mk_comb(`ARM_CODE (code:num list)`,
+    [dc_n k0; mk_list(map mk_numeral words,`:num`)]) in
+  let cons = CONJUNCT2 ARM_CODE in
+  let rec go th = 
+    if is_const (rand (concl th)) then [] else
+    let th = GEN_REWRITE_RULE I [cons] th in
+    let lt,th = CONJ_PAIR th in
+    let el,th = CONJ_PAIR th in
+    let th = CONV_RULE (LAND_CONV NUM_ADD_CONV) th in
+    let dec = ARM_EVAL_CONV (mk_comb(`ARM_DECODE`,rand (concl el))) in
+    (lt,MATCH_MP (MATCH_MP (MATCH_MP INSTR_RULE lt) el) dec)::go th in
+  go (ASSUME hyp0);;
+
+(* ------------------------------------------------------------------------- *)
+(* Symbolic execution: theorems |- ARM_SIM code c b size fr X W d z cf where *)
+(* d = (k0 + i,l,A) is given and W is the result.                            *)
+(* ------------------------------------------------------------------------- *)
+
+let dc_w th = rand (rator (rator (rator (concl th))));;
+let dc_on_w conv =
+  CONV_RULE (RATOR_CONV (RATOR_CONV (RATOR_CONV (RAND_CONV conv))));;
+let dc_on_d conv = CONV_RULE (RATOR_CONV (RATOR_CONV (RAND_CONV conv)));;
+let dc_on_l conv = dc_on_d (RAND_CONV (LAND_CONV conv));;
+
+let rec dc_count v tm =
+  match tm with
+    Comb(f,x) -> dc_count v f + dc_count v x
+  | Abs(y,t) -> if y = v then 0 else dc_count v t
+  | _ -> if tm = v then 1 else 0;;
+
+(* the theorem for a variable v, used for the value x: a let if the result   *)
+(* mentions it more than once                                                *)
+
+let dc_bind v x th =
+  if v = x then th else
+  let w = dc_w th in
+  let th' = INST [x,v] th in
+  if dc_count v w <= 1 then th' else
+  dc_on_w (fun _ -> SYM (let_CONV (mk_let([v,x],w)))) th';;
+
+(* values that are filled in: at most one atom, or relative to b *)
+
+let dc_cheap v = is_var v || length (snd (dc_lin v)) <= 1 &&
+    not (exists (fun (a,_) -> not (is_var a)) (snd (dc_lin v))) ||
+  mem `b:num` (frees v);;
+
+let dc_reg r = mk_var("x" ^ string_of_int r,`:num`);;
+let dc_A = `A:num->num`;;
+
+let DC_CONDF = (CONJUNCTS o prove)
+ (`(!z cf. ARM_CONDF 0 z cf z) /\ (!z cf. ARM_CONDF 1 z cf (~z)) /\
+   (!z cf. ARM_CONDF 2 z cf cf) /\
+   (!z x y. ARM_CONDF 3 z (y <= x) (x < y)) /\
+   (!z cf. ARM_CONDF 3 z cf (~cf))`,
+  REWRITE_TAC[ARM_CONDF] THEN CONV_TAC NUM_REDUCE_CONV THEN
+  REWRITE_TAC[NOT_LE]);;
+
+let DC_COND_NOT = prove
+ (`!p x y:A. (if ~p then x else y) = (if p then y else x)`,
+  REPEAT GEN_TAC THEN COND_CASES_TAC THEN ASM_REWRITE_TAC[]);;
+
+let DC_COND_CONV =        (* conditions on numerals, negated conditions *)
+  let guard tm = let p,_ = dest_cond tm in
+    if frees p = [] then
+      (RATOR_CONV (RATOR_CONV (RAND_CONV NUM_REDUCE_CONV)) THENC
+       GEN_REWRITE_CONV I [COND_CLAUSES]) tm
+    else failwith "guard" in
+  TRY_CONV (guard ORELSEC REWR_CONV DC_COND_NOT);;
+
+(* the state after a loop: the registers it gives, and the old ones except  *)
+(* those in fr                                                               *)
+
+let DC_AFTER = prove
+ (`!k:num l1:(num#num)list A:num->num l2.
+     (FST (k,l1,A),APPEND (FST (SND (k,l1,A))) l2,SND (SND (k,l1,A))) =
+     (k,APPEND l1 l2,A)`,
+  REWRITE_TAC[]);;
+
+let DC_FILTER = (CONJUNCTS o prove)
+ (`(!fr. FILTER (\p:num#num. ~MEM (FST p) fr) [] = []) /\
+   (!fr r v t. MEM r fr ==> FILTER (\p:num#num. ~MEM (FST p) fr)
+      (CONS (r,v) t) = FILTER (\p. ~MEM (FST p) fr) t) /\
+   (!fr r v t. ~MEM r fr ==> FILTER (\p:num#num. ~MEM (FST p) fr)
+      (CONS (r,v) t) = CONS (r,v) (FILTER (\p. ~MEM (FST p) fr) t))`,
+  SIMP_TAC[FILTER]);;
+
+let dc_nmem =
+  let tab = Hashtbl.create 100 in
+  fun r fr -> try Hashtbl.find tab (r,fr) with Not_found ->
+    let th = EQT_ELIM (REWRITE_CONV[MEM; ARITH_EQ]
+               (mk_neg(list_mk_icomb "MEM" [r; fr]))) in
+    Hashtbl.add tab (r,fr) th; th;;
+
+let dc_filter fr l =
+  let rec go l =
+    if is_const l then SPEC fr (el 0 DC_FILTER) else
+    let p,t = dest_cons l in
+    let r,v = dest_pair p in
+    let th = go t in
+    if mem r (dest_list fr)
+    then TRANS (MATCH_MP (SPECL [fr; r; v; t] (el 1 DC_FILTER))
+                         (dc_mem r fr)) th
+    else let th1 = MP (SPECL [fr; r; v; t] (el 2 DC_FILTER))
+                      (dc_nmem r fr) in
+         TRANS th1 (AP_TERM (rator (rand (concl th1))) th) in
+  go l;;
+
+let rec dc_append tm =
+  (GEN_REWRITE_CONV I [CONJUNCT1 APPEND] ORELSEC
+   (GEN_REWRITE_CONV I [CONJUNCT2 APPEND] THENC RAND_CONV dc_append)) tm;;
+
+type dc_ctx =
+ {cname : string; fr : term; xt : term;
+  fin : int -> (int * term) list -> term -> term option;
+  joins : (int,thm) Hashtbl.t};;
+
+let dc_rules = map (fun th ->
+    let th = SPEC_ALL th in
+    let c = snd (splitlist dest_imp (concl th)) in
+    let _,args = strip_comb c in
+    list_mk_comb(`ARM_OP`,fst (chop_list 4 args)),th)
+  [OP_MOV; OP_ADDI; OP_SUBI; OP_SUBSI; OP_ADD; OP_SUB; OP_SUBS; OP_MOVZ;
+   OP_MOVK; OP_AND; OP_OR; OP_XOR; OP_ANDS; OP_ANDI; OP_ORI; OP_XORI;
+   OP_ANDSI; OP_SHL; OP_SHR; OP_MUL; OP_DIV; OP_LSL; OP_LSR];;
+
+(* |- ARM_OP i l z cf d v z' cf' for the instruction i, v simplified *)
+
+let dc_op itm l z cf =
+  let pat = list_mk_comb(`ARM_OP`,[itm; dc_ltm l; z; cf]) in
+  let th = tryfind (fun (p,th) ->
+    INSTANTIATE (term_match [] p pat) th) dc_rules in
+  let rec go th =
+    if not (is_imp (concl th)) then th else
+    let a = lhand (concl th) in
+    match strip_comb a with
+      Const("LOOK",_),[n;x;_] ->
+        let lk = dc_look l (dc_int n) in
+        let x' = lhand (rator (concl lk)) in
+        ignore x';
+        let v = rand (rator (concl lk)) in
+        go (MP (INST [v,x] th) lk)
+    | Const("=",_),[Comb(Comb(Const("+",_),r),x);_] when is_var x ->
+        let th = INST [dc_n (64 - dc_int r),x] th in
+        go (NMP th)
+    | _ -> go (MP th (dc_numth a)) in
+  let th = go th in
+  CONV_RULE (RATOR_CONV (RATOR_CONV (RAND_CONV DC_VAL_CONV))) th;;
+
+let decompile_full name size k0 words args =
+  let place = ASSUME (vsubst [size,`size:num`]
+                        `ARM_PLACE (code:num list) size c b`) in
+  let its = Array.of_list (dc_instrs k0 words) in
+  let n = Array.length its in
+  let lth i = fst its.(i) and ith i = snd its.(i) in
+  let itm i = rand (concl (ith i)) in
+  let ins = Array.init n (fun i ->
+    let f,a = strip_comb (itm i) in fst (dest_const f),a) in
+  let preds,live,consts,loops = dc_analyse ins args [0] in
+  let ret = index "BranchReg" (map fst (Array.to_list ins)) in
+  let defs l = sort (<) (setify (flat (map (fun i -> dc_def ins.(i)) l))) in
+  let kn i = dc_n (k0 + i) in
+  let next i = dc_numth (mk_eq(mk_binop `(+)` (kn i) `1`,kn (i + 1))) in
+  let cst st r = match st.(r) with
+      Cst x -> Some (mk_numeral x)
+    | Base x -> Some (if Num.eq_num x num_0 then `b:num`
+                      else list_mk_comb(dc_wadd,[`b:num`; mk_numeral x]))
+    | _ -> None in
+  (* the registers at i with the values st: constants, or variables *)
+  let entry st regs var =
+    map (fun r -> r,match cst st r with Some t -> t | None -> var r) regs in
+  let has_const st r = cst st r <> None in
+  let mem1 = MATCH_MP SIM_OP place and memb = MATCH_MP SIM_B place in
+  let bcond = MATCH_MP SIM_BCOND place in
+  let loads = map (fun th -> MATCH_MP th place) [SIM_LDR; SIM_LDRX]
+  and stores = map (fun th -> MATCH_MP th place) [SIM_STR; SIM_STRX] in
+  let loop_thms = Hashtbl.create 10 and defns = ref [] in
+  let define nm params rhs =
+    let v = mk_var(name ^ nm,itlist (mk_fun_ty o type_of) params
+                                    (type_of rhs)) in
+    let th = SPEC_ALL (new_definition
+               (mk_eq(list_mk_comb(v,params),rhs))) in
+    defns := th :: !defns; th in
+  let guard_conv i = if is_numeral i then
+      RATOR_CONV (RATOR_CONV (RAND_CONV NUM_REDUCE_CONV)) THENC
+      GEN_REWRITE_CONV I [COND_CLAUSES]
+    else ALL_CONV in
+  (* how many instructions to go: joins with few are copied *)
+  let small ctx i =
+    let rec go seen = function
+        [] -> length seen <= !dc_size
+      | j::t -> if mem j seen || ctx.fin j [] dc_A <> None ||
+                   ins.(j) = ins.(ret) && j = ret then go seen t
+                else if can (assoc j) loops then false
+                else go (j::seen) (dc_succs j ins.(j) @ t) in
+    go [] [i] in
+  let done_thm ctx i l tm z cf e =
+    let xe = dc_apply (mk_comb(ctx.xt,e)) in
+    let l' = lhand (rand (rand (concl xe))) in
+    let th = MATCH_MP SIM_DONE xe in
+    let th = MATCH_MP th (dc_sub l' (dc_ltm l)) in
+    let th = SPEC_ALL th in
+    let _,av = strip_comb (concl th) in
+    INST [`code:num list`,el 0 av; `c:num`,el 1 av; `b:num`,el 2 av;
+          size,el 3 av; ctx.fr,el 4 av; z,el 8 av; cf,el 9 av] th in
+  (* weaken a theorem for the values l' to l *)
+  let weaken l th =
+    let l' = lhand (rand (rand (rator (rator (concl th))))) in
+    if l' = dc_ltm l then th else
+    MATCH_MP (MATCH_MP SIM_WEAKEN (dc_sub l' (dc_ltm l))) th in
+  let rec exec ctx first i l am z cf =
+    let stop = if first then None else ctx.fin i l am in
+    match stop with
+      Some e -> done_thm ctx i l am z cf e
+    | None ->
+        if not first && can (assoc i) loops then call_loop ctx i l am z cf
+        else if not first && length preds.(i) > 1 && not (small ctx i)
+        then call_join ctx i l am z cf
+        else step ctx i l am z cf
+  and step ctx i l am z cf =
+    let c,a = ins.(i) in
+    let avoid = freesl (am :: z :: cf :: `b:num` :: map snd l) in
+    if c = "BranchImm" then
+      let j = i + dc_off (hd a) in
+      let th = MATCH_MP (MATCH_MP memb (ith i)) (lth j) in
+      MATCH_MP (NMP th)
+               (exec ctx false j l am z cf)
+    else if c = "BranchCond" then
+      let j = i + dc_off (hd a) in
+      let th = MATCH_MP (MATCH_MP bcond (ith i)) (lth j) in
+      let th = MATCH_MP (NMP th) (next i) in
+      let pat = list_mk_comb(`ARM_CONDF`,[el 1 a; z; cf]) in
+      let cth = tryfind (fun r -> PART_MATCH rator r pat) DC_CONDF in
+      let th = MATCH_MP (MATCH_MP th cth) (exec ctx false j l am z cf) in
+      dc_on_w DC_COND_CONV
+        (MATCH_MP th (exec ctx false (i + 1) l am z cf))
+    else if c = "LoadStore" || c = "LoadStoreReg" then
+      let isld = hd a = `T` in
+      let rn = dc_int (el 2 a) and rt = dc_int (el 3 a) in
+      let lk r = dc_look l r in
+      let value r = rand (rator (concl (lk r))) in
+      let rule = (if c = "LoadStore" then hd else last)
+                   (if isld then loads else stores) in
+      let th = MATCH_MP (MATCH_MP rule (ith i)) (lk rn) in
+      let sum,idx,th =
+        if c = "LoadStore" then
+          let off = el 1 a in
+          mk_binop `(+)` (value rn) off,
+          dc_index [value rn,1; off,1],
+          NMP
+        else
+          let rm = dc_int (el 1 a) in
+          mk_binop `(+)` (value rn) (mk_binop `( * )` (value rm) `8`),
+          dc_index [value rn,1; value rm,8],I in
+      let th0 = MATCH_MP (MATCH_MP rule (ith i)) (lk rn) in
+      let th0 = if c = "LoadStoreReg"
+                then MATCH_MP th0 (lk (dc_int (el 1 a))) else th0 in
+      let th0 = if isld then th0 else MATCH_MP th0 (lk rt) in
+      let th0 = SPEC_ALL (th (SPEC_ALL th0)) in
+      let th0 = MATCH_MP th0 (dc_addr sum idx) in
+      let th0 = MATCH_MP th0 (next i) in
+      let res =
+        if isld then
+          let v = variant avoid (dc_reg rt) in
+          let x = mk_comb(am,idx) in
+          let th0 = MATCH_MP th0 (dc_frame rt ctx.fr) in
+          let eq = dc_setr rt v l in
+          let rest = exec ctx false (i + 1) (dc_unl (rand (concl eq)))
+                          am z cf in
+          let rest = dc_bind v x rest in
+          let eq = INST [x,v] eq in
+          MATCH_MP th0 (dc_on_l (K (SYM eq)) rest)
+        else
+          let v = variant avoid dc_A in
+          let x = list_mk_comb(`UPD`,[am; idx; value rt]) in
+          MATCH_MP th0 (dc_bind v x (exec ctx false (i + 1) l v z cf)) in
+      dc_on_w (guard_conv idx) res
+    else
+      let op = dc_op (itm i) l z cf in
+      let av = snd (strip_comb (concl op)) in
+      let d = dc_int (el 4 av) and x = el 5 av in
+      let z' = el 6 av and cf' = el 7 av in
+      let v = if d = 31 || dc_cheap x then x
+              else variant avoid (dc_reg d) in
+      let th = MATCH_MP (MATCH_MP (MATCH_MP mem1 (ith i)) op) (next i) in
+      let th = MATCH_MP th (dc_frame d ctx.fr) in
+      let eq = dc_setr d v l in
+      let rest = dc_bind v x (exec ctx false (i + 1)
+                   (dc_unl (rand (concl eq))) am z' cf') in
+      let eq = if is_var v then INST [x,v] eq else eq in
+      MATCH_MP th (dc_on_l (K (SYM eq)) rest)
+  and call_join ctx i l am z cf =
+    let st = entry consts.(i) live.(i) dc_reg in
+    let jth = try Hashtbl.find ctx.joins i with Not_found ->
+      let zv = `z:bool` and cv = `cf:bool` in
+      let th = step ctx i st dc_A zv cv in
+      let w = dc_w th in
+      let ps = filter (fun v -> mem v (frees w))
+                 (dc_A :: `b:num` :: map dc_reg live.(i)) in
+      let d = define ("_" ^ string_of_int i) ps w in
+      let th = GENL [zv; cv] (dc_on_w (K (SYM d)) th) in
+      Hashtbl.add ctx.joins i th; th in
+    let th = INST ((am,dc_A) ::
+      mapfilter (fun (r,v) -> if is_var v && v = dc_reg r
+                              then assoc r l,v else fail ()) st) jth in
+    weaken l (SPECL [z; cf] th)
+  and call_loop ctx i l am z cf =
+    let lp = assoc i loops in
+    let inside = union lp.lregion lp.lstubs in
+    let ds = defs inside in
+    let writes = exists (fun j -> dc_store ins.(j)) inside in
+    let fr' = mk_list(map dc_n ds,`:num`) in
+    let hl = entry consts.(i) live.(i) dc_reg in
+    let vregs = filter (fun r -> mem r ds && not (has_const consts.(i) r))
+                  live.(i) in
+    let hvars = (if writes then [dc_A] else []) @ map dc_reg vregs in
+    if hvars = [] then failwith "decompile: a loop that changes nothing";
+    let descr vars k regs = mk_gabs(dc_varstruct vars,
+      mk_pair(kn k,mk_pair(dc_ltm regs,dc_A))) in
+    let h = descr hvars i hl in
+    let exits = map (fun (e,st) ->
+      let regs = filter (fun r -> mem r ds) live.(e) in
+      let xs = filter (not o has_const st) regs in
+      let vars = (if writes then [dc_A] else []) @ map dc_reg xs in
+      e,(xs,vars,entry st regs)) lp.lexits in
+    let y = dc_sumcase (map (fun (e,(_,vars,en)) -> descr vars e (en dc_reg))
+                            exits) in
+    let tys = map (fun (_,(_,vars,_)) -> type_of (dc_varstruct vars)) exits in
+    let ety = end_itlist (fun a b -> mk_type("sum",[a;b])) tys in
+    let vty = type_of (dc_tuple hvars) in
+    let lth = try Hashtbl.find loop_thms i with Not_found ->
+      let fin j l am =
+        let am' = if writes then [am] else [] in
+        let val_ r = try assoc r l with Failure _ -> dc_reg r in
+        if j = i then
+          Some (dc_inl (dc_tuple (am' @ map val_ vregs)) ety)
+        else match
+          (try Some (index j (map fst exits)) with Failure _ -> None) with
+          None -> None
+        | Some m ->
+            let xs,_,_ = assoc j exits in
+            Some (dc_inr (dc_inj tys m (dc_tuple (am' @ map val_ xs)))
+                         vty) in
+      let ctx' = {cname = name; fr = fr'; xt = dc_sumcase [h; y];
+                  fin = fin; joins = Hashtbl.create 5} in
+      let zv = `z:bool` and cv = `cf:bool` in
+      let th = step ctx' i hl dc_A zv cv in
+      let w = dc_w th in
+      let nm = "_" ^ string_of_int i in
+      let ps = filter (fun v -> mem v (frees w) && not (mem v hvars))
+                 (dc_A :: `b:num` :: map dc_reg live.(i)) in
+      let tup = dc_tuple hvars in
+      let body = define (nm ^ "_body") (ps @ [tup]) w in
+      let bodyc = rator (lhs (concl body)) in
+      let loopd = define nm ps (mk_icomb(`ITER:(V->(V+E)option)->V->(E)option`,
+                                        bodyc)) in
+      let th = dc_on_w (K (SYM body)) th in
+      let hd_eq = dc_apply (mk_comb(h,tup)) in
+      let th = GENL [zv; cv] (dc_on_d (K (SYM hd_eq)) th) in
+      let v = genvar vty in
+      let q = mk_abs(v,list_mk_forall([zv; cv],
+        list_mk_comb(fst (strip_comb (snd (strip_forall (concl th)))),
+          let av = snd (strip_comb (snd (strip_forall (concl th)))) in
+          let a1,a2 = chop_list 6 av in
+          a1 @ [mk_comb(bodyc,v); mk_comb(h,v); zv; cv]))) in
+      let th = dc_gen_tuple q hvars th in
+      let it = ISPECL [`code:num list`; `c:num`; `b:num`; size; fr'; y; h;
+                       bodyc] SIM_ITER in
+      let th = MP it th in
+      let th = SPEC tup th in
+      let th = CONV_RULE (BINDER_CONV (BINDER_CONV
+        (RATOR_CONV (RATOR_CONV (RAND_CONV (K hd_eq) THENC
+           RATOR_CONV (RAND_CONV (RATOR_CONV (K (SYM loopd))))))))) th in
+      Hashtbl.add loop_thms i th; th in
+    let inst_ = (am,dc_A) ::
+      mapfilter (fun (r,v) -> if is_var v && v = dc_reg r
+                              then assoc r l,v else fail ()) hl in
+    let lt = SPECL [z; cf] (INST inst_ lth) in
+    let l' = lhand (rand (rand (rator (rator (concl lt))))) in
+    let y = rand (rator (rator (rator (rator (concl lt))))) in
+    (* what comes after the loop *)
+    let kept = filter (fun (r,_) -> not (mem r ds)) l in
+    let zv = genvar `:bool` and cv = genvar `:bool` in
+    let filt = list_mk_icomb "FILTER"
+      [mk_abs(`p:num#num`,mk_neg(list_mk_icomb "MEM"
+         [`FST(p:num#num)`; fr'])); dc_ltm l] in
+    let after e =          (* the state description, e a term *)
+      let ye = mk_comb(y,e) in
+      mk_pair(mk_icomb(`FST:A#B->A`,ye),
+        mk_pair(list_mk_icomb "APPEND"
+                  [mk_icomb(`FST:A#B->A`,mk_icomb(`SND:A#B->B`,ye)); filt],
+                mk_icomb(`SND:A#B->B`,mk_icomb(`SND:A#B->B`,ye)))) in
+    let conts = map (fun (m,(e,(xs,vars,en))) ->
+      let avoid = ref (freesl (`b:num` :: (if writes then [] else [am]) @
+                               map snd kept)) in
+      let vars' = map (fun v -> let v' = variant !avoid v in
+                                avoid := v' :: !avoid; v') vars in
+      let u = genvar (el m tys) in
+      let tup = dc_tuple vars' in
+      let inj = dc_inj tys m in
+      let descr_of tup = (DEPTH_CONV (fun t ->
+          if is_comb t && rator t = y then dc_apply t
+          else failwith "") THENC GEN_REWRITE_CONV I [DC_AFTER] THENC
+        RAND_CONV (LAND_CONV (RAND_CONV (dc_filter fr' o rand) THENC
+                              dc_append))) (after (inj tup)) in
+      let _,la = dest_pair (rand (concl (descr_of tup))) in
+      let lnew,am' = dest_pair la in
+      let th = exec ctx false e (dc_unl lnew) am' zv cv in
+      let g = mk_gabs(dc_varstruct vars',dc_w th) in
+      (* new variables: the old values can mention the same names *)
+      let gvars = map (genvar o type_of) vars' in
+      let th = INST (zip gvars vars') th in
+      u,inj,gvars,descr_of (dc_tuple gvars),th,g) (zip (0--(length exits - 1)) exits) in
+    let g = dc_sumcase (map (fun (_,_,_,_,_,g) -> g) conts) in
+    let stmt e =
+      list_mk_forall([zv; cv],list_mk_comb(
+        inst [type_of (rand (rand (rator (rator (rator (concl lt)))))),`:Z`]
+          (let _,av = strip_comb (concl lt) in ignore av;
+           mk_mconst("ARM_SIM",
+             itlist (mk_fun_ty o type_of)
+               [`code:num list`; `c:num`; `b:num`; size; ctx.fr; ctx.xt;
+                mk_comb(g,e); after e; zv; cv] `:bool`)),
+        [`code:num list`; `c:num`; `b:num`; size; ctx.fr; ctx.xt;
+         mk_comb(g,e); after e; zv; cv])) in
+    let parts = map (fun (u,inj,vars',dth,th,_) ->
+      let ge = dc_apply (mk_comb(g,inj (dc_tuple vars'))) in
+      let th = dc_on_w (K (SYM ge)) (dc_on_d (K (SYM dth)) th) in
+      dc_gen_tuple (mk_abs(u,stmt (inj u))) vars' (GENL [zv; cv] th)) conts in
+    let rec join_sum inj tys parts =   (* !e. stmt (inj e) *)
+      match tys,parts with
+        [_],[p] -> p
+      | _::t,p::ps ->
+          let rty = end_itlist (fun a b -> mk_type("sum",[a;b])) t in
+          let lty = hd tys in
+          let q = join_sum (fun e -> inj (dc_inr e lty)) t ps in
+          let w = genvar (mk_type("sum",[lty;rty])) in
+          let pr = mk_abs(w,stmt (inj w)) in
+          let ind = ISPEC pr sum_INDUCT in
+          let ind = CONV_RULE (LAND_CONV (LAND_CONV (BINDER_CONV BETA_CONV)
+            THENC RAND_CONV (BINDER_CONV BETA_CONV))
+            THENC RAND_CONV (BINDER_CONV BETA_CONV)) ind in
+          MP ind (CONJ p q)
+      | _ -> failwith "join_sum" in
+    let all = join_sum I tys parts in
+    let cut = ISPECL [`code:num list`; `c:num`; `b:num`; size; ctx.fr; fr';
+      ctx.xt; y; dc_w lt; g; kn i; dc_ltm l; l'; am; z; cf] SIM_CUT in
+    let cut = MP (MP cut lt) (dc_sub l' (dc_ltm l)) in
+    MP (MP cut (dc_sub fr' ctx.fr)) all in
+  let l0 = map (fun r -> r,dc_reg r) args @ [9,`b:num`] in
+  let xt = mk_gabs(mk_pair(dc_A,dc_reg 0),
+    mk_pair(kn ret,mk_pair(dc_ltm [0,dc_reg 0],dc_A))) in
+  let fin i l am =
+    if i = ret then Some (mk_pair(am,try assoc 0 l with Failure _ -> dc_reg 0))
+    else None in
+  let ctx = {cname = name; fr = mk_list(map dc_n (defs (0--(n-1))),`:num`);
+             xt = xt; fin = fin; joins = Hashtbl.create 5} in
+  let th = exec ctx (can (assoc 0) loops && failwith "loop at entry") 0 l0
+             dc_A `z:bool` `cf:bool` in
+  let d = define "" (dc_A :: map dc_reg args) (dc_w th) in
+  dc_on_w (K (SYM d)) th,rev !defns;;
