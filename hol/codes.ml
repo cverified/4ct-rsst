@@ -1176,7 +1176,8 @@ let MARK_GEN = prove
  (`!r K L c f x M on neg w ST k I0 J S.
      0 < r /\ w < 3 EXP r /\ SCAN (DIG w) r = SOME (0,ST,k,I0,J) /\
      MS k I0 J S = M /\ (0 < k ==> 0 < w) /\
-     (DIG w (r - 1) = 2 <=> ?j s. ((j,r - 1),s) IN M) /\ (!c. c IN K ==> L (IDX r c)) /\ c IN RING_COLOURINGS r /\
+     (DIG w (r - 1) = 2 <=> ?j s. ((j,r - 1),s) IN M) /\
+     (!c. c IN K ==> L (IDX r c)) /\ c IN RING_COLOURINGS r /\
      CPERM f /\ COLOUR x /\ f x = BASE on /\ f (c (r - 1)) = &0 /\
      SIGNED_MATCHING r M /\ FITS r x c M /\
      (!c'. c' IN RING_COLOURINGS r /\ FITS r x c' M ==> c' IN K) /\
