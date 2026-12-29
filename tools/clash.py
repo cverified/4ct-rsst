@@ -8,7 +8,8 @@ HOL = os.path.expanduser('~/.opam/hol-light/lib/hol_light/')
 FILES = '''arm_rule arm_machine arm_tools reduce decomp_thms decomp program
   stillreal rsst codes verify rsst_good tables tabledata rsst_32 rsst_graph
   rsst_plane rsst_kempe rsst_surgery rsst_rigid rsst_project rsst_wrap
-  rsst_short rsst_birkhoff rsst_wheel rsst_outlet cartprog
+  rsst_short rsst_birkhoff rsst_wheel rsst_outlet rsst_place
+  cartprog
   rsst_main'''
 ML = r"^(?:let|and)\s+(?:rec\s+)?\(?\s*([A-Za-z_][\w']*)"
 DEFINE = (r"(?:new_definition|define|new_recursive_definition\s+\w+|"
