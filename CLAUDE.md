@@ -119,8 +119,11 @@ are left, remove REMARKS.md.
 - rsst/papers/rsst-reducibility-arxiv.pdf: arXiv:1401.6481.
 - rsst/papers/thomas-notices-1998.pdf: Notices AMS 45 (1998)
   848-859.
-- The discharging program (arXiv:1401.6485) runs in 1.5 s
-  total against 54 s for reduce.c, so it is not of interest.
+- rsst/discharge/: the discharging program (arXiv:1401.6485,
+  source and ancillary files: discharge.c/.pas/.tex, rules,
+  present7 ... present11).  It runs in 1.5 s total against
+  54 s for reduce.c, so it was not of interest for the ports;
+  its rules file is the data of (4.4) in hol/rsst.ml.
 
 # Facts about reduce.c
 
@@ -1089,3 +1092,44 @@ returns).
 - Pitfalls: MESON with many or arithmetic assumptions explodes (state
   small lemmas separately), NARITH_TAC passes only relations between
   numbers to ARITH_TAC, `I` and `T` are constants.
+
+## The skeleton of the RSST proof
+
+FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
+derived from statements of the paper that go through UNPROVED (mk_thm
+plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
+(2.1), (2.4), (2.5), (3.1), (3.2), (3.3), (3.4), (3.5), (4.4).  Proved:
+(3.6), (3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.
+Load rsst_main.ml in hol/ (22 s; the other files through needs).
+- hol/rsst.ml: the definitions, and the data read from
+  rsst/reduce/unavoidable.conf (GOOD, 633 configurations) and
+  rsst/discharge/rules (RULES, 67 = the 32 rules with mirror images, all
+  of value 1).  Graph = (vertices, adjacency, NEXT u v = the neighbour of
+  u after v); PLANE is Euler's formula; simple graphs (the paper allows
+  parallel edges).  APPEARS and PROJECTION allow both orientations.  A
+  configuration is given by the rows of its free completion.
+- hol/rsst_graph.ml: orbits, regions, triangles, counting, (4.2).
+- hol/rsst_good.ml: GOOD_FREE (the rows are free completions) and (3.6),
+  by evaluation in the logic, no ARM code.
+- hol/rsst_main.ml: the statements and the derivations.
+- Differences from the paper (my choices): (2.1) and (2.3) say that there
+  are at least 5 vertices (as printed (2.3) is false for the
+  triangulations with 3 and 4 vertices: no short circuits, no good
+  configuration); (4.4) speaks of the charge of a vertex in the
+  triangulation, not of cartwheels; (3.4) also says that the finite
+  regions of the rest are the regions of T in it.
+- tools/rssttest.py [SECONDS [SEED]] tests the definitions on random
+  triangulations: sum of the charges 120, a good configuration near every
+  vertex of positive charge, (3.3), (3.4), (3.6), and (3.1) by brute
+  force on 18 small near-triangulations.  Not tested: (2.1), (2.4),
+  (2.5), (3.5) and (3.2) (that is reduce.c).  Test a new unproved
+  statement when that is possible: a false one makes everything after it
+  worthless.
+- Pitfalls: {t | p} binds every variable that t and p share, also a
+  graph G: write {t | x | p}; type_invention_error := true in these files
+  turns that into an error.  T, o, inf, REST, I are constants.
+  FORALL_PAIR_THM splits a quantified graph: GEN_TAC first.  computeLib
+  takes about 50 us per step; one lemma instance per edge was 10 times
+  faster, with all quotations outside the functions.  Check that a file
+  loaded by asking for its last theorem in a fresh session: an old
+  version of a theorem in the session looks the same.

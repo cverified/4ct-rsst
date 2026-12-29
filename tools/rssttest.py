@@ -2,11 +2,11 @@
 """Tests the definitions of hol/rsst.ml (as far as they can be executed) on
 random internally 6-connected triangulations: the charges have sum 120, near a
 vertex of positive charge a good configuration appears, and the projection
-of its free completion is as in (3.3) and (3.4).
+of its free completion is as in (3.3) and (3.4); (3.1) on small examples.
 
   rssttest.py [SECONDS [SEED]]"""
 
-import collections, random, sys, time
+import collections, itertools, random, sys, time
 from rsstdata import configurations, rules
 
 def icosahedron(k):
@@ -204,11 +204,88 @@ def check_projection(rows, conf, f):
              (set(ring), {(b, a) for a, b in ring})]
   assert len(outer) == 1 and len(outer[0]) == r
   o = outer[0]
+  assert {tri(t) for t in hreg if t is not o} == \
+         {t for t in treg if not any(d & deleted for d in t)}
   walk = ring if ring[0] in o and ring[1] in o and \
     o[(o.index(ring[0]) + 1) % r] == ring[1] else \
     [(b, a) for a, b in reversed(ring)]
   k = o.index(walk[0])
   assert o[k:] + o[:k] == walk
+
+def tricolourings(rows, out):
+  """All tri-colourings of the near-triangulation, as maps on the darts."""
+  edges = [(u, v) for u in rows for v in rows[u] if u < v]
+  tris = [o for o in regions(rows) if o is not out and set(o) != set(out)]
+  assert all(len(o) == 3 for o in tris)
+  by = collections.defaultdict(list)
+  key = lambda d: (min(d), max(d))
+  for o in tris:
+    for d in o:
+      by[key(d)].append([key(x) for x in o if key(x) != key(d)])
+  k = {}
+  def go(i):
+    if i == len(edges):
+      yield dict(k)
+      return
+    e = edges[i]
+    for c in (-1, 0, 1):
+      if all(k.get(x) != c for t in by[e] for x in t):
+        k[e] = c
+        yield from go(i + 1)
+        del k[e]
+  yield from go(0)
+
+def matchings(es):
+  """The non-crossing perfect matchings of the list es."""
+  if not es:
+    yield []
+  for j in range(1, len(es), 2):
+    for a in matchings(es[1:j]):
+      for b in matchings(es[j + 1:]):
+        yield [(es[0], es[j])] + a + b
+
+def check_consistent(rows, start):
+  """(3.1) for the near-triangulation with infinite region at the dart
+  start; returns the ring size and the number of lifts."""
+  out = [o for o in regions(rows) if start in o][0]
+  r, key = len(out), lambda d: (min(d), max(d))
+  lifts = {tuple(k[key(d)] for d in out) for k in tricolourings(rows, out)}
+  assert lifts
+  for c in lifts:
+    for x in (-1, 0, 1):
+      y, z = [w for w in (-1, 0, 1) if w != x]
+      on = [i for i in range(r) if c[i] != x]
+      def closed(m):
+        for signs in itertools.product((y, z), repeat=len(m)):
+          d = [x] * r
+          for (i, j), s in zip(m, signs):
+            d[i] = s
+            d[j] = s if c[i] == c[j] else y + z - s
+          if tuple(d) not in lifts:
+            return False
+        return True
+      assert any(closed(m) for m in matchings(on)), (rows, c, x)
+  return r, len(lifts)
+
+def check_small():
+  small = [({0: [1], 1: [0]}, (0, 1)),
+           ({0: [1], 1: [0, 2], 2: [1, 3], 3: [2]}, (0, 1)),
+           ({0: [1, 2, 3], 1: [0], 2: [0], 3: [0]}, (0, 1)),
+           ({0: [1, 2], 1: [2, 0], 2: [0, 1]}, (0, 1)),
+           ({0: [1, 2, 3], 1: [2, 0], 2: [0, 1], 3: [0]}, (0, 3)),
+           ({0: [1, 2, 3, 4], 1: [2, 0], 2: [0, 1], 3: [4, 0], 4: [0, 3]},
+            (1, 0))]
+  res = []
+  for rows, start in small:
+    assert plane(rows) and components(rows, rows) == 1
+    if any(start in o and len(o) == 3 for o in regions(rows)) and \
+       len(rows) > 3:
+      start = start[::-1]
+    res.append(check_consistent(rows, start))
+  confs = sorted(configurations(), key=lambda c: (c[1], len(c[3])))
+  for _, r, _, cr in confs[:12]:
+    res.append(check_consistent({i + 1: w for i, w in enumerate(cr)}, (1, 2)))
+  return res
 
 def check_contract(r, x, s, reg):
   """The ring is an induced circuit on the infinite region; the contract
@@ -233,6 +310,7 @@ def check_contract(r, x, s, reg):
 def main():
   secs = float(sys.argv[1]) if len(sys.argv) > 1 else 40
   random.seed(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+  print('(3.1), ring sizes and numbers of lifts:', check_small())
   confs, rls = configurations(), rules()
   for _, r, x, cr in confs:
     s = {i + 1: row for i, row in enumerate(cr)}
