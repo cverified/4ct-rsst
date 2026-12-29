@@ -1094,7 +1094,8 @@ let FANNED_REACH = prove
 
 let PLACED_1 = prove
  (`!n K i. SPAN n i ==> PLACED n K (5 * n) /\ PLACED n K i /\
-                        PLACED n K (BEFORE n i) /\ PLACED n K (n + BEFORE n i)`,
+                        PLACED n K (BEFORE n i) /\
+                        PLACED n K (n + BEFORE n i)`,
   REPEAT GEN_TAC THEN DISCH_TAC THEN REWRITE_TAC[PLACED] THEN
   CONJ_TAC THENL
    [DISJ2_TAC THEN DISJ1_TAC THEN ASM_MESON_TAC[]; ALL_TAC] THEN
@@ -1232,7 +1233,8 @@ let FITTING = prove
      ==> SLOTS_HOLD G (o' = 0) (\s. PV G w v n (B (204100 + s)))
            (dx,dy,tris,pairs)`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[SLOTS_HOLD] THEN
-  SUBGOAL_THEN `5 <= n` ASSUME_TAC THENL [ASM_MESON_TAC[WHEEL_AT]; ALL_TAC] THEN
+  SUBGOAL_THEN `5 <= n` ASSUME_TAC THENL
+   [ASM_MESON_TAC[WHEEL_AT]; ALL_TAC] THEN
   SUBGOAL_THEN `ROTATION (G:(A->bool)#(A->A->bool)#(A->A->A)) /\ ADJ G w v`
   STRIP_ASSUME_TAC THENL
    [ASM_MESON_TAC[WHEEL_AT; TIGHT_ROTATION]; ALL_TAC] THEN
@@ -1253,7 +1255,8 @@ let FITTING = prove
   CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
   CONJ_TAC THENL
    [X_GEN_TAC `t:num` THEN DISCH_TAC THEN
-    SUBGOAL_THEN `TRI_FIT (LISTED n K) K o' (\s. B (204100 + s)) t` MP_TAC THENL
+    SUBGOAL_THEN `TRI_FIT (LISTED n K) K o' (\s. B (204100 + s)) t`
+    MP_TAC THENL
      [ASM_SIMP_TAC[]; REWRITE_TAC[TRI_FIT]] THEN
     STRIP_TAC THEN CONJ_TAC THENL
      [FIRST_X_ASSUM(MP_TAC o check (is_cond o concl)) THEN
