@@ -464,7 +464,7 @@ let dc_instrs k0 words =
   let hyp0 = list_mk_comb(`ARM_CODE (code:num list)`,
     [dc_n k0; mk_list(map mk_numeral words,`:num`)]) in
   let cons = CONJUNCT2 ARM_CODE in
-  let rec go th = 
+  let rec go th =
     if is_const (rand (concl th)) then [] else
     let th = GEN_REWRITE_RULE I [cons] th in
     let lt,th = CONJ_PAIR th in
@@ -598,8 +598,6 @@ let dc_op itm l z cf =
     match strip_comb a with
       Const("LOOK",_),[n;x;_] ->
         let lk = dc_look l (dc_int n) in
-        let x' = lhand (rator (concl lk)) in
-        ignore x';
         let v = rand (rator (concl lk)) in
         go (MP (INST [v,x] th) lk)
     | Const("=",_),[Comb(Comb(Const("+",_),r),x);_] when is_var x ->
@@ -609,7 +607,20 @@ let dc_op itm l z cf =
   let th = go th in
   CONV_RULE (RATOR_CONV (RATOR_CONV (RAND_CONV DC_VAL_CONV))) th;;
 
-let decompile_full name size k0 words args =
+(* a definition, or the same one from before *)
+
+let dc_definition eq =
+  try new_definition eq with Failure _ ->
+  let v,ps = strip_comb (lhs eq) in
+  let c = mk_const(name_of v,[]) in
+  let eq' = subst [c,v] eq in
+  find (fun th -> aconv (concl (SPEC_ALL th)) eq') !the_definitions;;
+
+(* decompile name size k0 words args: the theorem for the function with the  *)
+(* given words at instruction k0 and the registers args as arguments, and    *)
+(* the definitions, inner ones first; size is the memory size (a numeral)    *)
+
+let decompile name size k0 words args =
   let place = ASSUME (vsubst [size,`size:num`]
                         `ARM_PLACE (code:num list) size c b`) in
   let its = Array.of_list (dc_instrs k0 words) in
@@ -640,8 +651,8 @@ let decompile_full name size k0 words args =
   let define nm params rhs =
     let v = mk_var(name ^ nm,itlist (mk_fun_ty o type_of) params
                                     (type_of rhs)) in
-    let th = SPEC_ALL (new_definition
-               (mk_eq(list_mk_comb(v,params),rhs))) in
+    let eq = mk_eq(list_mk_comb(v,params),rhs) in
+    let th = SPEC_ALL (dc_definition eq) in
     defns := th :: !defns; th in
   let guard_conv i = if is_numeral i then
       RATOR_CONV (RATOR_CONV (RAND_CONV NUM_REDUCE_CONV)) THENC
@@ -703,8 +714,7 @@ let decompile_full name size k0 words args =
       let value r = rand (rator (concl (lk r))) in
       let rule = (if c = "LoadStore" then hd else last)
                    (if isld then loads else stores) in
-      let th = MATCH_MP (MATCH_MP rule (ith i)) (lk rn) in
-      let sum,idx,th =
+      let sum,idx,bound =
         if c = "LoadStore" then
           let off = el 1 a in
           mk_binop `(+)` (value rn) off,
@@ -718,7 +728,7 @@ let decompile_full name size k0 words args =
       let th0 = if c = "LoadStoreReg"
                 then MATCH_MP th0 (lk (dc_int (el 1 a))) else th0 in
       let th0 = if isld then th0 else MATCH_MP th0 (lk rt) in
-      let th0 = SPEC_ALL (th (SPEC_ALL th0)) in
+      let th0 = SPEC_ALL (bound (SPEC_ALL th0)) in
       let th0 = MATCH_MP th0 (dc_addr sum idx) in
       let th0 = MATCH_MP th0 (next i) in
       let res =
@@ -872,16 +882,15 @@ let decompile_full name size k0 words args =
       (* new variables: the old values can mention the same names *)
       let gvars = map (genvar o type_of) vars' in
       let th = INST (zip gvars vars') th in
-      u,inj,gvars,descr_of (dc_tuple gvars),th,g) (zip (0--(length exits - 1)) exits) in
+      u,inj,gvars,descr_of (dc_tuple gvars),th,g)
+      (zip (0--(length exits - 1)) exits) in
     let g = dc_sumcase (map (fun (_,_,_,_,_,g) -> g) conts) in
     let stmt e =
       list_mk_forall([zv; cv],list_mk_comb(
-        inst [type_of (rand (rand (rator (rator (rator (concl lt)))))),`:Z`]
-          (let _,av = strip_comb (concl lt) in ignore av;
-           mk_mconst("ARM_SIM",
-             itlist (mk_fun_ty o type_of)
-               [`code:num list`; `c:num`; `b:num`; size; ctx.fr; ctx.xt;
-                mk_comb(g,e); after e; zv; cv] `:bool`)),
+        inst [fst (dest_fun_ty (type_of ctx.xt)),`:Z`]
+          `ARM_SIM:num list->num->num->num->num list->
+                   (Z->num#(num#num)list#(num->num))->(Z)option->
+                   num#(num#num)list#(num->num)->bool->bool->bool`,
         [`code:num list`; `c:num`; `b:num`; size; ctx.fr; ctx.xt;
          mk_comb(g,e); after e; zv; cv])) in
     let parts = map (fun (u,inj,vars',dth,th,_) ->
@@ -916,7 +925,7 @@ let decompile_full name size k0 words args =
     else None in
   let ctx = {cname = name; fr = mk_list(map dc_n (defs (0--(n-1))),`:num`);
              xt = xt; fin = fin; joins = Hashtbl.create 5} in
-  let th = exec ctx (can (assoc 0) loops && failwith "loop at entry") 0 l0
-             dc_A `z:bool` `cf:bool` in
+  if can (assoc 0) loops then failwith "decompile: loop at the entry";
+  let th = exec ctx true 0 l0 dc_A `z:bool` `cf:bool` in
   let d = define "" (dc_A :: map dc_reg args) (dc_w th) in
   dc_on_w (K (SYM d)) th,rev !defns;;

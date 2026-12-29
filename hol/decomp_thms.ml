@@ -557,7 +557,8 @@ let OP_LSR = prove
 
 let BRANCH_PC = prove
  (`!code size c b k k' off. ARM_PLACE code size c b /\
-     k < LENGTH(code:num list) /\ k' < LENGTH code /\ off < 18446744073709551616 /\
+     k < LENGTH(code:num list) /\ k' < LENGTH code /\
+     off < 18446744073709551616 /\
      (4 * k + off = 4 * k' \/ 4 * k + off = 4 * k' + 18446744073709551616)
      ==> ARM_ADD (c + 4 * k) off = c + 4 * k'`,
   REPEAT GEN_TAC THEN REWRITE_TAC[arm_def "ARM_PLACE"; arm_def "ARM_ADD"] THEN
