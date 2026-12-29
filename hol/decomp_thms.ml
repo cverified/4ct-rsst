@@ -557,7 +557,7 @@ let OP_LSR = prove
 
 let BRANCH_PC = prove
  (`!code size c b k k' off. ARM_PLACE code size c b /\
-     k < LENGTH(code:num list) /\ k' < LENGTH code /\
+     k < LENGTH(code:num list) /\ k' <= LENGTH code /\
      off < 18446744073709551616 /\
      (4 * k + off = 4 * k' \/ 4 * k + off = 4 * k' + 18446744073709551616)
      ==> ARM_ADD (c + 4 * k) off = c + 4 * k'`,
@@ -583,7 +583,30 @@ let SIM_B = prove
   REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_PC"; arm_def "ARM_GOTO"] THEN
   MP_TAC(SPECL [`code:num list`; `size:num`; `c:num`; `b:num`; `k:num`;
                 `k':num`; `off:num`] BRANCH_PC) THEN
-  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR]; DISCH_THEN SUBST1_TAC] THEN
+  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
+  ASM_MESON_TAC[]);;
+
+(* the same to the end of the code: the machine halts there *)
+
+let SIM_BEND = prove
+ (`!code c b size fr (X:E->num#(num#num)list#(num->num)) W k l A z cf k' off.
+     ARM_PLACE code size c b
+     ==> ARM_INSTR code k (BranchImm off)
+     ==> k' <= LENGTH code
+     ==> off < 18446744073709551616 /\
+         (4 * k + off = 4 * k' \/
+          4 * k + off = 4 * k' + 18446744073709551616)
+     ==> ARM_SIM code c b size fr X W (k',l,A) z cf
+     ==> ARM_SIM code c b size fr X W (k,l,A) z cf`,
+  REPEAT GEN_TAC THEN REPEAT DISCH_TAC THEN MATCH_MP_TAC SIM_STEP THEN
+  MAP_EVERY EXISTS_TAC [`BranchImm off`; `k':num`; `l:(num#num)list`;
+                        `A:num->num`; `z:bool`; `cf:bool`] THEN
+  ASM_REWRITE_TAC[] THEN REPEAT STRIP_TAC THEN
+  MAP_EVERY EXISTS_TAC [`R:num->num`; `m:num->num`] THEN
+  REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_PC"; arm_def "ARM_GOTO"] THEN
+  MP_TAC(SPECL [`code:num list`; `size:num`; `c:num`; `b:num`; `k:num`;
+                `k':num`; `off:num`] BRANCH_PC) THEN
+  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
   ASM_MESON_TAC[]);;
 
 (* the condition g of a conditional branch, from the flags *)
@@ -624,7 +647,7 @@ let SIM_BCOND = prove
   AP_THM_TAC THEN AP_THM_TAC THEN AP_THM_TAC THEN AP_THM_TAC THEN
   AP_TERM_TAC THENL
    [MATCH_MP_TAC BRANCH_PC; MATCH_MP_TAC PC_NEXT] THEN
-  ASM_MESON_TAC[ARM_INSTR]);;
+  ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]);;
 
 
 (* writing v to register d in a state with the values l *)
@@ -1100,3 +1123,74 @@ let CONG_NUM = prove
   REPEAT(POP_ASSUM MP_TAC) THEN
   SPEC_TAC(`&18446744073709551616:int`,`w:int`) THEN
   CONV_TAC INTEGER_RULE);;
+
+(* ------------------------------------------------------------------------- *)
+(* Calls.  The address of instruction k' is c + 4 * k'; adr puts it in a     *)
+(* register and br goes to it.  A register that is loaded back from the      *)
+(* stack is known to have its old value v if the memory still has it; the    *)
+(* function then has a test for that.                                        *)
+(* ------------------------------------------------------------------------- *)
+
+let SIM_ADR = prove
+ (`!code c b size fr (X:E->num#(num#num)list#(num->num)) W k l A z cf off d
+    k' k''.
+     ARM_PLACE code size c b
+     ==> ARM_INSTR code k (Address off d)
+     ==> k' < LENGTH code
+     ==> off < 18446744073709551616 /\
+         (4 * k + off = 4 * k' \/
+          4 * k + off = 4 * k' + 18446744073709551616)
+     ==> k + 1 = k''
+     ==> (~(d = 31) ==> MEM d fr)
+     ==> ARM_SIM code c b size fr X W (k'',SETR d (c + 4 * k') l,A) z cf
+     ==> ARM_SIM code c b size fr X W (k,l,A) z cf`,
+  REPEAT GEN_TAC THEN REPEAT DISCH_TAC THEN MATCH_MP_TAC SIM_WRITE THEN
+  MAP_EVERY EXISTS_TAC [`Address off d`; `k'':num`; `d:num`; `c + 4 * k'`;
+                        `z:bool`; `cf:bool`] THEN
+  REPLICATE_TAC 4 (CONJ_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC]) THEN
+  CONJ_TAC THENL [ALL_TAC; ASM_REWRITE_TAC[]] THEN
+  REPEAT GEN_TAC THEN DISCH_THEN(K ALL_TAC) THEN
+  MP_TAC(SPECL [`code:num list`; `size:num`; `c:num`; `b:num`; `k:num`;
+                `k':num`; `off:num`] BRANCH_PC) THEN
+  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_TAC] THEN
+  CONJ_TAC THENL
+   [UNDISCH_TAC `ARM_PLACE code size c b` THEN
+    UNDISCH_TAC `k' < LENGTH(code:num list)` THEN
+    REWRITE_TAC[arm_def "ARM_PLACE"] THEN ARITH_TAC;
+    ASM_REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_PC"]]);;
+
+let SIM_RET = prove
+ (`!code c b size fr (X:E->num#(num#num)list#(num->num)) W k l A z cf n k'.
+     ARM_INSTR code k (BranchReg n)
+     ==> LOOK n (c + 4 * k') l
+     ==> ARM_SIM code c b size fr X W (k',l,A) z cf
+     ==> ARM_SIM code c b size fr X W (k,l,A) z cf`,
+  REPEAT GEN_TAC THEN REPEAT DISCH_TAC THEN MATCH_MP_TAC SIM_STEP THEN
+  MAP_EVERY EXISTS_TAC [`BranchReg n`; `k':num`; `l:(num#num)list`;
+                        `A:num->num`; `z:bool`; `cf:bool`] THEN
+  ASM_REWRITE_TAC[] THEN REPEAT STRIP_TAC THEN
+  MAP_EVERY EXISTS_TAC [`R:num->num`; `m:num->num`] THEN
+  REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_GOTO"] THEN
+  MP_TAC(SPECL [`l:(num#num)list`; `n:num`; `c + 4 * k'`; `R:num->num`;
+                `z:bool`; `cf:bool`; `m:num->num`; `c + 4 * k`] AT_LOOK) THEN
+  ANTS_TAC THENL [ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  DISCH_THEN(SUBST1_TAC o CONJUNCT1) THEN ASM_MESON_TAC[]);;
+
+let SIM_TEST = prove
+ (`!code c b size fr (X:E->num#(num#num)list#(num->num)) W d z cf g.
+     (g ==> ARM_SIM code c b size fr X W d z cf)
+     ==> ARM_SIM code c b size fr X (if g then W else NONE) d z cf`,
+  REPEAT GEN_TAC THEN COND_CASES_TAC THEN ASM_REWRITE_TAC[] THEN
+  REWRITE_TAC[ARM_SIM; distinctness "option"]);;
+
+(* the check for stack overflow: addresses in the memory *)
+
+let PLACE_LE = prove
+ (`!code size c b m n. ARM_PLACE code size c b
+     ==> m <= 8 * size /\ n <= 8 * size
+     ==> (WADD b m <= WADD b n <=> m <= n)`,
+  REWRITE_TAC[arm_def "ARM_PLACE"] THEN REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `WADD b m = b + m /\ WADD b n = b + n`
+   (fun th -> REWRITE_TAC[th; LE_ADD_LCANCEL]) THEN
+  REWRITE_TAC[WADD] THEN CONJ_TAC THEN MATCH_MP_TAC MOD_LT THEN
+  ASM_ARITH_TAC);;

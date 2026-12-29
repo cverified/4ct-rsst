@@ -29,6 +29,7 @@
 
 needs "decomp_thms.ml";;
 
+let dc_trace = ref false;;  (* print the instructions *)
 let dc_size = ref 12;;    (* joins with at most this many instructions to go
                              are copied instead of made into a function *)
 
@@ -40,6 +41,11 @@ let dc_int t = dest_small_numeral t;;
 let dc_two64 = Num.power_num (Num.num_of_int 2) (Num.num_of_int 64);;
 let dc_mod x = Num.mod_num x dc_two64;;
 
+(* functions that can be called: the entry, the theorem of decompile, the     *)
+(* argument registers and the registers that change                          *)
+
+let dc_callees = ref ([]:(int * (thm * int list * int list)) list);;
+
 let dc_uses (c,a) = filter ((<>) 31) (match c,a with
     "MoveWide",[opc;_;_;d] -> if dc_int opc = 3 then [dc_int d] else []
   | "AddSubImm",[_;_;_;n;_] -> [dc_int n]
@@ -49,7 +55,10 @@ let dc_uses (c,a) = filter ((<>) 31) (match c,a with
   | "ShiftReg",[_;m;n;_] -> [dc_int m; dc_int n]
   | ("Multiply" | "Division"),[m;n;_] -> [dc_int m; dc_int n]
   | "Bitfield",[_;_;_;n;_] -> [dc_int n]
-  | ("BranchCond" | "BranchImm" | "BranchReg"),_ -> []
+  | "BranchReg",[n] -> [dc_int n]
+  | "Call",[k] -> let _,args,fr = assoc (dc_int k) !dc_callees in
+      9 :: 30 :: args @ (if mem 10 fr then [10] else [])
+  | ("BranchCond" | "BranchImm" | "Never" | "Halt" | "Address"),_ -> []
   | "LoadStore",[ld;_;n;t] ->
       dc_int n :: (if ld = `T` then [] else [dc_int t])
   | "LoadStoreReg",[ld;m;n;t] ->
@@ -57,12 +66,14 @@ let dc_uses (c,a) = filter ((<>) 31) (match c,a with
   | _ -> failwith ("decompile: not supported: " ^ c));;
 
 let dc_def (c,a) = match c,a with
-    ("BranchCond" | "BranchImm" | "BranchReg"),_ -> []
+    ("BranchCond" | "BranchImm" | "BranchReg" | "Never" | "Halt"),_ -> []
+  | "Call",[k] -> let _,_,fr = assoc (dc_int k) !dc_callees in
+      filter ((<>) 10) fr
   | ("LoadStore" | "LoadStoreReg"),ld::_ when ld = `F` -> []
   | _ -> filter ((<>) 31) [dc_int (last a)];;
 
 let dc_store (c,a) =
-  mem c ["LoadStore"; "LoadStoreReg"] && hd a = `F`;;
+  c = "Call" || mem c ["LoadStore"; "LoadStoreReg"] && hd a = `F`;;
 
 (* a (sign-extended) branch offset in instructions *)
 
@@ -73,7 +84,7 @@ let dc_off t =
   Num.int_of_num (Num.div_num y (Num.num_of_int 4));;
 
 let dc_succs i (c,a) = match c with
-    "BranchReg" -> []
+    "BranchReg" | "Halt" -> []
   | "BranchImm" -> [i + dc_off (hd a)]
   | "BranchCond" -> [i + dc_off (hd a); i + 1]
   | _ -> [i + 1];;
@@ -87,7 +98,19 @@ type dc_val = Bot | Cst of Num.num | Base of Num.num | Top;;
 let dc_meet x y =
   if x = Bot then y else if y = Bot || x = y then x else Top;;
 
-let dc_eval st (c,a) =
+(* the frame of a function is at a fixed place: the slots of the frame are   *)
+(* numbered from 32 on, after the registers                                  *)
+
+let dc_slots = 40;;
+
+let dc_slot frame (c,a) =
+  match c,a with
+    "LoadStore",[_;off;n;_] when dc_int n = 10 && frame <> None ->
+      let j = dc_int off / 8 in
+      if j < dc_slots then Some (32 + j) else None
+  | _ -> None;;
+
+let dc_eval frame st (c,a) =
   let get t = let r = dc_int t in if r = 31 then Cst num_0 else st.(r) in
   let add x y = match x,y with
       Cst m,Cst n -> Cst (dc_mod (Num.add_num m n))
@@ -106,11 +129,21 @@ let dc_eval st (c,a) =
          | _ -> Top)
     | "AddSubImm",[sub;_;imm;n;_] when sub = `F` ->
         add (get n) (Cst (dest_numeral imm))
+    | "AddSubImm",[sub;_;imm;n;_] ->
+        (match get n with
+           Base x when Num.ge_num x (dest_numeral imm) ->
+             Base (Num.sub_num x (dest_numeral imm))
+         | Bot -> Bot
+         | _ -> Top)
     | "AddSubReg",[sub;_;m;n;_] when sub = `F` -> add (get n) (get m)
     | "LogicReg",[opc;m;n;_] when dc_int opc = 1 && dc_int n = 31 -> get m
     | _ -> Top in
   let st' = Array.copy st in
-  do_list (fun d -> st'.(d) <- v) (dc_def (c,a)); st';;
+  (match dc_slot frame (c,a) with
+     Some j when dc_def (c,a) = [] -> st'.(j) <- get (last a)
+   | Some j -> st'.(dc_int (last a)) <- st.(j)
+   | None -> do_list (fun d -> st'.(d) <- v) (dc_def (c,a)));
+  st';;
 
 type dc_loop =
  {lhead : int; lregion : int list; lstubs : int list;
@@ -123,7 +156,7 @@ type dc_code =
   preds : int list array; live : int list array;
   consts : dc_val array array; loops : (int * dc_loop) list};;
 
-let dc_analyse ins args results =
+let dc_analyse ins frame results =
   let n = Array.length ins in
   let succs = Array.mapi dc_succs ins in
   Array.iter (do_list (fun j ->
@@ -137,22 +170,25 @@ let dc_analyse ins args results =
   while !changed do
     changed := false;
     for i = n - 1 downto 0 do
-      let out = if fst ins.(i) = "BranchReg" then results
+      let out = if succs.(i) = [] then results
                 else unions (map (fun j -> live.(j)) succs.(i)) in
       let l = sort (<) (union (setify (dc_uses ins.(i)))
                          (subtract out (dc_def ins.(i)))) in
       if l <> live.(i) then (live.(i) <- l; changed := true)
     done
   done;
-  let consts = Array.make_matrix n 31 Bot in
-  for r = 0 to 30 do consts.(0).(r) <- Top done;
+  let nst = 32 + dc_slots in
+  let consts = Array.make_matrix n nst Bot in
+  for r = 0 to nst - 1 do consts.(0).(r) <- Top done;
   consts.(0).(9) <- Base num_0;
+  (match frame with
+     Some x -> consts.(0).(10) <- Base x | None -> ());
   changed := true;
   while !changed do
     changed := false;
     for i = 0 to n - 1 do
       if exists ((<>) Bot) (Array.to_list consts.(i)) then
-      let st = dc_eval consts.(i) ins.(i) in
+      let st = dc_eval frame consts.(i) ins.(i) in
       do_list (fun j ->
         let m = Array.map2 dc_meet consts.(j) st in
         if m <> consts.(j) then (consts.(j) <- m; changed := true)) succs.(i)
@@ -172,9 +208,10 @@ let dc_analyse ins args results =
     go [h] (map fst (filter (fun (_,h') -> h' = h) !back)) in
   (* a way out that only returns: up to 4 instructions without branches *)
   let rec stub m i =
-    if fst ins.(i) = "BranchReg" then Some ([],i) else
+    if succs.(i) = [] then Some ([],i) else
     if m = 0 || length succs.(i) <> 1 ||
-       mem (fst ins.(i)) ["LoadStore"; "LoadStoreReg"] then None else
+       mem (fst ins.(i)) ["LoadStore"; "LoadStoreReg"; "Call"]
+    then None else
     match stub (m - 1) (hd succs.(i)) with
       Some (l,e) -> Some (i::l,e) | None -> None in
   let loop h =
@@ -186,8 +223,8 @@ let dc_analyse ins args results =
     let inside = union reg stubs in
     let exits = setify (map snd ways) in
     let consts_at e = List.fold_left (fun st p ->
-        Array.map2 dc_meet st (dc_eval consts.(p) ins.(p)))
-      (Array.make 31 Bot) (intersect preds.(e) inside) in
+        Array.map2 dc_meet st (dc_eval frame consts.(p) ins.(p)))
+      (Array.make nst Bot) (intersect preds.(e) inside) in
     {lhead = h; lregion = sort (<) reg; lstubs = sort (<) stubs;
      lexits = map (fun e -> e,consts_at e) exits} in
   let heads = setify (map snd !back) in
@@ -203,7 +240,8 @@ let dc_ltm l =
 let dc_unl t = map (fun p -> let r,v = dest_pair p in dc_int r,v)
   (dest_list t);;
 
-let dc_numth tm = EQT_ELIM (NUM_REDUCE_CONV tm);;
+let dc_numth tm = try EQT_ELIM (NUM_REDUCE_CONV tm) with Failure _ ->
+  failwith ("decompile: not true: " ^ string_of_term tm);;
 let NMP th =              (* discharge an antecedent about numerals *)
   let th = SPEC_ALL th in MP th (dc_numth (lhand (concl th)));;
 
@@ -270,6 +308,19 @@ let dc_setr =
 
 (* simplify a new value: constants, and x + m + n *)
 
+let dc_wadd = `WADD` and dc_wsub = `WSUB` and dc_wmul = `WMUL`;;
+
+let WSUB_BASE = prove
+ (`!b m n. n <= m /\ m < 18446744073709551616
+           ==> WSUB (WADD b m) n = WADD b (m - n)`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[WADD; WSUB] THEN
+  SUBGOAL_THEN `n MOD 18446744073709551616 = n` SUBST1_TAC THENL
+   [MATCH_MP_TAC MOD_LT THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  CONV_TAC MOD_DOWN_CONV THEN
+  SUBGOAL_THEN `(b + m) + 18446744073709551616 - n =
+                18446744073709551616 * 1 + b + m - n` SUBST1_TAC THENL
+   [ASM_ARITH_TAC; REWRITE_TAC[MOD_MULT_ADD]]);;
+
 let DC_VAL_CONV =
   let defs = [WADD; WSUB; WMUL; WSHL; WSHR] in
   let bits = [WAND; WOR; WXOR] in
@@ -293,6 +344,13 @@ let DC_VAL_CONV =
     else if ground ["WAND"; "WOR"; "WXOR"] tm
     then (GEN_REWRITE_CONV I bits THENC ARM_EVAL_CONV) tm
     else if numeral_first tm then REWR_CONV WADD_SYM tm
+    else if is_binop dc_wsub tm && is_numeral (rand tm) then
+      let bm,n = dest_binop dc_wsub tm in
+      if is_binop dc_wadd bm && lhand bm = `b:num` && is_numeral (rand bm)
+      then CONV_RULE (RAND_CONV (RAND_CONV NUM_SUB_CONV))
+             (let th = SPECL [`b:num`; rand bm; n] WSUB_BASE in
+              MP th (dc_numth (lhand (concl th))))
+      else failwith "DC_VAL_CONV"
     else if twice tm
     then (REWR_CONV WADD_NUM THENC RAND_CONV NUM_REDUCE_CONV) tm
     else failwith "DC_VAL_CONV" in
@@ -347,8 +405,6 @@ let rec dc_cong t =       (* |- (&t == p) (mod &2^64), p over the atoms *)
   | Const("WMUL",_),[x;y] when is_numeral y -> two DC_MUL cmul x y
   | _ -> SPECL [mk_comb(`int_of_num`,t); `&18446744073709551616:int`]
            DC_REFL;;
-
-let dc_wadd = `WADD` and dc_wsub = `WSUB` and dc_wmul = `WMUL`;;
 
 let dc_index parts =     (* parts: values and the factors they get *)
   let b = `b:num` in
@@ -460,9 +516,27 @@ let rec dc_gen_tuple q vs th =
 (* The code and its instructions.                                            *)
 (* ------------------------------------------------------------------------- *)
 
-let dc_instrs k0 words =
-  let hyp0 = list_mk_comb(`ARM_CODE (code:num list)`,
-    [dc_n k0; mk_list(map mk_numeral words,`:num`)]) in
+(* for a theorem |- code0 = [w0; w1; ...] with code0 a constant: the length   *)
+(* and per instruction k < LENGTH code and ARM_INSTR code k i, all with the  *)
+(* hypothesis code = code0                                                   *)
+
+let ARM_CODE_ALL = prove
+ (`!ws l:num list. ARM_CODE (APPEND l ws) (LENGTH l) ws`,
+  LIST_INDUCT_TAC THEN GEN_TAC THEN REWRITE_TAC[ARM_CODE] THEN
+  REWRITE_TAC[LENGTH_APPEND; LENGTH; EL_APPEND; LT_REFL; SUB_REFL; EL; HD;
+              ARITH_RULE `n < n + SUC m`] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `APPEND l [h:num]`) THEN
+  REWRITE_TAC[LENGTH_APPEND; LENGTH; ARITH; GSYM APPEND_ASSOC; APPEND]);;
+
+let ARM_CODE_SELF = prove
+ (`!code0 ws:num list. code0 = ws ==> !code. code = code0 ==> ARM_CODE code 0 ws`,
+  REPEAT GEN_TAC THEN DISCH_THEN SUBST1_TAC THEN GEN_TAC THEN
+  DISCH_THEN SUBST1_TAC THEN
+  ACCEPT_TAC(REWRITE_RULE[APPEND; LENGTH]
+    (ISPECL [`ws:num list`; `[]:num list`] ARM_CODE_ALL)));;
+
+let dc_program def =
+  let hyp0 = UNDISCH (SPEC `code:num list` (MATCH_MP ARM_CODE_SELF def)) in
   let cons = CONJUNCT2 ARM_CODE in
   let rec go th =
     if is_const (rand (concl th)) then [] else
@@ -472,7 +546,7 @@ let dc_instrs k0 words =
     let th = CONV_RULE (LAND_CONV NUM_ADD_CONV) th in
     let dec = ARM_EVAL_CONV (mk_comb(`ARM_DECODE`,rand (concl el))) in
     (lt,MATCH_MP (MATCH_MP (MATCH_MP INSTR_RULE lt) el) dec)::go th in
-  go (ASSUME hyp0);;
+  Array.of_list (go hyp0);;
 
 (* ------------------------------------------------------------------------- *)
 (* Symbolic execution: theorems |- ARM_SIM code c b size fr X W d z cf where *)
@@ -572,6 +646,16 @@ let rec dc_append tm =
   (GEN_REWRITE_CONV I [CONJUNCT1 APPEND] ORELSEC
    (GEN_REWRITE_CONV I [CONJUNCT2 APPEND] THENC RAND_CONV dc_append)) tm;;
 
+let SIM_NONE = prove
+ (`!code c b size fr (X:E->num#(num#num)list#(num->num)) d z cf.
+     ARM_SIM code c b size fr X NONE d z cf`,
+  REWRITE_TAC[ARM_SIM; distinctness "option"]);;
+
+(* values that do not depend on the path: usable in loops and joins *)
+
+let dc_x30 = `x30:num`;;
+let dc_fixed t = subset (frees t) [dc_x30; `b:num`; `c:num`];;
+
 type dc_ctx =
  {cname : string; fr : term; xt : term;
   fin : int -> (int * term) list -> term -> term option;
@@ -590,8 +674,6 @@ let dc_rules = map (fun th ->
 
 let dc_op itm l z cf =
   let pat = list_mk_comb(`ARM_OP`,[itm; dc_ltm l; z; cf]) in
-  let th = tryfind (fun (p,th) ->
-    INSTANTIATE (term_match [] p pat) th) dc_rules in
   let rec go th =
     if not (is_imp (concl th)) then th else
     let a = lhand (concl th) in
@@ -604,7 +686,10 @@ let dc_op itm l z cf =
         let th = INST [dc_n (64 - dc_int r),x] th in
         go (NMP th)
     | _ -> go (MP th (dc_numth a)) in
-  let th = go th in
+  (* lsl and lsr are the same instruction: the first rule that fits *)
+  let th = try tryfind (fun (p,th) ->
+      go (INSTANTIATE (term_match [] p pat) th)) dc_rules
+    with Failure _ -> failwith ("decompile: " ^ string_of_term itm) in
   CONV_RULE (RATOR_CONV (RATOR_CONV (RAND_CONV DC_VAL_CONV))) th;;
 
 (* a definition, or the same one from before *)
@@ -616,22 +701,40 @@ let dc_definition eq =
   let eq' = subst [c,v] eq in
   find (fun th -> aconv (concl (SPEC_ALL th)) eq') !the_definitions;;
 
-(* decompile name size k0 words args: the theorem for the function with the  *)
-(* given words at instruction k0 and the registers args as arguments, and    *)
-(* the definitions, inner ones first; size is the memory size (a numeral)    *)
+(* decompile name size prog k0 n args frame: the theorem for the function    *)
+(* that has the n instructions from k0 on in prog (made by dc_program), with *)
+(* the registers args as arguments, and the definitions, inner ones first;   *)
+(* size is the memory size (a numeral).  With frame = Some m the register    *)
+(* x10 is b + m (a numeral) at the entry.  The function returns to           *)
+(* instruction kr, or it jumps to the end of the code.  It is added to       *)
+(* dc_callees, for the functions that call it.                               *)
 
-let decompile name size k0 words args =
+let decompile name size prog k0 n args frame =
   let place = ASSUME (vsubst [size,`size:num`]
                         `ARM_PLACE (code:num list) size c b`) in
-  let its = Array.of_list (dc_instrs k0 words) in
-  let n = Array.length its in
-  let lth i = fst its.(i) and ith i = snd its.(i) in
+  let total = Array.length prog in
+  let lth i = fst prog.(k0 + i) and ith i = snd prog.(k0 + i) in
   let itm i = rand (concl (ith i)) in
   let ins = Array.init n (fun i ->
-    let f,a = strip_comb (itm i) in fst (dest_const f),a) in
-  let preds,live,consts,loops = dc_analyse ins args [0] in
-  let ret = index "BranchReg" (map fst (Array.to_list ins)) in
-  let defs l = sort (<) (setify (flat (map (fun i -> dc_def ins.(i)) l))) in
+    let f,a = strip_comb (itm i) in
+    let f = fst (dest_const f) in
+    if f <> "BranchImm" && f <> "BranchCond" then f,a else
+    let j = i + dc_off (hd a) in
+    if 0 <= j && j < n then f,a
+    else if f = "BranchCond" then "Never",a
+    else if k0 + j = total then "Halt",a
+    else "Call",[dc_n (k0 + j)]) in
+  let halts = exists (fun (f,_) -> f = "Halt") (Array.to_list ins) in
+  let back = ASSUME `x30 = c + 4 * kr` in
+  let results = if frame <> None && not halts then [0;10] else [0] in
+  let slots = ref ([]:(int * term) list) in
+  let preds,live,consts,loops = dc_analyse ins
+    (match frame with Some m -> Some (dest_numeral m) | None -> None)
+    results in
+  let defs l = sort (<) (setify (flat (map (fun i ->
+    match ins.(i) with
+      "Call",[k] -> let _,_,fr = assoc (dc_int k) !dc_callees in fr
+    | _ -> dc_def ins.(i)) l))) in
   let kn i = dc_n (k0 + i) in
   let next i = dc_numth (mk_eq(mk_binop `(+)` (kn i) `1`,kn (i + 1))) in
   let cst st r = match st.(r) with
@@ -662,8 +765,7 @@ let decompile name size k0 words args =
   let small ctx i =
     let rec go seen = function
         [] -> length seen <= !dc_size
-      | j::t -> if mem j seen || ctx.fin j [] dc_A <> None ||
-                   ins.(j) = ins.(ret) && j = ret then go seen t
+      | j::t -> if mem j seen || ctx.fin j [] dc_A <> None then go seen t
                 else if can (assoc j) loops then false
                 else go (j::seen) (dc_succs j ins.(j) @ t) in
     go [] [i] in
@@ -692,8 +794,51 @@ let decompile name size k0 words args =
         else step ctx i l am z cf
   and step ctx i l am z cf =
     let c,a = ins.(i) in
+    if !dc_trace then print_endline (string_of_int (k0 + i) ^ " " ^ c);
     let avoid = freesl (am :: z :: cf :: `b:num` :: map snd l) in
-    if c = "BranchImm" then
+    if c = "BranchReg" then
+      let lk = dc_look l (dc_int (hd a)) in
+      let lk = CONV_RULE (RATOR_CONV (RAND_CONV (REWR_CONV back))) lk in
+      let e = mk_pair(am,try assoc 0 l with Failure _ -> dc_reg 0) in
+      MATCH_MP (MATCH_MP (MATCH_MP SIM_RET (ith i)) lk)
+               (done_thm ctx i l am z cf e)
+    else if c = "Halt" then
+      let e = mk_pair(am,try assoc 0 l with Failure _ -> dc_reg 0) in
+      let le = CONV_RULE (LAND_CONV NUM_SUC_CONV)
+        (GEN_REWRITE_RULE I [GSYM LE_SUC_LT] (fst prog.(total - 1))) in
+      let th = MATCH_MP (MATCH_MP (MATCH_MP SIM_BEND place) (ith i)) le in
+      MATCH_MP (NMP th) (done_thm ctx i l am z cf e)
+    else if c = "Call" then call_function ctx i l am z cf
+    else if c = "Never" then
+      let j = i + dc_off (hd a) in
+      let th = MATCH_MP (MATCH_MP bcond (ith i)) (fst prog.(k0 + j)) in
+      let th = MATCH_MP (NMP th) (next i) in
+      let pat = list_mk_comb(`ARM_CONDF`,[el 1 a; z; cf]) in
+      let cth = tryfind (fun r -> PART_MATCH rator r pat) DC_CONDF in
+      let g = rand (concl cth) in
+      let le = MATCH_MP (MATCH_MP PLACE_LE place)
+        (dc_numth (list_mk_conj (map (fun t ->
+           mk_binop `(<=)` (rand t) (mk_binop `( * )` `8` size))
+           [rand g; lhand g]))) in
+      let no = (REWR_CONV (GSYM NOT_LE) THENC RAND_CONV (REWR_CONV le) THENC
+                NUM_REDUCE_CONV) g in
+      let none = ISPECL [`code:num list`; `c:num`; `b:num`; size; ctx.fr;
+        ctx.xt; mk_pair(dc_n (k0 + j),mk_pair(dc_ltm l,am)); z; cf]
+        SIM_NONE in
+      let th = MATCH_MP (MATCH_MP th cth) none in
+      dc_on_w (RATOR_CONV (RATOR_CONV (RAND_CONV (K no))) THENC
+               GEN_REWRITE_CONV I [COND_CLAUSES])
+        (MATCH_MP th (exec ctx false (i + 1) l am z cf))
+    else if c = "Address" then
+      let j = i + dc_off (hd a) and d = dc_int (el 1 a) in
+      let th = MATCH_MP (MATCH_MP (MATCH_MP SIM_ADR place) (ith i))
+                        (fst prog.(k0 + j)) in
+      let th = MATCH_MP (MATCH_MP (NMP th) (next i)) (dc_frame d ctx.fr) in
+      let v = mk_binop `(+)` `c:num` (mk_binop `( * )` `4` (kn j)) in
+      let eq = dc_setr d v l in
+      MATCH_MP th (dc_on_l (K (SYM eq)) (exec ctx false (i + 1)
+        (dc_unl (rand (concl eq))) am z cf))
+    else if c = "BranchImm" then
       let j = i + dc_off (hd a) in
       let th = MATCH_MP (MATCH_MP memb (ith i)) (lth j) in
       MATCH_MP (NMP th)
@@ -704,7 +849,10 @@ let decompile name size k0 words args =
       let th = MATCH_MP (NMP th) (next i) in
       let pat = list_mk_comb(`ARM_CONDF`,[el 1 a; z; cf]) in
       let cth = tryfind (fun r -> PART_MATCH rator r pat) DC_CONDF in
-      let th = MATCH_MP (MATCH_MP th cth) (exec ctx false j l am z cf) in
+      let sl = !slots in
+      let left = exec ctx false j l am z cf in
+      let th = MATCH_MP (MATCH_MP th cth) left in
+      slots := sl;
       dc_on_w DC_COND_CONV
         (MATCH_MP th (exec ctx false (i + 1) l am z cf))
     else if c = "LoadStore" || c = "LoadStoreReg" then
@@ -731,6 +879,28 @@ let decompile name size k0 words args =
       let th0 = SPEC_ALL (bound (SPEC_ALL th0)) in
       let th0 = MATCH_MP th0 (dc_addr sum idx) in
       let th0 = MATCH_MP th0 (next i) in
+      let slot = if c = "LoadStore" && rn = 10
+                 then Some (dc_int (el 1 a) / 8) else None in
+      let old = match slot with
+          Some k when isld ->
+            (try Some (assoc k !slots) with Failure _ -> None)
+        | _ -> None in
+      if old <> None then
+        let v = match old with Some v -> v | None -> fail () in
+        let th0 = MATCH_MP th0 (dc_frame rt ctx.fr) in
+        let test = mk_eq(mk_comb(am,idx),v) in
+        let eq = dc_setr rt v l in
+        let rest = exec ctx false (i + 1) (dc_unl (rand (concl eq)))
+                        am z cf in
+        let eq' = TRANS (AP_THM (AP_TERM (rator (rator (lhs (concl eq))))
+                                         (ASSUME test)) (dc_ltm l)) eq in
+        let th = MATCH_MP th0 (dc_on_l (K (SYM eq')) rest) in
+        MATCH_MP SIM_TEST (DISCH test (dc_on_w (guard_conv idx) th))
+      else
+      let () = match slot with
+          Some k when not isld ->
+            slots := (k,value rt) :: filter (fun (j,_) -> j <> k) !slots
+        | _ -> () in
       let res =
         if isld then
           let v = variant avoid (dc_reg rt) in
@@ -764,12 +934,16 @@ let decompile name size k0 words args =
   and call_join ctx i l am z cf =
     let st = entry consts.(i) live.(i) dc_reg in
     let jth = try Hashtbl.find ctx.joins i with Not_found ->
+      let sl = !slots in
+      slots := filter (dc_fixed o snd) sl;
       let zv = `z:bool` and cv = `cf:bool` in
       let th = step ctx i st dc_A zv cv in
       let w = dc_w th in
       let ps = filter (fun v -> mem v (frees w))
-                 (dc_A :: `b:num` :: map dc_reg live.(i)) in
+                 (dc_A :: `b:num` :: `c:num` :: setify (dc_x30 ::
+                    map dc_reg live.(i))) in
       let d = define ("_" ^ string_of_int i) ps w in
+      slots := sl;
       let th = GENL [zv; cv] (dc_on_w (K (SYM d)) th) in
       Hashtbl.add ctx.joins i th; th in
     let th = INST ((am,dc_A) ::
@@ -813,14 +987,18 @@ let decompile name size k0 words args =
             let xs,_,_ = assoc j exits in
             Some (dc_inr (dc_inj tys m (dc_tuple (am' @ map val_ xs)))
                          vty) in
+      let sl = !slots in
+      slots := filter (dc_fixed o snd) sl;
       let ctx' = {cname = name; fr = fr'; xt = dc_sumcase [h; y];
                   fin = fin; joins = Hashtbl.create 5} in
       let zv = `z:bool` and cv = `cf:bool` in
       let th = step ctx' i hl dc_A zv cv in
+      slots := sl;
       let w = dc_w th in
       let nm = "_" ^ string_of_int i in
       let ps = filter (fun v -> mem v (frees w) && not (mem v hvars))
-                 (dc_A :: `b:num` :: map dc_reg live.(i)) in
+                 (dc_A :: `b:num` :: `c:num` :: setify (dc_x30 ::
+                    map dc_reg live.(i))) in
       let tup = dc_tuple hvars in
       let body = define (nm ^ "_body") (ps @ [tup]) w in
       let bodyc = rator (lhs (concl body)) in
@@ -847,7 +1025,26 @@ let decompile name size k0 words args =
     let inst_ = (am,dc_A) ::
       mapfilter (fun (r,v) -> if is_var v && v = dc_reg r
                               then assoc r l,v else fail ()) hl in
-    let lt = SPECL [z; cf] (INST inst_ lth) in
+    after ctx i l am z cf (kn i) (SPECL [z; cf] (INST inst_ lth)) fr' writes
+      (map (fun (e,(_,vars,_)) -> e,vars) exits)
+  (* a call: jump to the function, which returns to the next instruction *)
+  and call_function ctx i l am z cf =
+    let k = dc_int (hd (snd ins.(i))) in
+    let fth,_,_ = assoc k !dc_callees in
+    let th = MATCH_MP (MATCH_MP memb (ith i)) (fst prog.(k)) in
+    let fth = INST [am,dc_A; z,`z:bool`; cf,`cf:bool`;
+                    kn (i + 1),`kr:num`] fth in
+    let l' = dc_unl (lhand (rand (rand (rator (rator (concl fth)))))) in
+    let fth = INST (mapfilter (fun (r,v) ->
+      if is_var v && v = dc_reg r then assoc r l,v else fail ()) l') fth in
+    let fr' = rand (rator (rator (rator (rator (rator (concl fth)))))) in
+    MATCH_MP (NMP th) (after ctx i l am z cf (dc_n k) fth fr' true
+                         [i + 1,[dc_A; dc_reg 0]])
+  (* what comes after a loop or a call: lt is its theorem, fr' the registers  *)
+  (* that it changes, and for every way out the instruction and the variables *)
+  and after ctx i l am z cf kpos lt fr' writes exits =
+    let ds = map dc_int (dest_list fr') in
+    let tys = map (fun (_,vars) -> type_of (dc_varstruct vars)) exits in
     let l' = lhand (rand (rand (rator (rator (concl lt))))) in
     let y = rand (rator (rator (rator (rator (concl lt))))) in
     (* what comes after the loop *)
@@ -862,7 +1059,7 @@ let decompile name size k0 words args =
         mk_pair(list_mk_icomb "APPEND"
                   [mk_icomb(`FST:A#B->A`,mk_icomb(`SND:A#B->B`,ye)); filt],
                 mk_icomb(`SND:A#B->B`,mk_icomb(`SND:A#B->B`,ye)))) in
-    let conts = map (fun (m,(e,(xs,vars,en))) ->
+    let conts = map (fun (m,(e,vars)) ->
       let avoid = ref (freesl (`b:num` :: (if writes then [] else [am]) @
                                map snd kept)) in
       let vars' = map (fun v -> let v' = variant !avoid v in
@@ -914,18 +1111,30 @@ let decompile name size k0 words args =
       | _ -> failwith "join_sum" in
     let all = join_sum I tys parts in
     let cut = ISPECL [`code:num list`; `c:num`; `b:num`; size; ctx.fr; fr';
-      ctx.xt; y; dc_w lt; g; kn i; dc_ltm l; l'; am; z; cf] SIM_CUT in
+      ctx.xt; y; dc_w lt; g; kpos; dc_ltm l; l'; am; z; cf] SIM_CUT in
     let cut = MP (MP cut lt) (dc_sub l' (dc_ltm l)) in
     MP (MP cut (dc_sub fr' ctx.fr)) all in
-  let l0 = map (fun r -> r,dc_reg r) args @ [9,`b:num`] in
+  let old_sp = match frame with
+      Some m -> [10,list_mk_comb(dc_wadd,[`b:num`; m])] | None -> [] in
+  let l0 = map (fun r -> r,dc_reg r) args @ [9,`b:num`] @ old_sp @
+           [30,dc_x30] in
   let xt = mk_gabs(mk_pair(dc_A,dc_reg 0),
-    mk_pair(kn ret,mk_pair(dc_ltm [0,dc_reg 0],dc_A))) in
-  let fin i l am =
-    if i = ret then Some (mk_pair(am,try assoc 0 l with Failure _ -> dc_reg 0))
-    else None in
-  let ctx = {cname = name; fr = mk_list(map dc_n (defs (0--(n-1))),`:num`);
-             xt = xt; fin = fin; joins = Hashtbl.create 5} in
+    mk_pair((if halts then dc_n total else `kr:num`),
+      mk_pair(dc_ltm ((0,dc_reg 0) :: (if halts then [] else old_sp)),
+              dc_A))) in
+  let ds = defs (0--(n-1)) in
+  let ctx = {cname = name; fr = mk_list(map dc_n ds,`:num`); xt = xt;
+             fin = (fun _ _ _ -> None); joins = Hashtbl.create 5} in
   if can (assoc 0) loops then failwith "decompile: loop at the entry";
   let th = exec ctx true 0 l0 dc_A `z:bool` `cf:bool` in
-  let d = define "" (dc_A :: map dc_reg args) (dc_w th) in
-  dc_on_w (K (SYM d)) th,rev !defns;;
+  let w = dc_w th in
+  let d = define "" (dc_A :: map dc_reg args @
+                     filter (fun v -> mem v (frees w))
+                       [dc_x30; `b:num`; `c:num`]) w in
+  let th = dc_on_w (K (SYM d)) th in
+  let th = if halts then th else
+    MP (INST [`c + 4 * kr`,dc_x30] (DISCH (concl back) th))
+       (REFL `c + 4 * kr`) in
+  dc_callees := (k0,(th,args,ds)) :: filter (fun (k,_) -> k <> k0)
+                                       !dc_callees;
+  th,rev !defns;;
