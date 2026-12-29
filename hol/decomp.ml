@@ -18,13 +18,15 @@
 (*                                                                           *)
 (* decompile gives for a function f with arguments x.. and result x0         *)
 (*                                                                           *)
-(*   ARM_PLACE code size c b, ARM_CODE code k0 words                         *)
-(*   |- ARM_SIM code c b size regs (\(A,x0). (kret,[0,x0],A))                *)
+(*   ARM_PLACE code size c b, code = the program                             *)
+(*   |- ARM_SIM code c b size regs (\(A,x0). (kr,[0,x0],A))                  *)
 (*              (f A x..) (k0,[...; 9,b],A) z cf                             *)
 (*                                                                           *)
 (* that is, if f A x.. = SOME (A',x0') then the code runs from its entry to  *)
-(* its return instruction (at kret), with memory A' and x0' in x0, and it    *)
-(* changes no registers except regs.  Not yet: calls, adds/adcs, umulh.      *)
+(* the instruction kr that x30 points to (or to the end of the code), with   *)
+(* memory A' and x0' in x0, and it changes no registers except regs.         *)
+(* Functions with a frame on the stack (at x10) and calls of functions that  *)
+(* were decompiled before are supported; adds/adcs, umulh, recursion are not.*)
 (* ========================================================================= *)
 
 needs "decomp_thms.ml";;
@@ -41,7 +43,7 @@ let dc_int t = dest_small_numeral t;;
 let dc_two64 = Num.power_num (Num.num_of_int 2) (Num.num_of_int 64);;
 let dc_mod x = Num.mod_num x dc_two64;;
 
-(* functions that can be called: the entry, the theorem of decompile, the     *)
+(* functions that can be called: the entry, the theorem of decompile, the    *)
 (* argument registers and the registers that change                          *)
 
 let dc_callees = ref ([]:(int * (thm * int list * int list)) list);;
@@ -516,7 +518,7 @@ let rec dc_gen_tuple q vs th =
 (* The code and its instructions.                                            *)
 (* ------------------------------------------------------------------------- *)
 
-(* for a theorem |- code0 = [w0; w1; ...] with code0 a constant: the length   *)
+(* for a theorem |- code0 = [w0; w1; ...] with code0 a constant: the length  *)
 (* and per instruction k < LENGTH code and ARM_INSTR code k i, all with the  *)
 (* hypothesis code = code0                                                   *)
 
@@ -529,7 +531,8 @@ let ARM_CODE_ALL = prove
   REWRITE_TAC[LENGTH_APPEND; LENGTH; ARITH; GSYM APPEND_ASSOC; APPEND]);;
 
 let ARM_CODE_SELF = prove
- (`!code0 ws:num list. code0 = ws ==> !code. code = code0 ==> ARM_CODE code 0 ws`,
+ (`!code0 ws:num list.
+     code0 = ws ==> !code. code = code0 ==> ARM_CODE code 0 ws`,
   REPEAT GEN_TAC THEN DISCH_THEN SUBST1_TAC THEN GEN_TAC THEN
   DISCH_THEN SUBST1_TAC THEN
   ACCEPT_TAC(REWRITE_RULE[APPEND; LENGTH]
@@ -1040,8 +1043,8 @@ let decompile name size prog k0 n args frame =
     let fr' = rand (rator (rator (rator (rator (rator (concl fth)))))) in
     MATCH_MP (NMP th) (after ctx i l am z cf (dc_n k) fth fr' true
                          [i + 1,[dc_A; dc_reg 0]])
-  (* what comes after a loop or a call: lt is its theorem, fr' the registers  *)
-  (* that it changes, and for every way out the instruction and the variables *)
+  (* what comes after a loop or a call: lt is its theorem, fr' the registers *)
+  (* it changes, and for every way out the instruction and the variables     *)
   and after ctx i l am z cf kpos lt fr' writes exits =
     let ds = map dc_int (dest_list fr') in
     let tys = map (fun (_,vars) -> type_of (dc_varstruct vars)) exits in

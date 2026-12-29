@@ -1060,47 +1060,75 @@ are Gonthier's; the user wants to follow RSST).  Plane graphs are
 triangulations as finite graphs with the neighbours of each vertex in
 cyclic order (as in RSST's data) and Euler's formula, in RSST's own
 terms; drawings in the sphere only at the end, for the topological
-version.  The skeleton (all definitions, main lemmas cheated, 4CT
-derived) comes after the pilot.
+version.
 
-The pilot: from ARM code to a theorem about what it computes, for
-stillreal of the straight port (130 instructions, 6 loops, early
-returns).
+The decompiler (first a pilot for stillreal of the straight port):
 - hol/decomp_thms.ml: theory.  State descriptions (k,l,A): instruction
   index, register values, memory as an array A of words.  ARM_SIM ... X
   W d: if the option W is SOME e the code gets from d to X e, changing
   only the registers of a list (total correctness; NONE = fault or no
   termination).  One rule per instruction form, SIM_CUT (a piece of
   code inside another), ITER/SIM_ITER (loops), ITER_RULE (invariant and
-  measure).  No rules yet for umulh, adds/adcs/adc, adr, br as a call.
-- hol/decomp.ml: decompile name size k0 words args: control flow,
-  liveness, constants, loops, then symbolic execution; defines one
+  measure).  No rules for umulh, adds/adcs/adc and adr.
+- hol/decomp.ml: decompile name size prog k0 n args frame: control
+  flow, liveness, constants, loops, then symbolic execution; defines one
   function per loop (name_K, K the index of its instruction) and per
   large join, and proves the ARM_SIM theorem (hypotheses ARM_PLACE and
-  ARM_CODE: the words are at k0).  Not yet: calls (Loc/JumpReg, frames
-  on the stack), needed for the rest of the program.
-- hol/stillreal.ml: the specification: codes = col minus all sums of
-  choices 2..depth, as integers (IW: two's complement); STILLREAL about
-  the decompiled function, STILLREAL_ARM about the code,
-  STRAIGHT_STILLREAL_ARM for the program build/m/straight.hol (code
-  index 1219, return at 1348).  No hypotheses, no CHEAT_TAC, only the
-  three axioms of HOL Light.  Preconditions left to the caller: depth
-  <= 7, codes of absolute value <= 797161, the choices in memory.
-- The decompilation is automatic (11 s when first run, all of
-  stillreal.ml now 8.4 s); the proof about the functions is by hand,
-  about 900 lines.
+  code = the program).  Frames on the stack and calls of functions that
+  were decompiled before; no recursion.
 - Pitfalls: MESON with many or arithmetic assumptions explodes (state
   small lemmas separately), NARITH_TAC passes only relations between
   numbers to ARITH_TAC, `I` and `T` are constants.
+
+## (3.2): the verified reducibility program
+
+RSST_3_2 (hol/rsst_32.ml) is proved: ARM_COMPUTATION |- every good
+configuration is D-reducible (THICK C = []) or its contract has at most
+4 edges and is a contract.  The program is run by ARM_COMPUTE; no other
+hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
+- My design choice (not the user's): not the straight port but a new,
+  smaller program, port/src/verified.c.  Edge numbering and constraint
+  tables come in as data instead of being computed (they are checked in
+  the logic against GOOD), no recursion, no parity filter, no bit array
+  `real`; the signed matchings are made once per ring size by scanning
+  the words w < 3^r (the configurations are sorted by ring size) and
+  the surviving ones are kept as records.  The algorithm is that of
+  reduce.c otherwise.  658 instructions, 32065536 words of memory,
+  49355 words of data; 67 s with gcc -O2, 69 s from cc.py.
+- tools/mkverified.py makes port/reduceverified.c and the certificate
+  build/m/verified.edges (the numbering of the edges); `make
+  build/m/verified` makes these and the build/m/verified.hol that the
+  HOL files read.  Data per configuration: r, m, m rows, m', m' rows; 0
+  at the end; four bytes per row (k: another colour than edge k, 64 + k:
+  the same colour, 127: nothing).
+- hol/program.ml decompiles the program; hol/stillreal.ml proves what
+  stillreal does; hol/codes.ml has the mathematics (signed matchings,
+  indices of colourings, records); hol/verify.ml the other functions
+  (WP q r: r does not fail and its result satisfies q), up to MAIN: if
+  main returns 0 then CHECKED for every configuration in the data.
+- hol/tables.ml: the tables are right (SOUND: colourings of table 1 are
+  tri-colourings; COMPLETE: every tri-colouring modulo the contract is in
+  table 2 up to a permutation of the colours), CHECKED_REDUCED, and
+  DATA_CHAIN for the list of all configurations.
+- hol/tabledata.ml: evaluation in the logic, a few inferences per pair
+  of neighbours and per entry: TABLE_DATA (55 ms per configuration, 34 s
+  in all).
+- hol/rsst_32.ml: every run halts (the safety theorem for the rule),
+  the run, RSST_3_2.
+- The argument is one-sided: the set K of critical colourings stays live
+  in the program; the program is not proved to find the critical set.
+- Loading rsst_main.ml in a fresh session: @TIME@.  In
+  development `prove` can be replaced by one with a time limit.
 
 ## The skeleton of the RSST proof
 
 FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
 derived from statements of the paper that go through UNPROVED (mk_thm
 plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
-(2.1), (2.4), (2.5), (3.1), (3.2), (3.3), (3.4), (3.5), (4.4).  Proved:
-(3.6), (3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.
-Load rsst_main.ml in hol/ (22 s; the other files through needs).
+(2.1), (2.4), (2.5), (3.1), (3.3), (3.4), (3.5), (4.4).  Proved: (3.2)
+(with the rule, so ARM_COMPUTATION is a hypothesis of the theorem), (3.6),
+(3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.  Load
+rsst_main.ml in hol/ (the other files through needs).
 - hol/rsst.ml: the definitions, and the data read from
   rsst/reduce/unavoidable.conf (GOOD, 633 configurations) and
   rsst/discharge/rules (RULES, 67 = the 32 rules with mirror images, all
@@ -1122,7 +1150,7 @@ Load rsst_main.ml in hol/ (22 s; the other files through needs).
   triangulations: sum of the charges 120, a good configuration near every
   vertex of positive charge, (3.3), (3.4), (3.6), and (3.1) by brute
   force on 18 small near-triangulations.  Not tested: (2.1), (2.4),
-  (2.5), (3.5) and (3.2) (that is reduce.c).  Test a new unproved
+  (2.5) and (3.5).  Test a new unproved
   statement when that is possible: a false one makes everything after it
   worthless.
 - Pitfalls: {t | p} binds every variable that t and p share, also a

@@ -583,7 +583,8 @@ let SIM_B = prove
   REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_PC"; arm_def "ARM_GOTO"] THEN
   MP_TAC(SPECL [`code:num list`; `size:num`; `c:num`; `b:num`; `k:num`;
                 `k':num`; `off:num`] BRANCH_PC) THEN
-  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
+  ANTS_TAC THENL
+   [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
   ASM_MESON_TAC[]);;
 
 (* the same to the end of the code: the machine halts there *)
@@ -606,7 +607,8 @@ let SIM_BEND = prove
   REWRITE_TAC[arm_def "ARM_RUN"; arm_def "ARM_PC"; arm_def "ARM_GOTO"] THEN
   MP_TAC(SPECL [`code:num list`; `size:num`; `c:num`; `b:num`; `k:num`;
                 `k':num`; `off:num`] BRANCH_PC) THEN
-  ANTS_TAC THENL [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
+  ANTS_TAC THENL
+   [ASM_MESON_TAC[ARM_INSTR; LT_IMP_LE]; DISCH_THEN SUBST1_TAC] THEN
   ASM_MESON_TAC[]);;
 
 (* the condition g of a conditional branch, from the flags *)

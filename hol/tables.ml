@@ -276,6 +276,37 @@ let LINKED_DIFFER = prove
     SUBGOAL_THEN `~(a = 127) /\ a < 64` (fun th -> REWRITE_TAC[th])] THEN
   (CONJ_TAC ORELSE ASM_MESON_TAC[CM_INJ]) THEN ASM_ARITH_TAC);;
 
+(* two edges next to each other at a vertex, not in the infinite region      *)
+
+let SOUND_CORNER = prove
+ (`!C T0 m ix d.
+     FREE_OK C /\ m <= 61 /\
+     (!u v. MEM v (ROW C u) ==> ix u v < m /\ ix u v = ix v u) /\
+     (!v u. MEM u (ROW C v)
+            ==> v <= RING_SIZE C /\ u = RING_PRED (RING_SIZE C) v \/
+                LINKED T0 (ix v u) (ix v (NEXT_IN (ROW C v) u))) /\
+     VALIDCOL T0 m d
+     ==> !v u w. MEM u (ROW C v) /\ NEXT_IN (ROW C v) u = w /\
+                 MEM w (ROW C v) /\ ~((u,v) IN OUTER C)
+                 ==> ~(CM (d (ix v u)) = CM (d (ix v w)))`,
+  REPEAT GEN_TAC THEN
+  DISCH_THEN(CONJUNCTS_THEN2 ASSUME_TAC (CONJUNCTS_THEN2 ASSUME_TAC
+    (CONJUNCTS_THEN2 (LABEL_TAC "lt") (CONJUNCTS_THEN2
+      (LABEL_TAC "link") ASSUME_TAC)))) THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN MATCH_MP_TAC LINKED_DIFFER THEN
+  MAP_EVERY EXISTS_TAC [`T0:num->num`; `m:num`] THEN
+  USE_THEN "lt" (fun th -> MAP_EVERY
+    (fun t -> ASSUME_TAC(CONJUNCT1(MATCH_MP th (ASSUME t))))
+    [`MEM u (ROW C v)`; `MEM w (ROW C v)`]) THEN
+  ASM_REWRITE_TAC[] THEN
+  USE_THEN "link" (fun th -> DISJ_CASES_TAC
+    (MATCH_MP th (ASSUME `MEM u (ROW C v)`))) THENL
+   [SUBGOAL_THEN `(u,v) IN OUTER C` (fun th -> ASM_MESON_TAC[th]) THEN
+    MATCH_MP_TAC RING_PRED_OUTER THEN
+    UNDISCH_TAC `MEM u (ROW C v)` THEN
+    DISCH_THEN(ASSUME_TAC o MATCH_MP MEM_ROW) THEN ASM_REWRITE_TAC[];
+    POP_ASSUM MP_TAC THEN ASM_REWRITE_TAC[]]);;
+
 let SOUND_LOCAL = prove
  (`!C T0 m ix.
      FREE_OK C /\ m <= 61 /\
@@ -304,24 +335,10 @@ let SOUND_LOCAL = prove
    [ASM_MESON_TAC[]; ASM_MESON_TAC[]; ALL_TAC] THEN
   REPEAT GEN_TAC THEN REWRITE_TAC[TRI; ADJ_FREE; NEXT_FREE] THEN
   STRIP_TAC THEN
-  SUBGOAL_THEN
-   `!v u w. MEM u (ROW C v) /\ NEXT_IN (ROW C v) u = w /\ MEM w (ROW C v) /\
-            ~((u,v) IN OUTER C)
-            ==> ~(CM (d (ix v u)) = CM (d ((ix:num->num->num) v w)))`
-  (LABEL_TAC "corner") THENL
-   [REPEAT GEN_TAC THEN DISCH_THEN(CONJUNCTS_THEN2 ASSUME_TAC
-      (CONJUNCTS_THEN2 (SUBST1_TAC o SYM) STRIP_ASSUME_TAC)) THEN
-    MATCH_MP_TAC LINKED_DIFFER THEN
-    MAP_EVERY EXISTS_TAC [`T0:num->num`; `m:num`] THEN
-    ASM_REWRITE_TAC[] THEN CONJ_TAC THENL [ALL_TAC; ASM_MESON_TAC[]] THEN
-    FIRST_X_ASSUM(MP_TAC o SPECL [`v':num`; `u':num`] o check (fun th ->
-      can (find_term ((=) `LINKED`)) (concl th))) THEN
-    ASM_REWRITE_TAC[] THEN DISCH_THEN(DISJ_CASES_THEN2 STRIP_ASSUME_TAC
-      ACCEPT_TAC) THEN
-    SUBGOAL_THEN `(u',v') IN OUTER C` MP_TAC THENL
-     [ALL_TAC; ASM_REWRITE_TAC[]] THEN
-    MATCH_MP_TAC RING_PRED_OUTER THEN ASM_REWRITE_TAC[] THEN
-    ASM_MESON_TAC[MEM_ROW]; ALL_TAC] THEN
+  MP_TAC(SPECL [`C:num#(num#num)list#(num list)list`; `T0:num->num`;
+    `m:num`; `ix:num->num->num`; `d:num->num`] SOUND_CORNER) THEN
+  ANTS_TAC THENL
+   [REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC; DISCH_TAC] THEN
   SUBGOAL_THEN `~((v,w) IN OUTER C) /\ ~((w,u) IN OUTER C)`
   STRIP_ASSUME_TAC THENL
    [MATCH_MP_TAC OUTER_ROTATE THEN ASM_REWRITE_TAC[TRI; ADJ_FREE; NEXT_FREE];
@@ -333,12 +350,12 @@ let SOUND_LOCAL = prove
   SUBGOAL_THEN `MEM u (ROW C v) /\ MEM v (ROW C w) /\ MEM w (ROW C u)`
   STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[FREE_OK_EDGE]; ALL_TAC] THEN
   REPEAT CONJ_TAC THENL
-   [USE_THEN "corner" (MP_TAC o SPECL [`v:num`; `u:num`; `w:num`]) THEN
+   [FIRST_X_ASSUM(MP_TAC o SPECL [`v:num`; `u:num`; `w:num`]) THEN
     ASM_REWRITE_TAC[];
-    USE_THEN "corner" (MP_TAC o SPECL [`w:num`; `v:num`; `u:num`]) THEN
-    ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[];
-    USE_THEN "corner" (MP_TAC o SPECL [`u:num`; `w:num`; `v:num`]) THEN
-    ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]]);;
+    FIRST_X_ASSUM(MP_TAC o SPECL [`w:num`; `v:num`; `u:num`]) THEN
+    ASM_REWRITE_TAC[];
+    FIRST_X_ASSUM(MP_TAC o SPECL [`u:num`; `w:num`; `v:num`]) THEN
+    ASM_REWRITE_TAC[]]);;
 
 (* ------------------------------------------------------------------------- *)
 (* The second table: the edge with number j is e1 j, e2 j.  Entry b of row j *)
