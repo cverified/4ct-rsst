@@ -1052,12 +1052,13 @@ could be proved conservative (as in Candle) stays an idea for later;
 after that maybe the topological version, as Gonthier did.  The repo is
 to become public, but not yet (rsst/papers/ has copyrighted papers, also
 in the git history).
-Hypermaps were my suggestion, not the user's: the user wants to follow
-RSST.  My recommendation (not decided by the user): triangulations as
-finite graphs with the neighbours of each vertex in cyclic order (as in
-RSST's data) and Euler's formula, in RSST's terms; drawings in the
-sphere only at the end.  The skeleton (all definitions, main lemmas
-cheated, 4CT derived) comes after the pilot.
+Decided by the user (2026-12-29, my recommendation): no hypermaps (they
+are Gonthier's; the user wants to follow RSST).  Plane graphs are
+triangulations as finite graphs with the neighbours of each vertex in
+cyclic order (as in RSST's data) and Euler's formula, in RSST's own
+terms; drawings in the sphere only at the end, for the topological
+version.  The skeleton (all definitions, main lemmas cheated, 4CT
+derived) comes after the pilot.
 
 The pilot: from ARM code to a theorem about what it computes, for
 stillreal of the straight port (130 instructions, 6 loops, early
