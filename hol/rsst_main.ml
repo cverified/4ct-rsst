@@ -7,6 +7,7 @@
 
 needs "rsst_graph.ml";;
 needs "rsst_kempe.ml";;
+needs "rsst_surgery.ml";;
 needs "rsst_good.ml";;
 needs "rsst_32.ml";;
 
@@ -36,11 +37,10 @@ let RSST_2_1 = UNPROVED "(2.1)"
 (* RSST_2_4 is proved in rsst_plane.ml:
    !G. TRIANGULATION G ==> (COLOURABLE G <=> ?k. TRICOLOURING G {} k) *)
 
-let RSST_2_5 = UNPROVED "(2.5)"
- `!(G:(A->bool)#(A->A->bool)#(A->A->A)) X.
-    MINIMAL_COUNTEREXAMPLE G /\ SPARSE G {} X /\ (?u v. X u v) /\
-    ~(?c. CIRCUIT G c /\ EDGES_OFF X c = 1)
-    ==> ?k. TRICOLOURING_MODULO G {} X k`;;
+(* RSST_2_5 is proved in rsst_surgery.ml:
+   !G X. MINIMAL_COUNTEREXAMPLE G /\ SPARSE G {} X /\ (?u v. X u v) /\
+         ~(?c. CIRCUIT G c /\ EDGES_OFF X c = 1)
+         ==> ?k. TRICOLOURING_MODULO G {} X k *)
 
 (* RSST_3_1 is proved in rsst_kempe.ml:
    !r e H out. NEAR_TRIANGULATION H out /\ WRAPS r e H out
