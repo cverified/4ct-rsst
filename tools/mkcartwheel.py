@@ -148,7 +148,7 @@ def presentation(n):
             for x, y, v in hs:
                 cover[x] += 1
                 cover[y] += 1
-            out.append(3 << 28 | len(hs))
+            out.append(2 << 28 | len(hs))
             for x, y, v in hs:
                 w = 2 if x == y or cover[x] == 1 else 1
                 out.append(1 << x - 1 | 1 << y - 1 | w << 16 |
@@ -158,48 +158,45 @@ def presentation(n):
             m = seen[line]
             # M has the spoke k + i at place i, or the spoke n - 1 - k - i
             x = k % n if eps == 0 else (n - 1 - k) % n
-            out.append(4 << 28 | x | eps << 4 | len(m) << 5)
+            out.append(3 << 28 | x | eps << 4 | len(m) << 5)
             out += [p << 8 | s for p, s in m]
     return out
 
 
 def data():
-    out = [0] * 5
+    out = [0] * 163
     confs = [config(r, rows) for _, r, _, rows in configurations()]
-    out[1] = len(out)
-    out += [0] * 160
     for a in range(1, 9):
         for b in range(1, 9):
             cs = [c for c in confs if c[0] == a and c[1] == b]
-            out[out[1] + 16 * a + b] = len(out)
+            out[16 * a + b] = len(out)
             for _, _, m, tris, pairs in cs:
                 out += [len(tris) + len(pairs) + 4, m, len(tris)] + tris + \
                     [len(pairs)] + pairs
             out.append(0)
-    for k in 2, 3:
+    for k in 160, 161:
         out[k] = len(out)
         for r in rules():
-            o = outlet(r, k == 2)
+            o = outlet(r, k == 160)
             out += [len(o)] + o
         out.append(0)
-    out[4] = len(out)
+    out[162] = len(out)
     return out
 
 
 def main():
     size, name, code = int(sys.argv[1]), sys.argv[2], sys.argv[3]
     out = data()
-    for n in map(int, sys.argv[4:] or range(5, 13)):
+    for n in range(5, 13):
         if n < 7:
             # one bound for all spokes together: 10 (n - 6)
-            out += [n, 0, n, mask(n, n), 3 << 28 | 1,
+            out += [2 << 28 | 1,
                     (1 << n) - 1 | 2 << 16 | 1000 + 10 * n - 60 << 18]
         elif n < 12:
-            out += [n, 0, n, mask(n, n)] + presentation(n)
+            out += presentation(n)
         else:
-            # 12 or more: at most 5 from the spoke in the middle
-            out += [n, 2, 11, mask(n, n), 5 << 28 | 1005 << 16 | 1 << 5]
-    out.append(0)
+            # 12 or more: the program does it by itself
+            out.append(2 << 28)
     text, line = [], ' '
     for w in out:
         if len(line) + len(str(w)) + 2 > WIDTH:

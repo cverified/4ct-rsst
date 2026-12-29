@@ -292,4 +292,137 @@ let FLOW_IN,FLOW_OUT =
            LENGTH (FILTER (OUTLETS_OK G w v b) OUTLETS)`,
     tac OUTLETS out_ths);;
 
+(* ------------------------------------------------------------------------- *)
+(* The mirror image has the same charges.                                    *)
+(* ------------------------------------------------------------------------- *)
+
+let V_SEQ_CONG = prove
+ (`!(R:A->A->bool) f g s t.
+     (!u a. R u a ==> f u a = g u a /\ R u (f u a) /\ R (f u a) u /\
+                      R (f u a) a /\ R a (f u a)) /\
+     R s t /\ R t s
+     ==> V_SEQ f s t = V_SEQ g s t`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN
+   `!u a:A. R u a ==> f u a :A = g u a /\ R u (g u a) /\ R (g u a) u /\
+                      R (g u a) a /\ R a (g u a)`
+  MP_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  FIRST_X_ASSUM(K ALL_TAC o check (is_forall o concl)) THEN DISCH_TAC THEN
+  MAP_EVERY (fun (u,a) ->
+    FIRST_ASSUM(MP_TAC o SPECL [u; a] o check (is_forall o concl)) THEN
+    ANTS_TAC THENL [FIRST_ASSUM ACCEPT_TAC; STRIP_TAC])
+   (let g u a = mk_comb(mk_comb(`g:A->A->A`,u),a) in
+    let s = `s:A` and t = `t:A` in
+    let v2 = g s t and v3 = g t s in
+    let v4 = g s v2 and v5 = g v3 s and v6 = g v2 t in
+    let v8 = g v4 v2 and v9 = g v3 v5 and v12 = g s v4 and v15 = g v6 t in
+    [s,t; t,s; s,v2; v3,s; v2,t; t,v3; v4,v2; v3,v5; s,v4; v5,s; v6,t;
+     v8,v2; v3,v9; s,v12; v15,t]) THEN
+  CONV_TAC(BINOP_CONV(REWR_CONV V_SEQ THENC DEPTH_CONV let_CONV)) THEN
+  ASM_REWRITE_TAC[]);;
+
+let MIRROR_PREV = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) u a.
+     TIGHT G /\ ADJ G u a ==> PREV (MIRROR G) u a = NEXT G u a`,
+  REPEAT STRIP_TAC THEN
+  FIRST_ASSUM(MP_TAC o MATCH_MP TIGHT_ROTATION o MATCH_MP TIGHT_MIRROR) THEN
+  FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN DISCH_TAC THEN
+  MATCH_MP_TAC PREV_EQ THEN ASM_REWRITE_TAC[MIRROR_PARTS] THEN CONJ_TAC THENL
+   [ASM_MESON_TAC[ROTATION_ADJ];
+    MATCH_MP_TAC PREV_EQ THEN ASM_REWRITE_TAC[]]);;
+
+let MIRROR_OBEYS = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) m items s t.
+     TIGHT G /\ ADJ G s t
+     ==> (OBEYS (MIRROR G) (m,items) s t <=> OBEYS G (~m,items) s t)`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `V_SEQ (TURN m (MIRROR (G:(A->bool)#(A->A->bool)#(A->A->A))))
+                  s t = V_SEQ (TURN (~m) G) s t` ASSUME_TAC THENL
+   [ALL_TAC; ASM_REWRITE_TAC[OBEYS; FST; SND; DEG; MIRROR_PARTS]] THEN
+  FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN
+  BOOL_CASES_TAC `m:bool` THEN REWRITE_TAC[TURN; MIRROR_PARTS] THEN
+  MATCH_MP_TAC(ISPEC `ADJ (G:(A->bool)#(A->A->bool)#(A->A->A))` V_SEQ_CONG)
+  THEN ASM_REWRITE_TAC[] THEN
+  (CONJ_TAC THENL [ALL_TAC; MATCH_MP_TAC ADJ_ROTATE THEN ASM_REWRITE_TAC[]])
+  THEN REPEAT GEN_TAC THEN DISCH_TAC THEN ASM_SIMP_TAC[MIRROR_PREV] THEN
+  MP_TAC(ISPECL [wG; `u:A`; `a:A`] NEXT_TRI) THEN ASM_REWRITE_TAC[] THEN
+  ASM_MESON_TAC[TRI_ENDS]);;
+
+(* the rules come in pairs of mirror images; three rules are their own       *)
+
+let SPOKE_BASE = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v.
+     TIGHT G /\ ADJ G w v ==> ?b. SPOKE G w v (b + 5) = v`,
+  REPEAT STRIP_TAC THEN EXISTS_TAC `5 * DEG G (w:A) - 5` THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`] NEXT_PERIOD) THEN
+  ASM_SIMP_TAC[TIGHT_ROTATION] THEN STRIP_TAC THEN
+  ASM_SIMP_TAC[ARITH_RULE `0 < d ==> 5 * d - 5 + 5 = 5 * d`] THEN
+  SUBGOAL_THEN `v = SPOKE G w (v:A) 0` (fun th -> GEN_REWRITE_TAC RAND_CONV
+    [th]) THENL [REWRITE_TAC[SPOKE; FPOW]; ALL_TAC] THEN
+  ASM_SIMP_TAC[SPOKE_EQ; MOD_0] THEN ONCE_REWRITE_TAC[MULT_SYM] THEN
+  REWRITE_TAC[MOD_MULT]);;
+
+let ou_alone =
+  let rec go = function
+      a::b::t when snd(dest_pair a) = snd(dest_pair b) -> go t
+    | a::t -> snd(dest_pair a)::go t
+    | [] -> [] in
+  go (dest_list(rand(concl RULES)));;
+
+let ALONE_SAME = map (fun items ->
+  let both = map (fun m -> snd(ou_rule true (mk_pair(m,items)))) [`F`; `T`] in
+  let same th = CONV_RULE(RAND_CONV(REWRITE_CONV[OUTLETS_OK; ALL])) th in
+  let a = same (hd both) and b = same (el 1 both) in
+  let eq = CONJ_ACI_RULE(mk_eq(rand(concl a),rand(concl b))) in
+  TRANS a (TRANS eq (SYM b))) ou_alone;;
+
+let FILTER_SWAP = prove
+ (`(P a <=> Q b) /\ (P b <=> Q a) /\
+   LENGTH (FILTER P l) = LENGTH (FILTER Q l)
+   ==> LENGTH (FILTER P (CONS (a:A) (CONS b l))) =
+       LENGTH (FILTER Q (CONS a (CONS b l)))`,
+  STRIP_TAC THEN ASM_CASES_TAC `(Q:A->bool) a` THEN
+  ASM_CASES_TAC `(Q:A->bool) b` THEN
+  ASM_REWRITE_TAC[LIST_FILTER; LENGTH] THEN ASM_MESON_TAC[]);;
+
+let FILTER_KEEP = prove
+ (`(P a <=> Q a) /\ LENGTH (FILTER P l) = LENGTH (FILTER Q l)
+   ==> LENGTH (FILTER P (CONS (a:A) l)) = LENGTH (FILTER Q (CONS a l))`,
+  STRIP_TAC THEN ASM_CASES_TAC `(Q:A->bool) a` THEN
+  ASM_REWRITE_TAC[LIST_FILTER; LENGTH] THEN ASM_MESON_TAC[]);;
+
+let MIRROR_FLOW = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) s t.
+     TIGHT G /\ ADJ G s t ==> FLOW (MIRROR G) s t = FLOW G s t`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `!m items. OBEYS (MIRROR G) (m,items) s (t:A) <=>
+                          OBEYS G (~m,items) s t` ASSUME_TAC THENL
+   [ASM_SIMP_TAC[MIRROR_OBEYS]; ALL_TAC] THEN
+  SUBGOAL_THEN `ADJ G (t:A) s` ASSUME_TAC THENL
+   [ASM_MESON_TAC[TIGHT_ROTATION; ROTATION_ADJ]; ALL_TAC] THEN
+  MP_TAC(ISPECL [wG; `t:A`; `s:A`] SPOKE_BASE) THEN ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_TAC `b:num`) THEN
+  MAP_EVERY (fun th -> MP_TAC(DISCH_ALL
+     (INST [`t:A`,`w:A`; `s:A`,`v:A`] th))) ALONE_SAME THEN
+  ASM_REWRITE_TAC[] THEN REPEAT DISCH_TAC THEN
+  REWRITE_TAC[FLOW; RULES] THEN
+  (let here = CONV_TAC(BINOP_CONV BETA_CONV) THEN ASM_REWRITE_TAC[] in
+   let rec go = function
+      a::b::l when snd(dest_pair a) = snd(dest_pair b) ->
+        MATCH_MP_TAC FILTER_SWAP THEN
+        CONJ_TAC THENL [here; CONJ_TAC THENL [here; go l]]
+    | a::l -> MATCH_MP_TAC FILTER_KEEP THEN CONJ_TAC THENL [here; go l]
+    | [] -> ALL_TAC in
+   go (dest_list(rand(concl RULES)))) THEN
+  REWRITE_TAC[LIST_FILTER]);;
+
+let MIRROR_CHARGE = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w.
+     TIGHT G ==> CHARGE (MIRROR G) w = CHARGE G w`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[CHARGE; DEG; MIRROR_PARTS] THEN
+  AP_TERM_TAC THEN MATCH_MP_TAC ISUM_EQ THEN REWRITE_TAC[IN_ELIM_THM] THEN
+  X_GEN_TAC `v:A` THEN DISCH_TAC THEN
+  SUBGOAL_THEN `ADJ G (v:A) w` ASSUME_TAC THENL
+   [ASM_MESON_TAC[TIGHT_ROTATION; ROTATION_ADJ]; ASM_SIMP_TAC[MIRROR_FLOW]]);;
+
 type_invention_error := false;;

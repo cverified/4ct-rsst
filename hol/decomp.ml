@@ -1035,10 +1035,10 @@ let decompile name size prog k0 n args frame =
     let k = dc_int (hd (snd ins.(i))) in
     let fth,_,_ = assoc k !dc_callees in
     let th = MATCH_MP (MATCH_MP memb (ith i)) (fst prog.(k)) in
-    let fth = INST [am,dc_A; z,`z:bool`; cf,`cf:bool`;
-                    kn (i + 1),`kr:num`] fth in
     let l' = dc_unl (lhand (rand (rand (rator (rator (concl fth)))))) in
-    let fth = INST (mapfilter (fun (r,v) ->
+    (* one substitution: z and cf can mention the registers *)
+    let fth = INST ([am,dc_A; z,`z:bool`; cf,`cf:bool`;
+                     kn (i + 1),`kr:num`] @ mapfilter (fun (r,v) ->
       if is_var v && v = dc_reg r then assoc r l,v else fail ()) l') fth in
     let fr' = rand (rator (rator (rator (rator (rator (concl fth)))))) in
     MATCH_MP (NMP th) (after ctx i l am z cf (dc_n k) fth fr' true

@@ -97,23 +97,30 @@ unsigned match(unsigned c, unsigned x, unsigned y, unsigned o)
   return 1;
 }
 
+unsigned entries(unsigned c, unsigned x, unsigned y)
+{
+  while (a[c] != 0) {
+    if (match(c + 2, x, y, 0) != 0)
+      return a[c + 1];
+    if (match(c + 2, x, y, 1) != 0)
+      return a[c + 1];
+    c = c + a[c];
+  }
+  return 0;
+}
+
 unsigned search()
 {
-  unsigned n, x, y, c, z;
+  unsigned n, x, y, z;
   n = a[204500];
   for (x = 0; x < 5 * n + 1; x++)
     if (a[204200 + x] != 0)
       for (y = 0; y < 5 * n + 1; y++) {
         z = a[200000 + 64 * x + y];
         if (z != 0 && z != 255) {
-          c = a[a[1] + 16 * a[204200 + x] + a[204200 + y]];
-          while (a[c] != 0) {
-            if (match(c + 2, x, y, 0) != 0)
-              return a[c + 1];
-            if (match(c + 2, x, y, 1) != 0)
-              return a[c + 1];
-            c = c + a[c];
-          }
+          z = entries(a[16 * a[204200 + x] + a[204200 + y]], x, y);
+          if (z != 0)
+            return z;
         }
       }
   return 0;
@@ -164,7 +171,7 @@ unsigned outlets(unsigned c, unsigned e, unsigned x)
 unsigned halve(unsigned e, unsigned p, unsigned s)
 {
   unsigned i, t;
-  for (i = 0; i < 5 * a[204500] + 1; i++) {
+  for (i = 0; i < 61; i++) {
     t = a[e + i];
     a[e + 64 + i] = t;
     if (i == p) {
@@ -175,170 +182,201 @@ unsigned halve(unsigned e, unsigned p, unsigned s)
   return 0;
 }
 
+unsigned flows(unsigned e, unsigned set)
+{
+  unsigned n, i, f, r, sp, sn;
+  n = a[204500];
+  f = 1000;
+  r = 0;
+  sp = 0;
+  sn = 0;
+  for (i = 0; i < n; i++)
+    if (((set >> i) & 1) != 0) {
+      outlets(a[160], e, i);
+      r = r + a[204300];
+      f = f + a[204301];
+      if (sp == 0)
+        sp = a[204302];
+      outlets(a[161], e, i);
+      f = f - a[204301];
+      if (sn == 0)
+        sn = a[204302];
+    }
+  a[204310] = sp;
+  a[204311] = sn;
+  a[204312] = f;
+  return f + r;
+}
+
+unsigned leaf(unsigned e)
+{
+  unsigned i, r, t, k, sp;
+  degrees(e, 0);
+  skeleton();
+  if (search() != 0)
+    return 65536;
+  degrees(e, 1);
+  skeleton();
+  r = search();
+  sp = a[204311];
+  for (i = 0; i < r; i++) {
+    t = a[204100 + i];
+    k = a[e + t];
+    if ((k & (k - 1)) != 0)
+      sp = t << 8 | 1 << (a[204200 + t] - 1);
+  }
+  return sp;
+}
+
 unsigned bound(unsigned e, unsigned set, unsigned v)
 {
-  unsigned n, b, f, r, i, k, t, sp, sn;
-  n = a[204500];
+  unsigned b, i, sp, fuel;
   b = e;
   e = e + 64;
-  for (i = 0; i < 5 * n + 1; i++)
+  for (i = 0; i < 61; i++)
     a[e + i] = a[b + i];
+  fuel = 1000000000;
   while (e != b) {
-    if (e > 270000)
+    if (fuel == 0 || e > 270000)
       return 0;
-    f = 1000;
-    r = 0;
-    sp = 0;
-    sn = 0;
-    for (i = 0; i < n; i++)
-      if (((set >> i) & 1) != 0) {
-        outlets(a[2], e, i);
-        r = r + a[204300];
-        f = f + a[204301];
-        if (sp == 0)
-          sp = a[204302];
-        outlets(a[3], e, i);
-        f = f - a[204301];
-        if (sn == 0)
-          sn = a[204302];
-      }
-    if (f + r <= v)
+    fuel--;
+    sp = 65536;
+    if (flows(e, set) > v) {
+      sp = a[204310];
+      if (a[204312] > v)
+        sp = leaf(e);
+    }
+    if (sp == 0)
+      return 0;
+    if (sp == 65536)
       e = e - 64;
     else {
-      if (f > v) {
-        degrees(e, 0);
-        skeleton();
-        sp = 65536;
-        if (search() == 0) {
-          degrees(e, 1);
-          skeleton();
-          r = search();
-          sp = 0;
-          for (i = 0; i < r; i++) {
-            t = a[204100 + i];
-            k = a[e + t];
-            if ((k & (k - 1)) != 0)
-              sp = t << 8 | 1 << (a[204200 + t] - 1);
-          }
-          if (sp == 0)
-            sp = sn;
-          if (sp == 0)
-            return 0;
-        }
-      }
-      if (sp == 65536)
-        e = e - 64;
-      else {
-        halve(e, sp >> 8, sp & 255);
-        e = e + 64;
-      }
+      halve(e, sp >> 8, sp & 255);
+      e = e + 64;
     }
   }
   return 1;
 }
 
+unsigned charges(unsigned c, unsigned e, unsigned t)
+{
+  unsigned n, i, x, p, q, total, w;
+  n = a[204500];
+  if (n == 12)
+    return bound(e, 32, 1005);
+  if (t == 0)
+    return bound(e, 0, 0);
+  for (i = 0; i < n; i++)
+    a[204400 + i] = 0;
+  total = 0;
+  w = 0;
+  while (t != 0) {
+    t--;
+    x = a[c] & 65535;
+    p = (a[c] >> 16) & 3;
+    q = (a[c] >> 18) & 65535;
+    c++;
+    for (i = 0; i < n; i++)
+      if (((x >> i) & 1) != 0)
+        a[204400 + i] = a[204400 + i] + p;
+    total = total + p * q;
+    w = w + p;
+    if (bound(e, x, q) == 0)
+      return 0;
+  }
+  for (i = 0; i < n; i++)
+    if (a[204400 + i] != 2)
+      return 0;
+  return total + 120 <= 20 * n + 1 + 1000 * w;
+}
+
+unsigned symmetry(unsigned c, unsigned e, unsigned t)
+{
+  unsigned n, i, x, y, p, q;
+  n = a[204500];
+  x = t & 15;
+  y = (t >> 4) & 1;
+  t = t >> 5;
+  for (i = 0; i < 2 * n; i++)
+    a[204400 + i] = 255;
+  while (t != 0) {
+    t--;
+    p = (a[c] >> 8) & 31;
+    a[204400 + p] = a[204400 + p] & a[c] & 255;
+    c++;
+  }
+  for (i = 0; i < 2 * n; i++) {
+    p = i % n;
+    if (y == 0)
+      q = (x + p) % n;
+    else
+      q = (x + 2 * n - p - i / n) % n;
+    if ((a[e + i / n * n + q] & (255 - a[204400 + i])) != 0)
+      return 0;
+  }
+  q = 210000;
+  while (q != e + 64) {
+    p = 0;
+    for (i = 0; i < 2 * n; i++)
+      if ((a[q + i] & a[204400 + i]) == 0)
+        p = 1;
+    if (p == 0)
+      return 0;
+    q = q + 64;
+  }
+  return 1;
+}
+
+unsigned cases(unsigned c)
+{
+  unsigned n, i, k, t, e, ok;
+  n = a[204500];
+  e = 210000;
+  for (i = 0; i < 5 * n; i++)
+    a[e + i] = 255;
+  a[e + 5 * n] = 1 << (n - 5);
+  while (e != 209936) {
+    if (c > 150000 || e > 240000)
+      return 0;
+    k = (a[c] >> 28) & 7;
+    t = a[c] & 268435455;
+    c++;
+    ok = 0;
+    if (k == 1) {
+      halve(e, t >> 8, t & 255);
+      e = e + 128;
+      ok = 1;
+    }
+    if (k == 2 && t < 32) {
+      ok = charges(c, e, t);
+      c = c + t;
+    }
+    if (k == 3 && t < 4096 && n < 12) {
+      ok = symmetry(c, e, t);
+      c = c + (t >> 5);
+    }
+    if (ok == 0)
+      return 0;
+    e = e - 64;
+  }
+  return c;
+}
+
 int main()
 {
-  unsigned c, n, e, k, i, t, x, y, p, q, w, total;
-  c = a[4];
-  while (a[c] != 0) {
-    n = a[c];
+  unsigned n, c;
+  c = a[162];
+  for (n = 5; n < 13; n++) {
     a[204500] = n;
-    a[204501] = a[c + 1];
-    a[204502] = a[c + 2];
-    c = c + 3;
-    e = 210000;
-    for (i = 0; i < 5 * n; i++)
-      a[e + i] = 255;
-    a[e + 5 * n] = a[c];
-    c++;
-    while (e != 209936) {
-      k = a[c] >> 28;
-      t = a[c] & 268435455;
-      c++;
-      if (k == 1) {
-        halve(e, t >> 8, t & 255);
-        e = e + 64;
-      }
-      if (k == 2) {
-        if (bound(e, 0, 0) == 0)
-          return 2;
-        e = e - 64;
-      }
-      if (k == 3) {
-        for (i = 0; i < n; i++)
-          a[204400 + i] = 0;
-        total = 0;
-        w = 0;
-        while (t != 0) {
-          t--;
-          x = a[c] & 65535;
-          p = (a[c] >> 16) & 3;
-          q = a[c] >> 18;
-          c++;
-          for (i = 0; i < n; i++)
-            if (((x >> i) & 1) != 0)
-              a[204400 + i] = a[204400 + i] + p;
-          total = total + p * q;
-          w = w + p;
-          if (bound(e, x, q) == 0)
-            return 3;
-        }
-        for (i = 0; i < n; i++)
-          if (a[204400 + i] != 2)
-            return 4;
-        if (total + 120 > 20 * n + 1 + 1000 * w)
-          return 5;
-        e = e - 64;
-      }
-      if (k == 4) {
-        x = t & 15;
-        y = (t >> 4) & 1;
-        t = t >> 5;
-        for (i = 0; i < 2 * n; i++)
-          a[204400 + i] = 255;
-        while (t != 0) {
-          t--;
-          p = a[c] >> 8;
-          a[204400 + p] = a[204400 + p] & a[c] & 255;
-          c++;
-        }
-        for (i = 0; i < 2 * n; i++) {
-          p = i;
-          if (i >= n)
-            p = i - n;
-          if (y == 0)
-            q = (x + p) % n;
-          else {
-            q = (x + n - p) % n;
-            if (i >= n)
-              q = (q + n - 1) % n;
-          }
-          if (i >= n)
-            q = q + n;
-          if ((a[e + q] & (255 - a[204400 + i])) != 0)
-            return 6;
-        }
-        q = 210000;
-        while (q != e + 64) {
-          p = 0;
-          for (i = 0; i < 2 * n; i++)
-            if ((a[q + i] & a[204400 + i]) == 0)
-              p = 1;
-          if (p == 0)
-            return 7;
-          q = q + 64;
-        }
-        e = e - 64;
-      }
-      if (k == 5) {
-        if (bound(e, t & 65535, t >> 16) == 0)
-          return 8;
-        e = e - 64;
-      }
-      if (k == 0 || k > 5)
-        return 9;
+    a[204501] = 0;
+    a[204502] = n;
+    if (n == 12) {
+      a[204501] = 2;
+      a[204502] = 11;
     }
+    c = cases(c);
+    if (c == 0)
+      return n;
   }
   return 0;
 }

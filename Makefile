@@ -2,6 +2,7 @@ CC = gcc
 OPT = -O2
 WARN = -std=c99 -pedantic -Wall -Wextra -Werror
 CONF = rsst/reduce/unavoidable.conf
+PRESENT = $(wildcard rsst/discharge/present*)
 MKPORT = python3 -I tools/mkport.py $(CONF)
 SRC = port/src
 WRAP = machine/aarch64
@@ -9,11 +10,12 @@ WRAP = machine/aarch64
 # generated single-file C ports: live accessors + common part + variant
 GEN = port/reducestraight.c port/reducestraightpacked.c \
   port/reducelist.c port/reducesweep.c port/reducesweeppacked.c \
-  port/reducework.c port/reducefast.c port/reduceverified.c
+  port/reducework.c port/reducefast.c port/reduceverified.c \
+  port/reducecartwheel.c
 # machine code (AArch64), compiled from the C ports by tools/cc.py (also
 # the program for the HOL Light rule ARM_COMPUTE in build/m/*.hol)
 MACHINE = build/m/straight build/m/straightpacked build/m/sweep \
-  build/m/sweeppacked build/m/verified
+  build/m/sweeppacked build/m/verified build/m/cartwheel
 # C programs with a big initialized array (large executables): built for
 # timing only and removed afterwards
 BIG = build/list32 build/sweep32 build/sweep64 build/sweeppacked64
@@ -63,6 +65,11 @@ port/reduceverified.c build/m/verified.edges &: tools/mkverified.py \
   tools/rsstdata.py $(SRC)/verified.c $(CONF) | build/m
 	python3 tools/mkverified.py 32000000 port/reduceverified.c \
 	  $(SRC)/verified.c build/m/verified.edges
+
+# the discharging program, (4.4) of RSST, for hol/
+port/reducecartwheel.c: tools/mkcartwheel.py tools/rsstdata.py \
+  $(SRC)/cartwheel.c $(CONF) rsst/discharge/rules $(PRESENT)
+	python3 tools/mkcartwheel.py 280000 $@ $(SRC)/cartwheel.c
 
 build/reduce32: port/reducestraight.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<
