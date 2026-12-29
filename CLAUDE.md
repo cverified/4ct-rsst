@@ -1181,6 +1181,8 @@ rsst_main.ml in hol/ (the other files through needs).
   (2.5) and (3.5).  Test a new unproved
   statement when that is possible: a false one makes everything after it
   worthless.
+- mk_thm adds to axioms (): after a full load length (axioms ()) must be 3 +
+  the number of unproved statements.
 - Pitfalls: {t | p} binds every variable that t and p share, also a
   graph G: write {t | x | p}; type_invention_error := true in these files
   turns that into an error.  T, o, inf, REST, I are constants.
