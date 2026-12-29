@@ -3885,3 +3885,247 @@ let MAIN_61_ROUNDS = prove
   ASM_REWRITE_TAC[] THEN
   UNDISCH_TAC `ROUNDS_REST B4 B` THEN REWRITE_TAC[ROUNDS_REST; SAFE] THEN
   REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC);;
+
+(* the second half: the table with the contract *)
+
+let SAVE_529 = prove
+ (`!B r. SAFE B (UPD B 32065529 r) /\ UPD B 32065529 r 32065529 = r /\
+         (!i. i < 1000000 ==> UPD B 32065529 r i = B i)`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[SAFE; UPD] THEN REPEAT STRIP_TAC THEN
+  COND_CASES_TAC THEN REWRITE_TAC[] THEN ASM_ARITH_TAC);;
+
+let MAIN_61 = prove
+ (`!A D r cnt t m m2 b c K.
+     READY A D r cnt /\ LIVE16 A /\ 0 < r /\ r <= 14 /\ TABLE_AT D t r m /\
+     KOK r K /\
+     (!d. VALIDCOL (\i. D (t + i)) m d
+          ==> ~INDICES r K (IDX r (RCOL r d))) /\
+     D (t + m) = m2 /\ t + m + 1 + m2 <= 100000 /\
+     (~(m2 = 0) ==> TABLE_AT D (t + m + 1) r m2)
+     ==> WP (SUMP (\(B,r',cnt',x). r' = r /\ cnt' = cnt /\
+                     x = t + m + 1 + m2 /\ READY B D r cnt /\ LIVE16 B /\
+                     VERDICT r (INDICES r K) (\i. D (t + m + 1 + i)) m2)
+                  (\(B:num->num,v). ~(v = 0)))
+            (main_61 A b c r cnt m r t)`,
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC MAIN_61_ROUNDS THEN
+  MAP_EVERY EXISTS_TAC [`D:num->num`; `K:(num->int)->bool`] THEN
+  ASM_REWRITE_TAC[] THEN
+  MAP_EVERY X_GEN_TAC [`B:num->num`; `x28:num`] THEN STRIP_TAC THEN
+  SUBGOAL_THEN `READY B D r cnt` ASSUME_TAC THENL
+   [ASM_MESON_TAC[READY_SAFE]; ALL_TAC] THEN
+  SUBGOAL_THEN `(B:num->num) (t + m) = m2 /\
+                (!i. i < 100000 ==> B i = D i) /\ POWERS B`
+  STRIP_ASSUME_TAC THENL
+   [RULE_ASSUM_TAC(REWRITE_RULE[READY]) THEN
+    MP_TAC(ARITH_RULE `t + m + 1 + m2 <= 100000 ==> t + m < 100000`) THEN
+    ASM_REWRITE_TAC[] THEN DISCH_TAC THEN ASM_SIMP_TAC[] THEN
+    ASM_REWRITE_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `t + m < 32065536 /\ WADD (t + m) 1 = t + m + 1 /\
+                WADD (t + m + 1) m2 = t + m + 1 + m2`
+  STRIP_ASSUME_TAC THENL
+   [CONJ_TAC THENL [NARITH_TAC; ALL_TAC] THEN
+    CONV_ASM W_CONV THEN REWRITE_TAC[GSYM ADD_ASSOC]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[] THEN CONV_TAC(ONCE_DEPTH_CONV let_CONV) THEN
+  ASM_REWRITE_TAC[] THEN
+  COND_CASES_TAC THENL
+   [REWRITE_TAC[WP; SUMP] THEN BETAS_TAC THEN ASM_REWRITE_TAC[VERDICT] THEN
+    DISJ1_TAC THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  COND_CASES_TAC THENL
+   [REWRITE_TAC[WP; SUMP] THEN BETAS_TAC THEN REWRITE_TAC[ARITH_EQ];
+    ALL_TAC] THEN
+  REWRITE_TAC[WP_OBIND] THEN
+  FIRST_X_ASSUM(MP_TAC o check (fun th -> is_imp (concl th) &&
+    can (find_term ((=) `TABLE_AT`)) (concl th))) THEN
+  ASM_REWRITE_TAC[TABLE_AT] THEN STRIP_TAC THEN
+  STRIP_ASSUME_TAC(SPECL [`B:num->num`; `r:num`] SAVE_529) THEN
+  ABBREV_TAC `B3 = UPD B 32065529 r` THEN
+  SUBGOAL_THEN `READY B3 D r cnt` ASSUME_TAC THENL
+   [ASM_MESON_TAC[READY_SAFE]; ALL_TAC] THEN
+  MP_TAC(SPECL [`B3:num->num`; `\i. (D:num->num) ((t + m + 1) + i)`;
+                `m2:num`; `r:num`; `t + m + 1`; `1`] COLOURINGS) THEN
+  ANTS_TAC THENL
+   [ASM_REWRITE_TAC[] THEN BETAS_TAC THEN CONJ_TAC THENL
+     [X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+      MATCH_MP_TAC EQ_TRANS THEN
+      EXISTS_TAC `(B:num->num) ((t + m + 1) + i)` THEN CONJ_TAC THEN
+      FIRST_X_ASSUM MATCH_MP_TAC THEN NARITH_TAC;
+      RULE_ASSUM_TAC(REWRITE_RULE[READY]) THEN ASM_REWRITE_TAC[]];
+    DISCH_THEN WP_USE_TAC] THEN
+  MAP_EVERY X_GEN_TAC [`C:num->num`; `v:num`] THEN
+  REWRITE_TAC[POST; ARITH_EQ] THEN STRIP_TAC THEN
+  SUBGOAL_THEN `(C:num->num) 32065529 = r` SUBST1_TAC THENL
+   [MATCH_MP_TAC EQ_TRANS THEN EXISTS_TAC `(B3:num->num) 32065529` THEN
+    CONJ_TAC THENL
+     [FIRST_X_ASSUM MATCH_MP_TAC THEN ARITH_TAC; ASM_REWRITE_TAC[]];
+    REWRITE_TAC[]] THEN
+  ASM_CASES_TAC `v = 0` THENL
+   [ALL_TAC;
+    ASM_REWRITE_TAC[WP; SUMP] THEN BETAS_TAC THEN REWRITE_TAC[ARITH_EQ]] THEN
+  UNDISCH_THEN `v = 0` SUBST_ALL_TAC THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[]) THEN
+  FIRST_X_ASSUM(CONJUNCTS_THEN ASSUME_TAC o check (is_conj o concl)) THEN
+  REWRITE_TAC[WP; SUMP] THEN BETAS_TAC THEN ASM_REWRITE_TAC[] THEN
+  REPEAT CONJ_TAC THENL
+   [MATCH_MP_TAC READY_SAFE THEN EXISTS_TAC `B3:num->num` THEN
+    ASM_REWRITE_TAC[SAFE] THEN GEN_TAC THEN DISCH_TAC THEN
+    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
+    REWRITE_TAC[LIVE16] THEN X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+    SUBGOAL_THEN `(C:num->num) (200000 + i) = B (200000 + i)` SUBST1_TAC THENL
+     [MATCH_MP_TAC EQ_TRANS THEN EXISTS_TAC `(B3:num->num) (200000 + i)` THEN
+      CONJ_TAC THENL
+       [ASM_SIMP_TAC[];
+        FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC];
+      RULE_ASSUM_TAC(REWRITE_RULE[LIVE16]) THEN ASM_SIMP_TAC[]];
+    REWRITE_TAC[VERDICT] THEN DISJ2_TAC THEN ASM_REWRITE_TAC[] THEN
+    X_GEN_TAC `d:num->num` THEN DISCH_TAC THEN DISCH_TAC THEN
+    SUBGOAL_THEN `IDX r (RCOL r d) < 797162` ASSUME_TAC THENL
+     [MP_TAC(SPECL [`r:num`; `RCOL r d`] IDX_BOUND) THEN
+      ASM_REWRITE_TAC[]; ALL_TAC] THEN
+    SUBGOAL_THEN `(B:num->num) (200000 + IDX r (RCOL r d)) = 0` MP_TAC THENL
+     [MATCH_MP_TAC EQ_TRANS THEN
+      EXISTS_TAC `(B3:num->num) (200000 + IDX r (RCOL r d))` THEN
+      CONJ_TAC THENL
+       [CONV_TAC SYM_CONV THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+        UNDISCH_TAC `IDX r (RCOL r d) < 797162` THEN ARITH_TAC;
+        FIRST_X_ASSUM MATCH_MP_TAC THEN
+        ASM_REWRITE_TAC[GSYM ADD_ASSOC]];
+      ASM_SIMP_TAC[]]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* All configurations.  The address of a configuration in the data: r, m,    *)
+(* the table of m rows, m2 and the table with the contract of m2 rows.       *)
+(* ------------------------------------------------------------------------- *)
+
+let NEXTCF = new_definition
+ `NEXTCF (D:num->num) x = x + D (x + 1) + 3 + D (x + D (x + 1) + 2)`;;
+
+let CONFAT = new_definition
+ `CONFAT (D:num->num) x <=>
+    0 < D x /\ D x <= 14 /\ TABLE_AT D (x + 2) (D x) (D (x + 1)) /\
+    NEXTCF D x < 100000 /\
+    (~(D (x + D (x + 1) + 2) = 0)
+     ==> TABLE_AT D (x + D (x + 1) + 3) (D x) (D (x + D (x + 1) + 2)))`;;
+
+let CHAIN = define
+ `(CHAIN D x [] <=> D x = 0) /\
+  (CHAIN D x (CONS y l) <=> y = x /\ CONFAT D x /\ CHAIN D (NEXTCF D x) l)`;;
+
+let CHECKED = new_definition
+ `CHECKED D x <=>
+    !K. KOK (D x) K /\
+        (!d. VALIDCOL (\i. D ((x + 2) + i)) (D (x + 1)) d
+             ==> ~INDICES (D x) K (IDX (D x) (RCOL (D x) d)))
+        ==> VERDICT (D x) (INDICES (D x) K)
+              (\i. D ((x + 2) + D (x + 1) + 1 + i)) (D (x + D (x + 1) + 2))`;;
+
+let KOK_EMPTY = prove
+ (`!r. KOK r {}`,
+  REWRITE_TAC[KOK; CONSISTENT; NOT_IN_EMPTY; EMPTY_SUBSET]);;
+
+let INDICES_EMPTY = prove
+ (`!r k. ~INDICES r {} k`,
+  REWRITE_TAC[INDICES; NOT_IN_EMPTY]);;
+
+let MAIN_61_ALL = prove
+ (`!A D x cnt b c.
+     READY A D (D x) cnt /\ LIVE16 A /\ CONFAT D x
+     ==> WP (SUMP (\(B,r',cnt',x'). r' = D x /\ cnt' = cnt /\
+                     x' = NEXTCF D x /\ READY B D (D x) cnt /\ LIVE16 B /\
+                     CHECKED D x)
+                  (\(B:num->num,v). ~(v = 0)))
+            (main_61 A b c (D x) cnt (D (x + 1)) (D x) (x + 2))`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[CONFAT; NEXTCF] THEN STRIP_TAC THEN
+  ABBREV_TAC `r = (D:num->num) x` THEN
+  ABBREV_TAC `m = (D:num->num) (x + 1)` THEN
+  ABBREV_TAC `m2 = (D:num->num) (x + m + 2)` THEN
+  ABBREV_TAC `HYP = \K. KOK r K /\
+      !d. VALIDCOL (\i. D ((x + 2) + i)) m d
+          ==> ~INDICES r K (IDX r (RCOL r d))` THEN
+  SUBGOAL_THEN
+   `!K. WP (SUMP (\(B,r',cnt',x'). (r' = r /\ cnt' = cnt /\
+                     x' = x + m + 3 + m2 /\ READY B D r cnt /\ LIVE16 B) /\
+                     ((HYP:((num->int)->bool)->bool) K ==>
+                      VERDICT r (INDICES r K)
+                                  (\i. D ((x + 2) + m + 1 + i)) m2))
+                  (\(B:num->num,v). ~(v = 0)))
+            (main_61 A b c r cnt m r (x + 2))`
+  MP_TAC THENL
+   [GEN_TAC THEN
+    SUBGOAL_THEN
+     `?K'. (HYP:((num->int)->bool)->bool) K' /\ (HYP K ==> K' = K)`
+    STRIP_ASSUME_TAC THENL
+     [ASM_CASES_TAC `(HYP:((num->int)->bool)->bool) K` THENL
+       [ASM_MESON_TAC[]; ALL_TAC] THEN
+      EXISTS_TAC `{}:(num->int)->bool` THEN ASM_REWRITE_TAC[] THEN
+      EXPAND_TAC "HYP" THEN REWRITE_TAC[KOK_EMPTY; INDICES_EMPTY];
+      ALL_TAC] THEN
+    UNDISCH_TAC `(HYP:((num->int)->bool)->bool) K'` THEN
+    FIRST_ASSUM(fun th ->
+      GEN_REWRITE_TAC (LAND_CONV o RATOR_CONV) [SYM th]) THEN
+    BETA_TAC THEN STRIP_TAC THEN
+    MP_TAC(SPECL [`A:num->num`; `D:num->num`; `r:num`; `cnt:num`; `x + 2`;
+      `m:num`; `m2:num`; `b:num`; `c:num`; `K':(num->int)->bool`]
+      MAIN_61) THEN
+    ANTS_TAC THENL
+     [ASM_REWRITE_TAC[] THEN
+      REWRITE_TAC[ARITH_RULE `(x + 2) + m = x + m + 2`;
+                  ARITH_RULE `(x + 2) + m + 1 = x + m + 3`] THEN
+      ASM_REWRITE_TAC[] THEN
+      UNDISCH_TAC `x + m + 3 + m2 < 100000` THEN ARITH_TAC; ALL_TAC] THEN
+    MATCH_MP_TAC(REWRITE_RULE[IMP_CONJ; RIGHT_IMP_FORALL_THM] (MESON[WP_MONO]
+      `(!x. p x ==> q x) ==> WP (p:V->bool) r ==> WP q r`)) THEN
+    MATCH_MP_TAC sum_INDUCT THEN REWRITE_TAC[FORALL_PAIR_THM; SUMP] THEN
+    BETAS_TAC THEN REPEAT GEN_TAC THEN STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL [ARITH_TAC; DISCH_TAC] THEN
+    SUBGOAL_THEN `K':(num->int)->bool = K` (SUBST1_TAC o SYM) THENL
+     [ASM_MESON_TAC[]; ASM_REWRITE_TAC[]]; ALL_TAC] THEN
+  DISCH_THEN(MP_TAC o MATCH_MP WP_FORALL) THEN
+  MATCH_MP_TAC(MESON[WP_MONO]
+    `(!x. p x ==> q x) ==> WP (p:V->bool) r ==> WP q r`) THEN
+  MATCH_MP_TAC sum_INDUCT THEN REWRITE_TAC[FORALL_PAIR_THM; SUMP] THEN
+  BETAS_TAC THEN REWRITE_TAC[FORALL_AND_THM] THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN ASM_REWRITE_TAC[CHECKED] THEN
+  GEN_TAC THEN DISCH_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+  EXPAND_TAC "HYP" THEN ASM_REWRITE_TAC[]);;
+
+let MAIN_BASE = new_definition
+ `MAIN_BASE A D r cnt <=>
+    POWERS A /\ (!i. i < 100000 ==> A i = (D:num->num) i) /\ LIVE16 A /\
+    (~(r = 0) ==> READY A D r cnt)`;;
+
+(* the registers saved around the call of matchings *)
+
+let SAVES = prove
+ (`!A D r m e.
+     POWERS A /\ (!i. i < 100000 ==> A i = (D:num->num) i) /\ LIVE16 A
+     ==> let A' = UPD (UPD (UPD (UPD A 32065529 r) 32065530 m) 32065531 r)
+                      32065532 e in
+         POWERS A' /\ (!i. i < 100000 ==> A' i = D i) /\ LIVE16 A' /\
+         A' 32065529 = r /\ A' 32065530 = m /\ A' 32065531 = r /\
+         A' 32065532 = e`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN CONV_TAC let_CONV THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[POWERS; LIVE16]) THEN
+  REWRITE_TAC[POWERS; LIVE16; UPD; ARITH_EQ] THEN
+  REPEAT CONJ_TAC THEN X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+  REPEAT(COND_CASES_TAC THENL [ASM_ARITH_TAC; ALL_TAC]) THEN
+  ASM_SIMP_TAC[]);;
+
+let MSIDE_KEEPS = prove
+ (`!A B D. MSIDE A B /\ POWERS A /\
+           (!i. i < 100000 ==> A i = (D:num->num) i) /\ LIVE16 A
+           ==> POWERS B /\ (!i. i < 100000 ==> B i = D i) /\ LIVE16 B /\
+               B 32065529 = A 32065529 /\ B 32065530 = A 32065530 /\
+               B 32065531 = A 32065531 /\ B 32065532 = A 32065532`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN CONJ_TAC THENL
+   [ASM_MESON_TAC[MSIDE_POWERS]; ALL_TAC] THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[MSIDE; LIVE16]) THEN
+  REPEAT CONJ_TAC THENL
+   [X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+    SUBGOAL_THEN `(B:num->num) i = A i` (fun th -> ASM_SIMP_TAC[th]) THEN
+    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
+    REWRITE_TAC[LIVE16] THEN X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+    SUBGOAL_THEN `(B:num->num) (200000 + i) = A (200000 + i)`
+      (fun th -> ASM_SIMP_TAC[th]) THEN
+    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
+    ALL_TAC; ALL_TAC; ALL_TAC; ALL_TAC] THEN
+  FIRST_X_ASSUM MATCH_MP_TAC THEN ARITH_TAC);;
