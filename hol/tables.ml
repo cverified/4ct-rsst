@@ -9,6 +9,8 @@
 needs "verify.ml";;
 needs "rsst_good.ml";;
 
+type_invention_error := true;;
+
 (* ------------------------------------------------------------------------- *)
 (* The critical set is consistent and closed under permutations.             *)
 (* ------------------------------------------------------------------------- *)
@@ -488,13 +490,14 @@ let COMPLETE_LOCAL = prove
   ASSUME_TAC THENL
    [RULE_ASSUM_TAC(REWRITE_RULE[TRICOLOURING_MODULO; ADJ_FREE]) THEN
     ASM_REWRITE_TAC[]; ALL_TAC] THEN
-  ABBREV_TAC `h = \j. (k:num->num->int) (e1 j) (e2 j)` THEN
+  ABBREV_TAC `h = \j:num. (k:num->num->int) (e1 j) (e2 j)` THEN
   SUBGOAL_THEN `!j. j < m ==> COLOUR (h j)` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN EXPAND_TAC "h" THEN
     RULE_ASSUM_TAC(REWRITE_RULE[TRICOLOURING_MODULO; ADJ_FREE]) THEN
     ASM_MESON_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN
-   `!j u v. SAME_EDGE e1 e2 j u v /\ MEM v (ROW C u) ==> h j = k u v`
+   `!j u v. SAME_EDGE e1 e2 j u v /\ MEM v (ROW C u)
+            ==> h j = (k:num->num->int) u v`
   ASSUME_TAC THENL
    [REWRITE_TAC[SAME_EDGE] THEN EXPAND_TAC "h" THEN REPEAT STRIP_TAC THEN
     ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
@@ -538,8 +541,8 @@ let COMPLETE_LOCAL = prove
        (CONJUNCTS_THEN2 ASSUME_TAC MP_TAC))))) THEN
    MATCH_MP_TAC ENTRY_COLOURS THEN
    MAP_EVERY EXISTS_TAC [`C:num#(num#num)list#(num list)list`;
-     `X:num->num->bool`; `k:num->num->int`; `m:num`] THEN
-   ASM_REWRITE_TAC[]));;
+     `k:num->num->int`; `m:num`] THEN
+   REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC));;
 
 (* ------------------------------------------------------------------------- *)
 (* The contract is sparse.                                                   *)
@@ -555,10 +558,10 @@ let SPARSE_LOCAL = prove
  (`!C. FREE_OK C /\
        ALL (\(a,b). THICK_OK C a b /\ THICK_OK C b a) (THICK C)
        ==> SPARSE (FREE C) (OUTER C) (EDGE_SET (THICK C))`,
-  REWRITE_TAC[GSYM ALL_MEM; FORALL_PAIR_THM] THEN REPEAT STRIP_TAC THEN
+  GEN_TAC THEN REWRITE_TAC[GSYM ALL_MEM; FORALL_PAIR_THM] THEN STRIP_TAC THEN
   SUBGOAL_THEN `!a b. EDGE_SET (THICK C) a b ==> THICK_OK C a b`
   ASSUME_TAC THENL
-   [GEN_REWRITE_TAC (ONCE_DEPTH_CONV o LAND_CONV) [EDGE_SET] THEN
+   [REPEAT GEN_TAC THEN REWRITE_TAC[EDGE_SET] THEN STRIP_TAC THEN
     ASM_MESON_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN `!a b. EDGE_SET (THICK C) a b ==> EDGE_SET (THICK C) b a`
   ASSUME_TAC THENL [REWRITE_TAC[EDGE_SET] THEN MESON_TAC[]; ALL_TAC] THEN
@@ -839,12 +842,14 @@ let ALLROWS_ROW = prove
 let ALLI_EL = prove
  (`!P f l k. ALLI P k l /\ SUF f k l
              ==> !i q. i < LENGTH l /\ q < 4 ==> P (k + i) (BYT (f (k + i)) q)`,
-  GEN_TAC THEN GEN_TAC THEN LIST_INDUCT_TAC THEN
-  REWRITE_TAC[ALLI; LENGTH; LT; SUF_CONS] THEN
-  GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[GSYM LT] THEN
-  INDUCT_TAC THEN ASM_SIMP_TAC[ADD_CLAUSES; LT_SUC] THEN
-  FIRST_X_ASSUM(MP_TAC o SPEC `k + 1`) THEN ASM_REWRITE_TAC[] THEN
-  REWRITE_TAC[ARITH_RULE `(k + 1) + i = SUC (k + i)`] THEN MESON_TAC[]);;
+  GEN_TAC THEN GEN_TAC THEN LIST_INDUCT_TAC THENL
+   [REWRITE_TAC[LENGTH; CONJUNCT1 LT];
+    REWRITE_TAC[ALLI; LENGTH; SUF_CONS]] THEN
+  X_GEN_TAC `k:num` THEN FIRST_X_ASSUM(MP_TAC o SPEC `k + 1`) THEN
+  DISCH_THEN(fun th -> STRIP_TAC THEN MP_TAC th) THEN
+  ASM_REWRITE_TAC[] THEN DISCH_TAC THEN INDUCT_TAC THENL
+   [ASM_SIMP_TAC[ADD_CLAUSES];
+    ASM_REWRITE_TAC[LT_SUC; ARITH_RULE `k + SUC i = (k + 1) + i`]]);;
 
 let TABOK_EVAL = prove
  (`!T0 l m. LENGTH l = m /\ 2 <= m /\ m <= 61 /\ SUF T0 0 l /\
@@ -856,7 +861,7 @@ let TABOK_EVAL = prove
   ASM_ARITH_TAC);;
 
 let SOUND_EVAL = prove
- (`!C T0 l m y.
+ (`!C T0 m y.
      FREE_OK C /\ m <= 61 /\ RINGIX C y (RING_SIZE C) /\
      ALLROWS (DART1 C T0 m y) 1 (ROWS C)
      ==> SOUND C T0 m`,
@@ -1136,3 +1141,5 @@ let tb_done1,tb_done2 = (CONJ_PAIR o prove)
    [ASM_MESON_TAC[]; ALL_TAC] THEN
   MP_TAC(SPEC `C:num#(num#num)list#(num list)list` SPARSE_LOCAL) THEN
   ASM_REWRITE_TAC[NOT_CONS_NIL] THEN SIMP_TAC[] THEN ASM_MESON_TAC[]);;
+
+type_invention_error := false;;
