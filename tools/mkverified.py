@@ -3,7 +3,12 @@
 static array (of SIZE words) with the configurations as tables of
 constraints between numbered edges as initializer, followed by the code.
 
-Usage: mkverified.py SIZE out.c code.c
+Usage: mkverified.py SIZE out.c code.c edges
+
+The file edges gets the numbering of the edges, a certificate for the proof
+in hol/tables.ml that the tables are right: for every configuration, in the
+order of the data, a line with its place in unavoidable.conf (from 0) and
+the edges of the first table, and one with the edges of the second table.
 
 The data are for every configuration, in the order of the ring size,
 
@@ -82,15 +87,24 @@ def table(r, x, rows):
 
 def data(conf):
     _, r, x, rows = conf
-    t1 = table(r, [], rows)[1]
-    t2 = table(r, x, rows)[1] if x else []
-    return [r, len(t1)] + t1 + [len(t2)] + t2
+    e1, t1 = table(r, [], rows)
+    e2, t2 = table(r, x, rows) if x else ([], [])
+    return [r, len(t1)] + t1 + [len(t2)] + t2, e1, e2
 
 
 def main():
-    size, out, code = sys.argv[1:4]
-    confs = sorted(configurations(), key=lambda c: c[1])
-    numbers = [x for c in confs for x in data(c)] + [0]
+    size, out, code, edges = sys.argv[1:5]
+    confs = sorted(enumerate(configurations()), key=lambda c: c[1][1])
+    numbers, cert = [], []
+    for k, c in confs:
+        words, e1, e2 = data(c)
+        numbers += words
+        cert.append([k] + [v for e in e1 for v in e])
+        cert.append([v for e in e2 for v in e])
+    numbers.append(0)
+    with open(edges, 'w') as f:
+        for line in cert:
+            f.write(' '.join(map(str, line)) + '\n')
     assert len(numbers) < 100000
     text = ['static unsigned a[%d] = {' % int(size)]
     line = ''

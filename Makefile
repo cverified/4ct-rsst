@@ -9,11 +9,11 @@ WRAP = machine/aarch64
 # generated single-file C ports: live accessors + common part + variant
 GEN = port/reducestraight.c port/reducestraightpacked.c \
   port/reducelist.c port/reducesweep.c port/reducesweeppacked.c \
-  port/reducework.c port/reducefast.c
+  port/reducework.c port/reducefast.c port/reduceverified.c
 # machine code (AArch64), compiled from the C ports by tools/cc.py (also
 # the program for the HOL Light rule ARM_COMPUTE in build/m/*.hol)
 MACHINE = build/m/straight build/m/straightpacked build/m/sweep \
-  build/m/sweeppacked
+  build/m/sweeppacked build/m/verified
 # C programs with a big initialized array (large executables): built for
 # timing only and removed afterwards
 BIG = build/list32 build/sweep32 build/sweep64 build/sweeppacked64
@@ -56,6 +56,13 @@ port/reducework.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
 port/reducefast.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
   $(SRC)/fast.c $(CONF)
 	$(MKPORT) 64400000 $@ $(SRC)/live.c $(SRC)/common.c $(SRC)/fast.c
+
+# the program that is proved correct in hol/ (and the numbering of the edges
+# of the configurations, for hol/tables.ml)
+port/reduceverified.c build/m/verified.edges &: tools/mkverified.py \
+  tools/rsstdata.py $(SRC)/verified.c $(CONF) | build/m
+	python3 tools/mkverified.py 32000000 port/reduceverified.c \
+	  $(SRC)/verified.c build/m/verified.edges
 
 build/reduce32: port/reducestraight.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<

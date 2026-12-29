@@ -339,3 +339,400 @@ let SOUND_LOCAL = prove
     ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[];
     USE_THEN "corner" (MP_TAC o SPECL [`u:num`; `w:num`; `v:num`]) THEN
     ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The second table: the edge with number j is e1 j, e2 j.  Entry b of row j *)
+(* comes from a finite triangle u v w with the edges j and b (or b - 64) at  *)
+(* v, where the third edge is thick iff 64 <= b.                             *)
+(* ------------------------------------------------------------------------- *)
+
+let SAME_EDGE = new_definition
+ `SAME_EDGE (e1:num->num) (e2:num->num) j u v <=>
+    e1 j = u /\ e2 j = v \/ e1 j = v /\ e2 j = u`;;
+
+let FINITE_TRI = new_definition
+ `FINITE_TRI C u v w <=>
+    (RING_SIZE C < u \/ RING_SIZE C < v \/ RING_SIZE C < w) /\
+    MEM v (ROW C u) /\ MEM w (ROW C v) /\ MEM u (ROW C w) /\
+    NEXT_IN (ROW C v) u = w /\ NEXT_IN (ROW C w) v = u /\
+    NEXT_IN (ROW C u) w = v`;;
+
+let ENTRY = new_definition
+ `ENTRY C X e1 e2 j b <=>
+    ?u v w. FINITE_TRI C u v w /\
+      if b < 64
+      then ~X u v /\ ~X v w /\ ~X w u /\
+           (SAME_EDGE e1 e2 j u v /\ SAME_EDGE e1 e2 b v w \/
+            SAME_EDGE e1 e2 b u v /\ SAME_EDGE e1 e2 j v w)
+      else X w u /\
+           (SAME_EDGE e1 e2 j u v /\ SAME_EDGE e1 e2 (b - 64) v w \/
+            SAME_EDGE e1 e2 (b - 64) u v /\ SAME_EDGE e1 e2 j v w)`;;
+
+let FINITE_TRI_THM = prove
+ (`!C u v w. FREE_OK C /\ FINITE_TRI C u v w
+     ==> TRI (FREE C) u v w /\ TRI (FREE C) w u v /\
+         ~((u,v) IN OUTER C) /\ ~((w,u) IN OUTER C)`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[FINITE_TRI] THEN
+  REPEAT(DISCH_THEN(CONJUNCTS_THEN2 ASSUME_TAC MP_TAC)) THEN DISCH_TAC THEN
+  SUBGOAL_THEN `TRI (FREE C) u v w` ASSUME_TAC THENL
+   [ASM_REWRITE_TAC[TRI; ADJ_FREE; NEXT_FREE]; ALL_TAC] THEN
+  SUBGOAL_THEN `~((u,v) IN OUTER C)` ASSUME_TAC THENL
+   [DISCH_TAC THEN
+    SUBGOAL_THEN `(v,w) IN OUTER C` ASSUME_TAC THENL
+     [ASM_MESON_TAC[OUTER_FACE]; ALL_TAC] THEN
+    SUBGOAL_THEN `!x y. (x,y) IN OUTER C ==> x <= RING_SIZE C /\
+                                             y <= RING_SIZE C`
+    MP_TAC THENL
+     [REPEAT GEN_TAC THEN DISCH_TAC THEN
+      MP_TAC(SPECL [`C:num#(num#num)list#(num list)list`; `x:num`; `y:num`]
+        OUTER_RING) THEN
+      ASM_REWRITE_TAC[RING_NEXT] THEN STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
+      SUBGOAL_THEN `2 <= RING_SIZE C` ASSUME_TAC THENL
+       [ASM_MESON_TAC[FREE_OK; RING_SIZE]; ALL_TAC] THEN
+      COND_CASES_TAC THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    ASM_MESON_TAC[NOT_LE]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [ASM_REWRITE_TAC[TRI; ADJ_FREE; NEXT_FREE];
+    ASM_MESON_TAC[OUTER_ROTATE]]);;
+
+let CODE = new_definition
+ `CODE (x:int) = if x = &0 then 1 else if x = &1 then 2 else 4`;;
+
+let CODE_THM = prove
+ (`!x. COLOUR x ==> ISCOL (CODE x) /\ CM (CODE x) = x`,
+  REWRITE_TAC[FORALL_COLOUR; CODE; ISCOL; CM] THEN
+  CONV_TAC INT_REDUCE_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
+  CONV_TAC INT_REDUCE_CONV);;
+
+(* a permutation for the colours of the last two edges *)
+
+let CPERM_TWO = prove
+ (`!a b. COLOUR a /\ COLOUR b
+         ==> ?f. CPERM f /\ f a = &0 /\ (f b = &0 \/ f b = &1)`,
+  REPEAT STRIP_TAC THEN ASM_CASES_TAC `b:int = a` THENL
+   [EXISTS_TAC `SH a` THEN ASM_SIMP_TAC[CPERM_SH; SH_SELF];
+    ASM_MESON_TAC[CPERM_PAIR]]);;
+
+let ENTRY_COLOURS = prove
+ (`!C X k m e1 e2 f h b j u v w.
+     FREE_OK C /\ TRICOLOURING_MODULO (FREE C) (OUTER C) X k /\
+     FINITE_TRI C u v w /\ CPERM f /\
+     (!j. j < m ==> COLOUR (h j)) /\
+     (!u v. MEM v (ROW C u) ==> k u v = k v u) /\
+     (!j u v. SAME_EDGE e1 e2 j u v /\ MEM v (ROW C u) ==> h j = k u v) /\
+     j < m /\ (if b < 64 then b < m else b < m + 64)
+     ==> (if b < 64
+          then ~X u v /\ ~X v w /\ ~X w u /\
+               (SAME_EDGE e1 e2 j u v /\ SAME_EDGE e1 e2 b v w \/
+                SAME_EDGE e1 e2 b u v /\ SAME_EDGE e1 e2 j v w)
+          else X w u /\
+               (SAME_EDGE e1 e2 j u v /\ SAME_EDGE e1 e2 (b - 64) v w \/
+                SAME_EDGE e1 e2 (b - 64) u v /\ SAME_EDGE e1 e2 j v w))
+     ==> (if b < 64 then ~(CODE (f (h j)) = CODE (f (h b)))
+          else CODE (f (h j)) = CODE (f (h (b - 64))))`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  MP_TAC(SPECL [`C:num#(num#num)list#(num list)list`; `u:num`; `v:num`;
+                `w:num`] FINITE_TRI_THM) THEN
+  ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
+  SUBGOAL_THEN `MEM v (ROW C u) /\ MEM w (ROW C v)` STRIP_ASSUME_TAC THENL
+   [ASM_MESON_TAC[FINITE_TRI]; ALL_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o last o CONJUNCTS o
+    GEN_REWRITE_RULE I [TRICOLOURING_MODULO]) THEN
+  DISCH_THEN(fun th -> MP_TAC(SPECL [`u:num`; `v:num`; `w:num`] th) THEN
+                       MP_TAC(SPECL [`w:num`; `u:num`; `v:num`] th)) THEN
+  ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(MP_TAC o CONJUNCT2) THEN DISCH_TAC THEN
+  DISCH_THEN(MP_TAC o CONJUNCT1) THEN DISCH_TAC THEN
+  COND_CASES_TAC THEN REWRITE_TAC[] THENL
+   [ALL_TAC;
+    STRIP_TAC THEN AP_TERM_TAC THEN AP_TERM_TAC THEN ASM_MESON_TAC[]] THEN
+  FIRST_X_ASSUM(MP_TAC o check (is_cond o concl)) THEN
+  ASM_REWRITE_TAC[] THEN DISCH_TAC THEN DISCH_TAC THEN
+  SUBGOAL_THEN `~((h:num->int) j = h b)` ASSUME_TAC THENL
+   [ASM_MESON_TAC[]; DISCH_THEN(MP_TAC o AP_TERM `CM`)] THEN
+  ASM_MESON_TAC[CODE_THM; CPERM]);;
+
+let COMPLETE_LOCAL = prove
+ (`!C T0 m e1 e2.
+     FREE_OK C /\ 2 <= m /\ m <= 61 /\ RING_SIZE C <= m /\
+     (!j. j < m ==> MEM (e2 j) (ROW C (e1 j)) /\
+                    ~EDGE_SET (THICK C) (e1 j) (e2 j)) /\
+     (!i. i < RING_SIZE C ==> SAME_EDGE e1 e2 i (i + 1) (RING_NEXT C i)) /\
+     (!j q. j + 1 < m /\ q < 4
+            ==> BYT (T0 j) q = 127 \/
+                (if BYT (T0 j) q < 64 then BYT (T0 j) q < m
+                 else BYT (T0 j) q < m + 64) /\
+                ENTRY C (EDGE_SET (THICK C)) e1 e2 j (BYT (T0 j) q))
+     ==> COMPLETE C T0 m`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[COMPLETE; RESTRICTIONS; IN_ELIM_THM] THEN
+  X_GEN_TAC `c:num->int` THEN STRIP_TAC THEN
+  ABBREV_TAC `X = EDGE_SET (THICK C)` THEN
+  SUBGOAL_THEN `!u v. MEM v (ROW C u) ==> k u v = (k:num->num->int) v u`
+  ASSUME_TAC THENL
+   [RULE_ASSUM_TAC(REWRITE_RULE[TRICOLOURING_MODULO; ADJ_FREE]) THEN
+    ASM_REWRITE_TAC[]; ALL_TAC] THEN
+  ABBREV_TAC `h = \j. (k:num->num->int) (e1 j) (e2 j)` THEN
+  SUBGOAL_THEN `!j. j < m ==> COLOUR (h j)` ASSUME_TAC THENL
+   [REPEAT STRIP_TAC THEN EXPAND_TAC "h" THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[TRICOLOURING_MODULO; ADJ_FREE]) THEN
+    ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN
+   `!j u v. SAME_EDGE e1 e2 j u v /\ MEM v (ROW C u) ==> h j = k u v`
+  ASSUME_TAC THENL
+   [REWRITE_TAC[SAME_EDGE] THEN EXPAND_TAC "h" THEN REPEAT STRIP_TAC THEN
+    ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `?f. CPERM f /\ f (h (m - 1)) = &0 /\
+                    (f (h (m - 2)) = &0 \/ f (h (m - 2)) = &1)`
+  STRIP_ASSUME_TAC THENL
+   [MATCH_MP_TAC CPERM_TWO THEN CONJ_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+    ASM_ARITH_TAC; ALL_TAC; ALL_TAC] THEN
+  (MAP_EVERY EXISTS_TAC [`f:int->int`; `\j:num. CODE (f (h j:int))`] THEN
+   ASM_REWRITE_TAC[] THEN
+   SUBGOAL_THEN `!j. j < m ==> COLOUR (f (h j:int))` ASSUME_TAC THENL
+    [ASM_MESON_TAC[CPERM]; ALL_TAC] THEN
+   CONJ_TAC THENL
+    [ALL_TAC;
+     REWRITE_TAC[RCOL; ACT; FUN_EQ_THM] THEN X_GEN_TAC `i:num` THEN
+     COND_CASES_TAC THEN ASM_REWRITE_TAC[] THEN
+     SUBGOAL_THEN `i:num < m` ASSUME_TAC THENL
+      [ASM_MESON_TAC[LTE_TRANS]; ASM_SIMP_TAC[CODE_THM]] THEN
+     AP_TERM_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+     ASM_SIMP_TAC[] THEN REWRITE_TAC[GSYM ADJ_FREE] THEN
+     ASM_MESON_TAC[FREE_OK_THM]] THEN
+   REWRITE_TAC[VALIDCOL] THEN X_GEN_TAC `j:num` THEN DISCH_TAC THEN
+   ASM_SIMP_TAC[CODE_THM; ALLOWED] THEN COND_CASES_TAC THENL
+    [SUBGOAL_THEN `j = m - 1` SUBST1_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+     ASM_REWRITE_TAC[CODE]; ALL_TAC] THEN
+   SUBGOAL_THEN `j + 1 < m` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+   CONJ_TAC THENL
+    [ALL_TAC;
+     DISCH_TAC THEN
+     SUBGOAL_THEN `j = m - 2` SUBST1_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+     ASM_REWRITE_TAC[CODE] THEN CONV_TAC INT_REDUCE_CONV THEN
+     CONV_TAC NUM_REDUCE_CONV] THEN
+   X_GEN_TAC `q:num` THEN DISCH_TAC THEN
+   FIRST_X_ASSUM(MP_TAC o SPECL [`j:num`; `q:num`] o check (fun th ->
+     can (find_term ((=) `ENTRY`)) (concl th))) THEN
+   ASM_REWRITE_TAC[] THEN SPEC_TAC(`BYT (T0 (j:num)) q`,`b:num`) THEN
+   X_GEN_TAC `b:num` THEN REWRITE_TAC[CONF] THEN
+   ASM_CASES_TAC `b = 127` THEN ASM_REWRITE_TAC[] THEN
+   REWRITE_TAC[ENTRY] THEN DISCH_THEN(CONJUNCTS_THEN2 ASSUME_TAC
+     (X_CHOOSE_THEN `u:num` (X_CHOOSE_THEN `v:num` (X_CHOOSE_THEN `w:num`
+       (CONJUNCTS_THEN2 ASSUME_TAC MP_TAC))))) THEN
+   MATCH_MP_TAC ENTRY_COLOURS THEN
+   MAP_EVERY EXISTS_TAC [`C:num#(num#num)list#(num list)list`;
+     `X:num->num->bool`; `k:num->num->int`; `m:num`] THEN
+   ASM_REWRITE_TAC[]));;
+
+(* ------------------------------------------------------------------------- *)
+(* The contract is sparse.                                                   *)
+(* ------------------------------------------------------------------------- *)
+
+let THICK_OK = new_definition
+ `THICK_OK C a b <=>
+    MEM b (ROW C a) /\ (RING_SIZE C < a \/ RING_SIZE C < b) /\
+    ?w. NEXT_IN (ROW C b) a = w /\ ~EDGE_SET (THICK C) b w /\
+        ~EDGE_SET (THICK C) w a`;;
+
+let SPARSE_LOCAL = prove
+ (`!C. FREE_OK C /\
+       ALL (\(a,b). THICK_OK C a b /\ THICK_OK C b a) (THICK C)
+       ==> SPARSE (FREE C) (OUTER C) (EDGE_SET (THICK C))`,
+  REWRITE_TAC[GSYM ALL_MEM; FORALL_PAIR_THM] THEN REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `!a b. EDGE_SET (THICK C) a b ==> THICK_OK C a b`
+  ASSUME_TAC THENL
+   [GEN_REWRITE_TAC (ONCE_DEPTH_CONV o LAND_CONV) [EDGE_SET] THEN
+    ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `!a b. EDGE_SET (THICK C) a b ==> EDGE_SET (THICK C) b a`
+  ASSUME_TAC THENL [REWRITE_TAC[EDGE_SET] THEN MESON_TAC[]; ALL_TAC] THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[THICK_OK]) THEN
+  SUBGOAL_THEN `!x y. (x,y) IN OUTER C ==> x <= RING_SIZE C /\
+                                           y <= RING_SIZE C`
+  ASSUME_TAC THENL
+   [REPEAT GEN_TAC THEN DISCH_TAC THEN
+    MP_TAC(SPECL [`C:num#(num#num)list#(num list)list`; `x:num`; `y:num`]
+      OUTER_RING) THEN
+    ASM_REWRITE_TAC[RING_NEXT] THEN STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
+    SUBGOAL_THEN `2 <= RING_SIZE C` ASSUME_TAC THENL
+     [ASM_MESON_TAC[FREE_OK; RING_SIZE]; ALL_TAC] THEN
+    COND_CASES_TAC THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  REWRITE_TAC[SPARSE; ADJ_FREE; TRI; NEXT_FREE] THEN CONJ_TAC THENL
+   [ASM_MESON_TAC[NOT_LE]; ASM_MESON_TAC[]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* Lists as functions; the four bytes of a row.                              *)
+(* ------------------------------------------------------------------------- *)
+
+let SUF = new_definition
+ `SUF (f:num->num) k l <=> !i. i < LENGTH l ==> f (k + i) = EL i l`;;
+
+let SUF_CONS = prove
+ (`!f k x l. SUF f k (CONS x l) <=> f k = x /\ SUF f (k + 1) l`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[SUF; LENGTH] THEN EQ_TAC THENL
+   [DISCH_TAC THEN CONJ_TAC THENL
+     [FIRST_X_ASSUM(MP_TAC o SPEC `0`) THEN
+      REWRITE_TAC[EL; HD; ADD_CLAUSES; LT_0];
+      X_GEN_TAC `i:num` THEN DISCH_TAC THEN
+      FIRST_X_ASSUM(MP_TAC o SPEC `SUC i`) THEN
+      ASM_REWRITE_TAC[EL; TL; LT_SUC;
+        ARITH_RULE `k + SUC i = (k + 1) + i`]];
+    STRIP_TAC THEN INDUCT_TAC THEN ASM_REWRITE_TAC[EL; HD; TL; ADD_CLAUSES;
+      LT_SUC] THEN
+    DISCH_TAC THEN FIRST_X_ASSUM(fun th -> MP_TAC(SPEC `i:num` th) THEN
+      ASM_REWRITE_TAC[ARITH_RULE `(k + 1) + i = SUC (k + i)`] THEN
+      NO_TAC)]);;
+
+let SUF_APPEND = prove
+ (`!f l1 l2 k. SUF f k (APPEND l1 l2) <=>
+               SUF f k l1 /\ SUF f (k + LENGTH l1) l2`,
+  GEN_TAC THEN LIST_INDUCT_TAC THEN
+  ASM_REWRITE_TAC[APPEND; SUF_CONS; LENGTH; ADD_CLAUSES] THENL
+   [REWRITE_TAC[SUF; LENGTH; LT]; ALL_TAC] THEN
+  REWRITE_TAC[ARITH_RULE `(k + 1) + n = SUC (k + n)`; CONJ_ASSOC]);;
+
+let SUF_SHIFT = prove
+ (`!f k l. SUF f k l <=> SUF (\i. f (k + i)) 0 l`,
+  REWRITE_TAC[SUF; ADD_CLAUSES]);;
+
+let SUF_EL = prove
+ (`!l. SUF (\i. EL i l) 0 l`,
+  REWRITE_TAC[SUF; ADD_CLAUSES]);;
+
+let FOUR_BYTES = prove
+ (`!b0 b1 b2 b3. b0 < 256 /\ b1 < 256 /\ b2 < 256 /\ b3 < 256
+     ==> BYT (b0 + 256 * (b1 + 256 * (b2 + 256 * b3))) 0 = b0 /\
+         BYT (b0 + 256 * (b1 + 256 * (b2 + 256 * b3))) 1 = b1 /\
+         BYT (b0 + 256 * (b1 + 256 * (b2 + 256 * b3))) 2 = b2 /\
+         BYT (b0 + 256 * (b1 + 256 * (b2 + 256 * b3))) 3 = b3`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[BYT] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN
+  REWRITE_TAC[DIV_1; ARITH_RULE `65536 = 256 * 256 /\
+                                 16777216 = 256 * 256 * 256`] THEN
+  REWRITE_TAC[GSYM DIV_DIV] THEN
+  SUBGOAL_THEN `!b x. b < 256 ==> (b + 256 * x) DIV 256 = x /\
+                                  (b + 256 * x) MOD 256 = b`
+   (fun th -> ASM_SIMP_TAC[th]) THENL
+   [REPEAT GEN_TAC THEN DISCH_TAC THEN CONJ_TAC THENL
+     [MATCH_MP_TAC DIV_UNIQ; MATCH_MP_TAC MOD_UNIQ] THENL
+     [EXISTS_TAC `b:num`; EXISTS_TAC `x:num`] THEN ASM_ARITH_TAC;
+    ASM_SIMP_TAC[MOD_LT]]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The data of one configuration and of a list of them.                      *)
+(* ------------------------------------------------------------------------- *)
+
+let CONF_OK = new_definition
+ `CONF_OK C l1 l2 <=>
+    0 < RING_SIZE C /\ RING_SIZE C <= 14 /\ RING_SIZE C <= LENGTH l1 /\
+    (!T0. SUF T0 0 l1 ==> TABOK T0 (LENGTH l1) /\ SOUND C T0 (LENGTH l1)) /\
+    (if THICK C = [] then l2 = []
+     else LENGTH (THICK C) <= 4 /\
+          SPARSE (FREE C) (OUTER C) (EDGE_SET (THICK C)) /\
+          RING_SIZE C <= LENGTH l2 /\
+          !T0. SUF T0 0 l2
+               ==> TABOK T0 (LENGTH l2) /\ COMPLETE C T0 (LENGTH l2))`;;
+
+let DATA = define
+ `(DATA [] l <=> l = [0]) /\
+  (DATA (CONS C Cs) l <=>
+     ?l1 l2 l'. CONF_OK C l1 l2 /\ DATA Cs l' /\
+       l = CONS (RING_SIZE C) (CONS (LENGTH l1) (APPEND l1
+             (CONS (LENGTH l2) (APPEND l2 l')))))`;;
+
+let DATA_LENGTH = prove
+ (`!Cs l. DATA Cs l ==> 0 < LENGTH l`,
+  LIST_INDUCT_TAC THEN REWRITE_TAC[DATA] THEN REPEAT STRIP_TAC THEN
+  ASM_REWRITE_TAC[LENGTH; LT_0]);;
+
+let DATA_ONE = prove
+ (`!C l1 l2 l' D x.
+     CONF_OK C l1 l2 /\ 0 < LENGTH l' /\
+     SUF D x (CONS (RING_SIZE C) (CONS (LENGTH l1) (APPEND l1
+                (CONS (LENGTH l2) (APPEND l2 l'))))) /\
+     x + LENGTH (CONS (RING_SIZE C) (CONS (LENGTH l1) (APPEND l1
+                (CONS (LENGTH l2) (APPEND l2 l'))))) <= 100000
+     ==> CONFAT D x /\ SUF D (NEXTCF D x) l' /\
+         NEXTCF D x + LENGTH l' <= 100000 /\
+         (CHECKED D x ==> REDUCED C)`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[SUF_CONS; SUF_APPEND; LENGTH;
+    LENGTH_APPEND] THEN
+  STRIP_TAC THEN
+  FIRST_ASSUM(STRIP_ASSUME_TAC o GEN_REWRITE_RULE I [CONF_OK]) THEN
+  ABBREV_TAC `m1 = LENGTH (l1:num list)` THEN
+  ABBREV_TAC `m2 = LENGTH (l2:num list)` THEN
+  SUBGOAL_THEN `D (x + 1) = m1 /\ D (x + m1 + 2) = m2 /\
+                NEXTCF D x = x + m1 + 3 + m2` STRIP_ASSUME_TAC THENL
+   [REWRITE_TAC[NEXTCF] THEN ASM_REWRITE_TAC[] THEN
+    SUBGOAL_THEN `x + m1 + 2 = ((x + 1) + 1) + m1` SUBST1_TAC THENL
+     [ARITH_TAC; ASM_REWRITE_TAC[]]; ALL_TAC] THEN
+  SUBGOAL_THEN `SUF (\i. D ((x + 2) + i)) 0 l1 /\
+                SUF (\i. D ((x + 2) + m1 + 1 + i)) 0 l2`
+  STRIP_ASSUME_TAC THENL
+   [CONJ_TAC THENL
+     [UNDISCH_TAC `SUF D ((x + 1) + 1) l1`;
+      UNDISCH_TAC `SUF D ((((x + 1) + 1) + m1) + 1) l2`] THEN
+    GEN_REWRITE_TAC LAND_CONV [SUF_SHIFT] THEN MATCH_MP_TAC EQ_IMP THEN
+    AP_THM_TAC THEN AP_THM_TAC THEN AP_TERM_TAC THEN
+    REWRITE_TAC[FUN_EQ_THM] THEN GEN_TAC THEN AP_TERM_TAC THEN
+    ARITH_TAC; ALL_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `\i. (D:num->num) ((x + 2) + i)` o
+    check (fun th -> can (find_term ((=) `SOUND`)) (concl th))) THEN
+  ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
+  REWRITE_TAC[CONFAT] THEN ASM_REWRITE_TAC[TABLE_AT] THEN
+  SUBGOAL_THEN
+   `(~(m2 = 0) ==> ~(THICK C = [])) /\
+    (THICK C = [] ==> m2 = 0) /\
+    (~(THICK C = [])
+     ==> LENGTH (THICK C) <= 4 /\
+         SPARSE (FREE C) (OUTER C) (EDGE_SET (THICK C)) /\
+         RING_SIZE C <= m2 /\
+         TABOK (\i. D ((x + 2) + m1 + 1 + i)) m2 /\
+         COMPLETE C (\i. D ((x + 2) + m1 + 1 + i)) m2)`
+  STRIP_ASSUME_TAC THENL
+   [ASM_CASES_TAC `THICK C = []` THEN ASM_REWRITE_TAC[] THENL
+     [FIRST_X_ASSUM(MP_TAC o check (is_cond o concl)) THEN
+      ASM_REWRITE_TAC[] THEN DISCH_THEN SUBST_ALL_TAC THEN
+      UNDISCH_TAC `LENGTH ([]:num list) = m2` THEN REWRITE_TAC[LENGTH] THEN
+      MESON_TAC[];
+      FIRST_X_ASSUM(MP_TAC o check (is_cond o concl)) THEN
+      ASM_REWRITE_TAC[] THEN STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
+      CONJ_TAC THEN FIRST_X_ASSUM(MP_TAC o SPEC
+        `\i. (D:num->num) ((x + 2) + m1 + 1 + i)` o check (fun th ->
+          can (find_term ((=) `COMPLETE`)) (concl th))) THEN
+      ASM_REWRITE_TAC[] THEN SIMP_TAC[]]; ALL_TAC] THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+    UNDISCH_TAC `0 < LENGTH (l':num list)` THEN
+    UNDISCH_TAC `x + SUC (SUC (m1 + SUC (m2 + LENGTH (l':num list))))
+                 <= 100000` THEN ARITH_TAC;
+    DISCH_TAC THEN REWRITE_TAC[ARITH_RULE `(x + m1 + 3) + i =
+                                           (x + 2) + m1 + 1 + i`] THEN
+    REPEAT CONJ_TAC THENL [ASM_MESON_TAC[]; ASM_MESON_TAC[]; ASM_ARITH_TAC];
+    UNDISCH_TAC `SUF D (((((x + 1) + 1) + m1) + 1) + m2) l'` THEN
+    MATCH_MP_TAC EQ_IMP THEN AP_THM_TAC THEN AP_TERM_TAC THEN ARITH_TAC;
+    ASM_ARITH_TAC;
+    DISCH_TAC THEN MATCH_MP_TAC CHECKED_REDUCED THEN
+    MAP_EVERY EXISTS_TAC [`D:num->num`; `x:num`] THEN ASM_REWRITE_TAC[] THEN
+    ASM_MESON_TAC[]]);;
+
+let DATA_CHAIN = prove
+ (`!Cs l D x.
+     DATA Cs l /\ SUF D x l /\ x + LENGTH l <= 100000
+     ==> ?a. CHAIN D x a /\
+             ((!y. MEM y a ==> CHECKED D y) ==> ALL REDUCED Cs)`,
+  LIST_INDUCT_TAC THEN REWRITE_TAC[DATA] THENL
+   [REPEAT STRIP_TAC THEN EXISTS_TAC `[]:num list` THEN
+    REWRITE_TAC[CHAIN; MEM; ALL] THEN
+    UNDISCH_TAC `SUF D x l` THEN ASM_REWRITE_TAC[SUF_CONS] THEN SIMP_TAC[];
+    ALL_TAC] THEN
+  REPEAT STRIP_TAC THEN FIRST_X_ASSUM SUBST_ALL_TAC THEN
+  MP_TAC(SPECL [`h:num#(num#num)list#(num list)list`; `l1:num list`;
+    `l2:num list`; `l':num list`; `D:num->num`; `x:num`] DATA_ONE) THEN
+  ANTS_TAC THENL
+   [ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[DATA_LENGTH]; STRIP_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPECL [`l':num list`; `D:num->num`;
+    `NEXTCF D x`]) THEN
+  ASM_REWRITE_TAC[] THEN DISCH_THEN(X_CHOOSE_THEN `a:num list`
+    STRIP_ASSUME_TAC) THEN
+  EXISTS_TAC `CONS (x:num) a` THEN ASM_REWRITE_TAC[CHAIN; MEM; ALL] THEN
+  ASM_MESON_TAC[]);;
