@@ -9,7 +9,7 @@ needs "rsst_graph.ml";;
 needs "rsst_kempe.ml";;
 needs "rsst_surgery.ml";;
 needs "rsst_good.ml";;
-needs "rsst_wrap.ml";;
+needs "rsst_short.ml";;
 needs "rsst_32.ml";;
 
 type_invention_error := true;;
@@ -66,16 +66,7 @@ let RSST_2_1 = UNPROVED "(2.1)"
                        v IN VERT (WITHOUT C G f) /\
                        w IN VERT (WITHOUT C G f) *)
 
-let IMAGE_EDGES = new_definition
- `IMAGE_EDGES (g:num->A) X x y <=> ?u v. X u v /\ x = g u /\ y = g v`;;
-
-let RSST_3_5 = UNPROVED "(3.5)"
- `!C (G:(A->bool)#(A->A->bool)#(A->A->A)) f g X c.
-    MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f /\ PROJECTION C G f g /\
-    SPARSE (FREE C) (OUTER C) (EDGE_SET X) /\ LENGTH X <= 4 /\
-    (LENGTH X = 4 ==> ?v. TRIAD C (EDGE_SET X) v) /\
-    CIRCUIT G c /\ EDGES_OFF (IMAGE_EDGES g (EDGE_SET X)) c <= 1
-    ==> ?c'. SHORT_CIRCUIT G c'`;;
+(* IMAGE_EDGES and (3.5) are in rsst_short.ml *)
 
 (* (4.4) for the cartwheel around w, that is, everything within distance 2 *)
 
