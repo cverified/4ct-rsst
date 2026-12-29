@@ -940,8 +940,8 @@ let decompile name size prog k0 n args frame =
       let th = step ctx i st dc_A zv cv in
       let w = dc_w th in
       let ps = filter (fun v -> mem v (frees w))
-                 (dc_A :: `b:num` :: `c:num` :: setify (dc_x30 ::
-                    map dc_reg live.(i))) in
+                 (dc_A :: `b:num` :: `c:num` ::
+                    map dc_reg (subtract live.(i) [30] @ [30])) in
       let d = define ("_" ^ string_of_int i) ps w in
       slots := sl;
       let th = GENL [zv; cv] (dc_on_w (K (SYM d)) th) in
@@ -997,8 +997,8 @@ let decompile name size prog k0 n args frame =
       let w = dc_w th in
       let nm = "_" ^ string_of_int i in
       let ps = filter (fun v -> mem v (frees w) && not (mem v hvars))
-                 (dc_A :: `b:num` :: `c:num` :: setify (dc_x30 ::
-                    map dc_reg live.(i))) in
+                 (dc_A :: `b:num` :: `c:num` ::
+                    map dc_reg (subtract live.(i) [30] @ [30])) in
       let tup = dc_tuple hvars in
       let body = define (nm ^ "_body") (ps @ [tup]) w in
       let bodyc = rator (lhs (concl body)) in

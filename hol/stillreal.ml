@@ -1,33 +1,14 @@
 (* ========================================================================= *)
-(* stillreal, from the machine code of the straight port to what it          *)
-(* computes: the pilot for the decompiler in decomp.ml.                      *)
+(* stillreal, from the function that the decompiler makes of its machine     *)
+(* code (program.ml) to what it computes: STILLREAL.                         *)
 (*                                                                           *)
-(* The first part is automatic: decompile gives the function stillreal (and  *)
-(* one for each loop) and the theorem stillreal_sim that the code computes   *)
-(* it.  The rest is about these functions and never mentions instructions,   *)
-(* until STILLREAL_ARM combines both:                                        *)
-(*                                                                           *)
-(*   the code started at instruction 1219 reaches its return at 1348, with   *)
-(*   1 in x0 if the entries of live for all codes (col minus every sum of    *)
-(*   some of the choices ch 2, ..., ch depth) are nonzero, and then those    *)
-(*   entries are marked; and with 0 otherwise, live unchanged.  Outside the  *)
-(*   scratch memory 102500, ..., 102799 nothing else changes.                *)
-(*                                                                           *)
-(* STRAIGHT_STILLREAL_ARM is this for the whole program build/m/straight.hol *)
-(* (made by make).                                                           *)
+(*   The result is 1 if the entries of live for all codes (col minus every   *)
+(*   sum of some of the choices ch 2, ..., ch depth) are nonzero, and then   *)
+(*   those entries are marked; it is 0 otherwise, live unchanged.  Outside   *)
+(*   the scratch memory 102500, ..., 102799 nothing else changes.            *)
 (* ========================================================================= *)
 
-needs "reduce.ml";;
-needs "decomp.ml";;
-
-let sr_words =
-  let _,_,code,_ = cc_read "../build/m/straight.hol" in
-  map dest_numeral (Array.to_list code);;
-
-let stillreal_sim,stillreal_defs =
-  let k0 = 1219 and n = 130 in
-  let words = fst (chop_list n (snd (chop_list k0 sr_words))) in
-  decompile "stillreal" `1065536` k0 words [0;2;3];;
+needs "program.ml";;
 
 (* integers as words, two's complement *)
 
@@ -156,10 +137,10 @@ let MARK_LOOP = prove
  (`!f B v n.
      (!A k. f (A,k) =
         if k < n then
-          if WADD k B < 1065536 then
+          if WADD k B < 32065536 then
             let x5 = A (WADD k B) in
-            if WADD x5 200000 < 1065536 then
-              if WADD x5 200000 < 1065536 then
+            if WADD x5 200000 < 32065536 then
+              if WADD x5 200000 < 32065536 then
                 SOME (INL (UPD A (WADD x5 200000)
                             (WOR (A (WADD x5 200000)) v),WADD k 1))
               else NONE
@@ -214,7 +195,7 @@ let MARK_LOOP = prove
         check (is_forall o concl)) THEN
       ASM_REWRITE_TAC[] THEN CONV_TAC(ONCE_DEPTH_CONV let_CONV) THEN
       ASM_REWRITE_TAC[] THEN
-      SUBGOAL_THEN `B + k < 1065536 /\ 200000 + EL k xs < 1065536`
+      SUBGOAL_THEN `B + k < 32065536 /\ 200000 + EL k xs < 32065536`
        (fun th -> REWRITE_TAC[th]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
     REWRITE_TAC[] THEN CONJ_TAC THENL [ALL_TAC; ASM_ARITH_TAC] THEN
     CONJ_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
@@ -391,7 +372,7 @@ let ALL_MAP_SPLIT = prove
 (* one time around the inner loop, with the code e = x - c *)
 
 let LIVEIX_LT = prove
- (`!e. CODE_OK e ==> LIVEIX e < 1065536`,
+ (`!e. CODE_OK e ==> LIVEIX e < 32065536`,
   REPEAT STRIP_TAC THEN REWRITE_TAC[LIVEIX] THEN
   FIRST_ASSUM(MP_TAC o MATCH_MP ABS_OK) THEN ARITH_TAC);;
 
@@ -413,8 +394,8 @@ let INNER_BODY = prove
     WADD x12 102700 = 102700 + x12 /\ WADD x13 102500 = 102500 + x13 /\
     WADD x7 1 = x7 + 1 /\ WADD x11 1 = x11 + 1 /\ WADD x12 1 = x12 + 1 /\
     WADD x13 1 = x13 + 1 /\
-    102500 + x7 < 1065536 /\ 102600 + x11 < 1065536 /\
-    102700 + x12 < 1065536 /\ 102500 + x13 < 1065536`
+    102500 + x7 < 32065536 /\ 102600 + x11 < 32065536 /\
+    102700 + x12 < 32065536 /\ 102500 + x13 < 32065536`
   STRIP_ASSUME_TAC THENL
    [REPEAT CONJ_TAC THEN
     TRY(W(fun (_,w) ->
@@ -605,7 +586,7 @@ let OUTER_LOOP = prove
   THEN
   SUBGOAL_THEN `WADD x14 102400 = 102400 + (k + 2) /\
                 WADD x14 1 = SUC k + 2 /\ WMUL x15 2 = 2 EXP SUC k /\
-                102400 + (k + 2) < 1065536`
+                102400 + (k + 2) < 32065536`
   STRIP_ASSUME_TAC THENL
    [ASM_REWRITE_TAC[WADD; WMUL; EXP] THEN
     REPEAT CONJ_TAC THEN TRY NARITH_TAC THEN
@@ -638,7 +619,7 @@ let OUTER_LOOP = prove
     (CONJUNCTS_THEN2 (LABEL_TAC "r") MP_TAC)) THEN
   SUBGOAL_THEN `x14 <= depth` ASSUME_TAC THENL [NARITH_TAC; ALL_TAC] THEN
   SUBGOAL_THEN `(if x14 <= depth
-       then if WADD x14 102400 < 1065536
+       then if WADD x14 102400 < 32065536
             then OBIND
                  (stillreal_75 x15 (B (WADD x14 102400)) (B,0,x11,x12,x13))
                  (SUMCASE
@@ -883,83 +864,3 @@ let STILLREAL = prove
   MAP_EVERY EXISTS_TAC [`A2:num->num`; `1`] THEN
   ASM_REWRITE_TAC[SCRATCH; MARKED] THEN
   RULE_ASSUM_TAC(REWRITE_RULE[MARKS_BOTH]) THEN ASM_REWRITE_TAC[]);;
-
-(* ------------------------------------------------------------------------- *)
-(* The machine code: from its entry to its return.                           *)
-(* ------------------------------------------------------------------------- *)
-
-let stillreal_words = new_definition
- (mk_eq(`stillreal_words:num list`,
-        rand (find (can (term_match [] `ARM_CODE (x:num list) k w`))
-                   (hyp stillreal_sim))));;
-
-let STILLREAL_ARM = prove
- (`!code c b A ch col depth on r z cf s.
-     ARM_PLACE code 1065536 c b /\
-     ARM_CODE code 1219 stillreal_words /\
-     depth <= 7 /\
-     (!i. 2 <= i /\ i <= depth ==> A (102400 + i) = IW (ch i)) /\
-     ALL CODE_OK (CODES col ch (depth - 1)) /\
-     ARM_AT c b 1065536 r [0;1;4;5;6;7;8;11;12;13;14;15;17;19]
-       (1219,[0,IW col; 2,depth; 3,on; 9,b],A) z cf s
-     ==> ?A' v s' z' cf'.
-           ARM_STEPS code c b 1065536 s s' /\
-           ARM_AT c b 1065536 r [0;1;4;5;6;7;8;11;12;13;14;15;17;19]
-             (1348,[0,v],A') z' cf' s' /\
-           (if ALL (\e. ~(A (LIVEIX e) = 0)) (CODES col ch (depth - 1))
-            then v = 1 /\ SCRATCH (MARKED A (CODES col ch (depth - 1)) on) A'
-            else v = 0 /\ SCRATCH A A')`,
-  REPEAT STRIP_TAC THEN
-  MP_TAC(SPECL [`A:num->num`; `ch:num->int`; `col:int`; `depth:num`;
-                `on:num`] STILLREAL) THEN
-  ANTS_TAC THENL
-   [REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC; ALL_TAC] THEN
-  DISCH_THEN(X_CHOOSE_THEN `A':num->num` (X_CHOOSE_THEN `v:num`
-    (CONJUNCTS_THEN2 ASSUME_TAC ASSUME_TAC))) THEN
-  MP_TAC(INST [`IW col`,`x0:num`; `depth:num`,`x2:num`; `on:num`,`x3:num`]
-    (REWRITE_RULE[GSYM stillreal_words] (DISCH_ALL stillreal_sim))) THEN
-  ASM_REWRITE_TAC[ARM_SIM] THEN
-  DISCH_THEN(MP_TAC o SPECL [`r:num->num`; `s:astate`;
-                             `(A':num->num),(v:num)`]) THEN
-  ASM_REWRITE_TAC[] THEN
-  DISCH_THEN(X_CHOOSE_THEN `s':astate` (X_CHOOSE_THEN `z':bool`
-    (X_CHOOSE_THEN `cf':bool` STRIP_ASSUME_TAC))) THEN
-  MAP_EVERY EXISTS_TAC [`A':num->num`; `v:num`; `s':astate`; `z':bool`;
-                        `cf':bool`] THEN
-  REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC);;
-
-(* the words are at instruction 1219 of the straight port *)
-
-let ARM_CODE_APPEND = prove
- (`!ws l1 l2:num list.
-     ARM_CODE (APPEND l1 (APPEND ws l2)) (LENGTH l1) ws`,
-  LIST_INDUCT_TAC THEN REPEAT GEN_TAC THEN REWRITE_TAC[ARM_CODE] THEN
-  REWRITE_TAC[APPEND; LENGTH_APPEND; LENGTH; EL_APPEND; LT_REFL; SUB_REFL;
-              EL; HD; LT_0] THEN
-  CONJ_TAC THENL [ARITH_TAC; ALL_TAC] THEN
-  FIRST_X_ASSUM(MP_TAC o SPECL [`APPEND l1 [h:num]`; `l2:num list`]) THEN
-  REWRITE_TAC[LENGTH_APPEND; LENGTH; ARITH; GSYM APPEND_ASSOC; APPEND]);;
-
-let straight_code = new_definition
- (mk_eq(`straight_code:num list`,
-        mk_list(map mk_numeral sr_words,`:num`)));;
-
-let rec sr_length tm =
-  (GEN_REWRITE_CONV I [CONJUNCT1 LENGTH] ORELSEC
-   (GEN_REWRITE_CONV I [CONJUNCT2 LENGTH] THENC RAND_CONV sr_length THENC
-    NUM_SUC_CONV)) tm;;
-
-let STRAIGHT_STILLREAL = prove
- (`ARM_CODE straight_code 1219 stillreal_words`,
-  let l1,l = chop_list 1219 sr_words in
-  let ws,l2 = chop_list 130 l in
-  let lt l = mk_list(map mk_numeral l,`:num`) in
-  let th = SPECL [lt ws; lt l1; lt l2] ARM_CODE_APPEND in
-  let th = CONV_RULE (RATOR_CONV (RAND_CONV sr_length) THENC
-    RATOR_CONV (RATOR_CONV (RAND_CONV
-      (RAND_CONV dc_append THENC dc_append)))) th in
-  REWRITE_TAC[straight_code; stillreal_words] THEN ACCEPT_TAC th);;
-
-let STRAIGHT_STILLREAL_ARM =
-  REWRITE_RULE[STRAIGHT_STILLREAL]
-    (SPEC `straight_code` STILLREAL_ARM);;
