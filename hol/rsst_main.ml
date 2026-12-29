@@ -9,6 +9,7 @@ needs "rsst_graph.ml";;
 needs "rsst_kempe.ml";;
 needs "rsst_surgery.ml";;
 needs "rsst_good.ml";;
+needs "rsst_project.ml";;
 needs "rsst_32.ml";;
 
 type_invention_error := true;;
@@ -51,10 +52,9 @@ let RSST_2_1 = UNPROVED "(2.1)"
        ==> if THICK C = [] then D_REDUCIBLE C
            else LENGTH (THICK C) <= 4 /\ CONTRACT C (THICK C) *)
 
-let RSST_3_3 = UNPROVED "(3.3)"
- `!C (G:(A->bool)#(A->A->bool)#(A->A->A)) f.
-    MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f
-    ==> ?g. PROJECTION C G f g`;;
+(* RSST_3_3 is proved in rsst_project.ml:
+   !C G f. MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f
+           ==> ?g. PROJECTION C G f g *)
 
 (* what is left of G without K, and the ring in it; the last part says that  *)
 (* the finite regions of the rest are the regions of G in it                 *)
