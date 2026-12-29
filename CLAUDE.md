@@ -1117,18 +1117,20 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   the run, RSST_3_2.
 - The argument is one-sided: the set K of critical colourings stays live
   in the program; the program is not proved to find the critical set.
-- Loading rsst_main.ml in a fresh session takes 6 minutes, 69 s of it
-  the run; build/m/verified.hol and .edges must be there.  `prove`
+- Loading rsst_main.ml in a fresh session takes 24 minutes (at nice 19, on a
+  shared machine; it passed on 2026-12-29), of which the two runs take 69 s
+  and 11 s; build/m/verified.hol and .edges and build/m/cartwheel.hol and
+  .slots must be there (make builds them).  `prove`
   refuses hypotheses: prove_arm in rsst_main.ml allows ARM_COMPUTATION.
 - A proof counts only when a fresh session with the real `prove` has
   accepted it.  A development `prove` with a time limit that goes on with
   mk_thm hid failures here, and a MESON that succeeds in one session can
   explode in another (the names of its variables differ).
 
-## (4.4): the discharging program (being made)
+## (4.4): the verified discharging program
 
 port/src/cartwheel.c with the data of tools/mkcartwheel.py (`mkcartwheel.py
-SIZE out.c code.c [degrees]`): a new program (my design), not discharge.c.
+SIZE out.c code.c [slots]`): a new program (my design), not discharge.c.
 - An axle gives for each position around the hub the set of possible degrees
   (8 bits: 5, ..., 11, 12 or more).  The invariant is a covering: every
   neighbourhood is good (a good configuration appears or the charge is <= 0)
@@ -1150,16 +1152,32 @@ SIZE out.c code.c [degrees]`): a new program (my design), not discharge.c.
   did not prove anything wrong).
 - A bug that made everything too fast: 1 as mark for "reducible" was also the
   code of a split.
+- The proof, in the order of loading (WP as in hol/verify.ml):
+  hol/rsst_place.ml: the places 0 ... 5n of the program as vertices (PV) of a
+    wheel (WHEEL_AT G w v n; n = 12: 12 spokes or more), triangle table.
+  hol/rsst_entry.ml: the 633 configurations in the data by evaluation
+    (conf_seen; needs build/m/cartwheel.hol and .slots).
+  hol/rsst_search.ml: skeleton, match, search (a hit gives NEARBY G w).
+  hol/rsst_flows.ml: bits, FITTED (a wheel fits an axle), halve, outlets,
+    flows.
+  hol/rsst_bound.ml: degrees, leaf, bound; CAPPED (a bound for a set of
+    spokes), COVERED (the invariant of the stack).
+  hol/rsst_charge.ml: turned and reflected wheels (MOVED_PV), the charge as a
+    sum over the spokes, charges.  SETTLED: NEARBY or charge <= 0.
+  hol/rsst_symmetry.ml: symmetry.
+  hol/rsst_cases.ml: cases, main, ALL_SETTLED.  With 12 spokes the bound (at
+    most 5 from spoke 5) is used for all turned wheels together.
+  hol/rsst_data.ml: the tables INDEXED and RULED by evaluation, MAIN_DATA.
+  hol/rsst_44.ml: every run halts, the run by ARM_COMPUTE, NEAR_POSITIVE.
 
 ## The skeleton of the RSST proof
 
 FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
-derived from statements of the paper that go through UNPROVED (mk_thm
-plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
-(4.4).  Proved: (2.1), (2.4), (2.5), (3.1), (3.2) (with the rule, so
-ARM_COMPUTATION is a hypothesis of the theorem), (3.3) ... (3.6),
-(3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.  Load
-rsst_main.ml in hol/ (the other files through needs).
+with ARM_COMPUTATION (the hypothesis of the rule) as its only hypothesis and
+only the three axioms of HOL Light; rsst_main.ml checks this at its end.
+All statements of the paper that it uses are proved; (3.2) and (4.4) by
+running ARM code.  UNPROVED (mk_thm plus the list rsst_unproved) is no longer
+used.  Load rsst_main.ml in hol/ (the other files through needs).
 - hol/rsst.ml: the definitions, and the data read from
   rsst/reduce/unavoidable.conf (GOOD, 633 configurations) and
   rsst/discharge/rules (RULES, 67 = the 32 rules with mirror images, all
@@ -1198,8 +1216,7 @@ rsst_main.ml in hol/ (the other files through needs).
   paper's (4.1)): SPOKE G w v i (the neighbours of w), FAN G w v i j (those
   of the spoke i + 1, from the spoke i on), which are equal (FAR_EQ) and which
   adjacent (FAR_ADJ), and MIN_DEG (degrees >= 5).  TIGHT is internally
-  6-connected in a form that holds for the mirror image too.  Not yet used by
-  rsst_main.ml.
+  6-connected in a form that holds for the mirror image too.
 - hol/rsst_outlet.ml: the 67 rules as bounds on degrees at places (j,m) around
   w (SPOT; m = 4 is the spoke itself), each translated by a proof (ou_rule):
   FLOW_IN, FLOW_OUT.
@@ -1222,8 +1239,7 @@ rsst_main.ml in hol/ (the other files through needs).
   force on 18 small near-triangulations.  Test a new unproved
   statement when that is possible: a false one makes everything after it
   worthless.
-- mk_thm adds to axioms (): after a full load length (axioms ()) must be 3 +
-  the number of unproved statements.
+- mk_thm adds to axioms (): after a full load length (axioms ()) must be 3.
 - Pitfalls: {t | p} binds every variable that t and p share, also a
   graph G: write {t | x | p}; type_invention_error := true in these files
   turns that into an error.  T, o, inf, REST, I are constants.
