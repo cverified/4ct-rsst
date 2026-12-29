@@ -6,6 +6,7 @@
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
+needs "rsst_plane.ml";;
 needs "rsst_good.ml";;
 needs "rsst_32.ml";;
 
@@ -32,9 +33,8 @@ let RSST_2_1 = UNPROVED "(2.1)"
     MINIMAL_COUNTEREXAMPLE G
     ==> INTERNALLY_6_CONNECTED G /\ 5 <= CARD (VERT G)`;;
 
-let RSST_2_4 = UNPROVED "(2.4)"
- `!G:(A->bool)#(A->A->bool)#(A->A->A).
-    TRIANGULATION G ==> (COLOURABLE G <=> ?k. TRICOLOURING G {} k)`;;
+(* RSST_2_4 is proved in rsst_plane.ml:
+   !G. TRIANGULATION G ==> (COLOURABLE G <=> ?k. TRICOLOURING G {} k) *)
 
 let RSST_2_5 = UNPROVED "(2.5)"
  `!(G:(A->bool)#(A->A->bool)#(A->A->A)) X.
@@ -101,27 +101,6 @@ let RSST_4_4 = UNPROVED "(4.4)"
 (* ------------------------------------------------------------------------- *)
 (* A 4-colouring gives a tri-colouring, also of a near-triangulation.        *)
 (* ------------------------------------------------------------------------- *)
-
-let TAIT = new_definition
- `TAIT a b = if a + b = 1 \/ a + b = 5 then -- &1
-             else if a + b = 3 then &1 else &0:int`;;
-
-let TAIT_SYM = prove
- (`!a b. TAIT a b = TAIT b a`,
-  REWRITE_TAC[TAIT; ADD_SYM]);;
-
-let TAIT_COLOUR = prove
- (`!a b. COLOUR (TAIT a b)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[TAIT; COLOUR] THEN
-  REPEAT COND_CASES_TAC THEN REWRITE_TAC[]);;
-
-let TAIT_DIFF = prove
- (`!a. a < 4 ==> !b. b < 4 ==> !c. c < 4 ==>
-       ~(a = b) /\ ~(b = c) /\ ~(c = a) ==> ~(TAIT a b = TAIT b c)`,
-  CONV_TAC EXPAND_CASES_CONV THEN REPEAT CONJ_TAC THEN
-  CONV_TAC EXPAND_CASES_CONV THEN REPEAT CONJ_TAC THEN
-  CONV_TAC EXPAND_CASES_CONV THEN REWRITE_TAC[TAIT] THEN
-  CONV_TAC NUM_REDUCE_CONV THEN CONV_TAC INT_REDUCE_CONV);;
 
 let COLOURING_TRICOLOURING = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) out c.
