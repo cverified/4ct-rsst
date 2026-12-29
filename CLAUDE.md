@@ -1125,12 +1125,30 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   mk_thm hid failures here, and a MESON that succeeds in one session can
   explode in another (the names of its variables differ).
 
+## (4.4): the discharging program (being made)
+
+port/src/cartwheel.c with the data of tools/mkcartwheel.py (`mkcartwheel.py
+SIZE out.c code.c [degrees]`): a new program (my design), not discharge.c.
+- An axle gives for each position around the hub the set of possible degrees
+  (8 bits: 5, ..., 11, 12 or more).  The invariant is a covering: every
+  neighbourhood is good (a good configuration appears or the charge is <= 0)
+  or fits an axle on the stack.  Lines of data: 1 split the top axle, 2 it is
+  reducible, 3 bounds for sets of spokes that cover each spoke twice, 4
+  symmetry (it fits, rotated or reflected, a set M that is disjoint from all
+  axles on the stack), 5 one bound (degree 12 or more).  bound() splits by
+  itself, on the rules and the configurations.
+- Degrees 5 and 6 (by hand in the paper) are one line each: 6 ms and 2.6 s;
+  for 12 or more: at most 5 comes from each neighbour, 1 ms.  Degrees 7 ... 11
+  use the presentations of RSST (6 s together, 70000 words of data).
+- A bug that made everything too fast: 1 as mark for "reducible" was also the
+  code of a split.
+
 ## The skeleton of the RSST proof
 
 FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
 derived from statements of the paper that go through UNPROVED (mk_thm
 plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
-(2.1), (4.4).  Proved: (2.4), (2.5), (3.1), (3.2) (with the rule, so
+(4.4).  Proved: (2.1), (2.4), (2.5), (3.1), (3.2) (with the rule, so
 ARM_COMPUTATION is a hypothesis of the theorem), (3.3) ... (3.6),
 (3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.  Load
 rsst_main.ml in hol/ (the other files through needs).
@@ -1161,6 +1179,13 @@ rsst_main.ml in hol/ (the other files through needs).
   is no short circuit, three mutually adjacent vertices are a region
   (NO_SHORT_3), a 4-circuit has a chord (NO_SHORT_4), and a 5-circuit without
   chords is a wheel (NO_SHORT_5).
+- hol/rsst_birkhoff.ml: (2.1), my own route: adding a chord in a corner keeps
+  the graph plane (PLANE_CHORD), so a minimal counterexample is a triangulation
+  (flip an edge and contract: MIN_CORNER); a circuit separates its two sides
+  (JORDAN); a circuit without chords has a disc at each side (DISC), whose
+  colourings are a consistent set by (3.1) (SIDE_FACTS), and two such sets for
+  3, 4 or 5 edges always meet (NO_PAIR: Kempe changes on lists of colours, then
+  TAUT), so that the colourings of the sides fit together (GLUE_SIDES).
 - tools/clash.py finds names (ML or constants) that are defined twice or hide
   a name of HOL Light: these made a fresh load fail once (three commits had
   only been checked file by file).  Each file ends with
@@ -1177,8 +1202,7 @@ rsst_main.ml in hol/ (the other files through needs).
 - tools/rssttest.py [SECONDS [SEED]] tests the definitions on random
   triangulations: sum of the charges 120, a good configuration near every
   vertex of positive charge, (3.3), (3.4), (3.6), and (3.1) by brute
-  force on 18 small near-triangulations.  Not tested: (2.1), (2.4),
-  (2.5) and (3.5).  Test a new unproved
+  force on 18 small near-triangulations.  Test a new unproved
   statement when that is possible: a false one makes everything after it
   worthless.
 - mk_thm adds to axioms (): after a full load length (axioms ()) must be 3 +
