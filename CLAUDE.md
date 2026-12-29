@@ -1117,8 +1117,13 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   the run, RSST_3_2.
 - The argument is one-sided: the set K of critical colourings stays live
   in the program; the program is not proved to find the critical set.
-- Loading rsst_main.ml in a fresh session: @TIME@.  In
-  development `prove` can be replaced by one with a time limit.
+- Loading rsst_main.ml in a fresh session takes 6 minutes, 69 s of it
+  the run; build/m/verified.hol and .edges must be there.  `prove`
+  refuses hypotheses: prove_arm in rsst_main.ml allows ARM_COMPUTATION.
+- A proof counts only when a fresh session with the real `prove` has
+  accepted it.  A development `prove` with a time limit that goes on with
+  mk_thm hid failures here, and a MESON that succeeds in one session can
+  explode in another (the names of its variables differ).
 
 ## The skeleton of the RSST proof
 

@@ -11,6 +11,13 @@ needs "rsst_32.ml";;
 
 type_invention_error := true;;
 
+(* prove, but the result may have the hypothesis of the rule                 *)
+
+let prove_arm (tm,tac) =
+  let th = TAC_PROOF(([],tm),tac) in
+  if concl th = tm && subset (hyp th) [`ARM_COMPUTATION`] then th
+  else failwith "prove_arm: other hypotheses";;
+
 let rsC = `C:num#(num#num)list#(num list)list`
 and rsG = `G:(A->bool)#(A->A->bool)#(A->A->A)`;;
 
@@ -679,7 +686,7 @@ let LIFTS_CRITICAL = prove
   ASM_REWRITE_TAC[] THEN
   CONJ_TAC THENL [ASM_REWRITE_TAC[TRICOLOURING]; ASM_MESON_TAC[]]);;
 
-let RSST_3_7 = prove
+let RSST_3_7 = prove_arm
  (`!C (G:(A->bool)#(A->A->bool)#(A->A->A)) f.
      MINIMAL_COUNTEREXAMPLE G /\ MEM C GOOD ==> ~APPEARS C G f`,
   REPEAT STRIP_TAC THEN
@@ -783,7 +790,7 @@ let RSST_2_3 = prove
 (* The four colour theorem, for plane graphs as defined in rsst.ml.          *)
 (* ------------------------------------------------------------------------- *)
 
-let FOUR_COLOUR_THEOREM = prove
+let FOUR_COLOUR_THEOREM = prove_arm
  (`!G:(A->bool)#(A->A->bool)#(A->A->A). PLANE G ==> COLOURABLE G`,
   SUBGOAL_THEN
    `!n (G:(A->bool)#(A->A->bool)#(A->A->A)).
