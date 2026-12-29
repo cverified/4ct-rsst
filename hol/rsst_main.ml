@@ -6,7 +6,7 @@
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
-needs "rsst_plane.ml";;
+needs "rsst_kempe.ml";;
 needs "rsst_good.ml";;
 needs "rsst_32.ml";;
 
@@ -42,10 +42,9 @@ let RSST_2_5 = UNPROVED "(2.5)"
     ~(?c. CIRCUIT G c /\ EDGES_OFF X c = 1)
     ==> ?k. TRICOLOURING_MODULO G {} X k`;;
 
-let RSST_3_1 = UNPROVED "(3.1)"
- `!r e (H:(A->bool)#(A->A->bool)#(A->A->A)) out.
-    NEAR_TRIANGULATION H out /\ WRAPS r e H out
-    ==> CONSISTENT r (LIFTS r e H out)`;;
+(* RSST_3_1 is proved in rsst_kempe.ml:
+   !r e H out. NEAR_TRIANGULATION H out /\ WRAPS r e H out
+               ==> CONSISTENT r (LIFTS r e H out) *)
 
 (* RSST_3_2 is proved in rsst_32.ml:
    !C. MEM C GOOD
