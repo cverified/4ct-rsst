@@ -1,10 +1,13 @@
 (* ========================================================================= *)
 (* RSST: the main statements, and the four colour theorem from them.  What   *)
 (* is still to be proved goes through UNPROVED, so is in rsst_unproved.      *)
+(* (3.2) is from rsst_32.ml: it is proved by running ARM code, so it and     *)
+(* what uses it have the hypothesis ARM_COMPUTATION of the rule.             *)
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
 needs "rsst_good.ml";;
+needs "rsst_32.ml";;
 
 type_invention_error := true;;
 
@@ -37,10 +40,10 @@ let RSST_3_1 = UNPROVED "(3.1)"
     NEAR_TRIANGULATION H out /\ WRAPS r e H out
     ==> CONSISTENT r (LIFTS r e H out)`;;
 
-let RSST_3_2 = UNPROVED "(3.2)"
- `!C. MEM C GOOD
-      ==> if THICK C = [] then D_REDUCIBLE C
-          else LENGTH (THICK C) <= 4 /\ CONTRACT C (THICK C)`;;
+(* RSST_3_2 is proved in rsst_32.ml:
+   !C. MEM C GOOD
+       ==> if THICK C = [] then D_REDUCIBLE C
+           else LENGTH (THICK C) <= 4 /\ CONTRACT C (THICK C) *)
 
 let RSST_3_3 = UNPROVED "(3.3)"
  `!C (G:(A->bool)#(A->A->bool)#(A->A->A)) f.
