@@ -740,6 +740,11 @@ let EMPTY_BOUNDARY = prove
               CARD_CLAUSES] THEN
   CONV_TAC NUM_REDUCE_CONV THEN SET_TAC[]);;
 
+let REGIONS_PAIR = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) r.
+     r IN REGIONS G <=> ?u v. ADJ G u v /\ r = REGION G (u,v)`,
+  REWRITE_TAC[REGIONS; IN_ELIM_THM; EXISTS_PAIR_THM; IN_DARTS]);;
+
 let LINK_RCOMP = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) r r'.
      ROTATION G /\ r IN REGIONS G /\ r' IN REGIONS G /\
@@ -947,11 +952,6 @@ let TRI_REGION = prove
     REPEAT CONJ_TAC THENL
      [EXISTS_TAC `0`; EXISTS_TAC `SUC 0`; EXISTS_TAC `SUC(SUC 0)`] THEN
     ASM_REWRITE_TAC[FPOW; FACE]]);;
-
-let REGIONS_PAIR = prove
- (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) r.
-     r IN REGIONS G <=> ?u v. ADJ G u v /\ r = REGION G (u,v)`,
-  REWRITE_TAC[REGIONS; IN_ELIM_THM; EXISTS_PAIR_THM; IN_DARTS]);;
 
 (* the edges u v with P u v *)
 
