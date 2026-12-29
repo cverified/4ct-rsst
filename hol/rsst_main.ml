@@ -4,6 +4,7 @@
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
+needs "rsst_good.ml";;
 
 type_invention_error := true;;
 
@@ -76,10 +77,6 @@ let RSST_3_5 = UNPROVED "(3.5)"
     CIRCUIT G c /\ EDGES_OFF (IMAGE_EDGES g (EDGE_SET X)) c <= 1
     ==> ?c'. SHORT_CIRCUIT G c'`;;
 
-let RSST_3_6 = UNPROVED "(3.6)"
- `!C. MEM C GOOD /\ LENGTH (THICK C) = 4
-      ==> ?v. TRIAD C (EDGE_SET (THICK C)) v`;;
-
 (* (4.4) for the cartwheel around w, that is, everything within distance 2 *)
 
 let RSST_4_4 = UNPROVED "(4.4)"
@@ -90,23 +87,6 @@ let RSST_4_4 = UNPROVED "(4.4)"
               !u. u IN INNER C
                   ==> f u = w \/ ADJ G w (f u) \/
                       ?v. ADJ G w v /\ ADJ G v (f u)`;;
-
-(* the checks of the rows by the program: the free completions are as said *)
-
-let GOOD_FREE = UNPROVED "GOOD_FREE"
- `!C. MEM C GOOD
-      ==> 2 <= RING_SIZE C /\ RING_SIZE C < LENGTH (ROWS C) /\
-          (!u v. ADJ (FREE C) u v
-                 ==> ADJ (FREE C) v u /\ u IN VERT (FREE C) /\
-                     v IN VERT (FREE C)) /\
-          (!u v. ADJ (FREE C) u v /\ u IN RING C /\ v IN RING C
-                 ==> ?i. i < RING_SIZE C /\
-                         (u = i + 1 /\ v = RING_NEXT C i \/
-                          v = i + 1 /\ u = RING_NEXT C i)) /\
-          (!i. i < RING_SIZE C
-               ==> ADJ (FREE C) (i + 1) (RING_NEXT C i) /\
-                   RING_NEXT C i IN RING C /\
-                   (i + 1,RING_NEXT C i) IN OUTER C)`;;
 
 (* ------------------------------------------------------------------------- *)
 (* A 4-colouring gives a tri-colouring, also of a near-triangulation.        *)
