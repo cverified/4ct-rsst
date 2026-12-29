@@ -736,3 +736,386 @@ let DATA_CHAIN = prove
     STRIP_ASSUME_TAC) THEN
   EXISTS_TAC `CONS (x:num) a` THEN ASM_REWRITE_TAC[CHAIN; MEM; ALL] THEN
   ASM_MESON_TAC[]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The conditions in a form for checking them by a few inferences for each   *)
+(* pair of neighbours and each entry of the tables.  In table 1 the numbers  *)
+(* of the edges are given by lists y next to the rows (from index 1), in     *)
+(* table 2 by the list es of the edges.                                      *)
+(* ------------------------------------------------------------------------- *)
+
+let NUMAT = define
+ `(NUMAT (u:num) [] (l:num list) = 0) /\
+  (NUMAT u (CONS v t) l = if v = u then HD l else NUMAT u t (TL l))`;;
+
+let IX = new_definition `IX C y v u = NUMAT u (ROW C v) (EL v y)`;;
+
+let ALLROWS = define
+ `(ALLROWS (P:num->num->bool) k [] <=> T) /\
+  (ALLROWS P k (CONS l t) <=> ALL (P k) l /\ ALLROWS P (k + 1) t)`;;
+
+let ALLI = define
+ `(ALLI (P:num->num->bool) k [] <=> T) /\
+  (ALLI P k (CONS w t) <=> (!q. q < 4 ==> P k (BYT w q)) /\
+                           ALLI P (k + 1) t)`;;
+
+let DART1 = new_definition
+ `DART1 C T0 m y v u <=>
+    IX C y v u < m /\ IX C y u v = IX C y v u /\
+    (v <= RING_SIZE C /\ u = RING_PRED (RING_SIZE C) v \/
+     LINKED T0 (IX C y v u) (IX C y v (NEXT_IN (ROW C v) u)))`;;
+
+let RINGIX = new_definition
+ `RINGIX C y n <=>
+    !i. i < n ==> IX C y (i + 1) (RING_SUCC (RING_SIZE C) (i + 1)) = i`;;
+
+let EB = new_definition
+ `EB m j b <=> b = 127 \/ j < b /\ b < m \/ j + 64 < b /\ b < m + 64`;;
+
+let XX = new_definition `XX C u v <=> EDGE_SET (THICK C) u v`;;
+
+let SE = new_definition
+ `SE es j u v <=> SAME_EDGE (\j. FST (EL j es)) (\j. SND (EL j es)) j u v`;;
+
+let ENT = new_definition
+ `ENT C es j b <=> ENTRY C (EDGE_SET (THICK C)) (\j. FST (EL j es))
+                     (\j. SND (EL j es)) j b`;;
+
+let EB2 = new_definition
+ `EB2 C es m j b <=> b = 127 \/ EB m j b /\ ENT C es j b`;;
+
+let ES = new_definition
+ `ES C e <=> MEM (SND e) (ROW C (FST e)) /\ ~XX C (FST e) (SND e)`;;
+
+let RINGSE = new_definition
+ `RINGSE C es n <=>
+    !i. i < n ==> SE es i (i + 1) (RING_SUCC (RING_SIZE C) (i + 1))`;;
+
+(* the four bytes of a row, and an entry of a row *)
+
+let BYTS = new_definition
+ `BYTS w b0 b1 b2 b3 <=> BYT w 0 = b0 /\ BYT w 1 = b1 /\
+                         BYT w 2 = b2 /\ BYT w 3 = b3`;;
+
+let EN = new_definition
+ `EN T0 (j:num) b <=> ?q. q < 4 /\ BYT (T0 j) q = b`;;
+
+let ALLROWS_EL = prove
+ (`!P l k. ALLROWS P k l ==> !i. i < LENGTH l ==> ALL (P (k + i)) (EL i l)`,
+  GEN_TAC THEN LIST_INDUCT_TAC THEN REWRITE_TAC[ALLROWS; LENGTH; LT] THEN
+  GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[GSYM LT] THEN
+  INDUCT_TAC THEN ASM_REWRITE_TAC[EL; HD; TL; ADD_CLAUSES; LT_SUC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `k + 1`) THEN ASM_REWRITE_TAC[] THEN
+  REWRITE_TAC[ARITH_RULE `(k + 1) + i = SUC (k + i)`] THEN MESON_TAC[]);;
+
+let ALLROWS_ROW = prove
+ (`!C P v u. ALLROWS P 1 (ROWS C) /\ MEM u (ROW C v) ==> P v u`,
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `1 <= v /\ v <= LENGTH (ROWS C)` STRIP_ASSUME_TAC THENL
+   [ASM_MESON_TAC[MEM_ROW]; ALL_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `v - 1` o MATCH_MP ALLROWS_EL) THEN
+  ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  ASM_SIMP_TAC[ARITH_RULE `1 <= v ==> 1 + v - 1 = v`; GSYM ALL_MEM] THEN
+  DISCH_THEN MATCH_MP_TAC THEN UNDISCH_TAC `MEM u (ROW C v)` THEN
+  ASM_REWRITE_TAC[ROW]);;
+
+let ALLI_EL = prove
+ (`!P f l k. ALLI P k l /\ SUF f k l
+             ==> !i q. i < LENGTH l /\ q < 4 ==> P (k + i) (BYT (f (k + i)) q)`,
+  GEN_TAC THEN GEN_TAC THEN LIST_INDUCT_TAC THEN
+  REWRITE_TAC[ALLI; LENGTH; LT; SUF_CONS] THEN
+  GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[GSYM LT] THEN
+  INDUCT_TAC THEN ASM_SIMP_TAC[ADD_CLAUSES; LT_SUC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `k + 1`) THEN ASM_REWRITE_TAC[] THEN
+  REWRITE_TAC[ARITH_RULE `(k + 1) + i = SUC (k + i)`] THEN MESON_TAC[]);;
+
+let TABOK_EVAL = prove
+ (`!T0 l m. LENGTH l = m /\ 2 <= m /\ m <= 61 /\ SUF T0 0 l /\
+            ALLI (EB m) 0 l ==> TABOK T0 m`,
+  REPEAT STRIP_TAC THEN ASM_REWRITE_TAC[TABOK] THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  MP_TAC(SPECL [`EB m`; `T0:num->num`; `l:num list`; `0`] ALLI_EL) THEN
+  ASM_REWRITE_TAC[ADD_CLAUSES; EB] THEN DISCH_THEN MATCH_MP_TAC THEN
+  ASM_ARITH_TAC);;
+
+let SOUND_EVAL = prove
+ (`!C T0 l m y.
+     FREE_OK C /\ m <= 61 /\ RINGIX C y (RING_SIZE C) /\
+     ALLROWS (DART1 C T0 m y) 1 (ROWS C)
+     ==> SOUND C T0 m`,
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC SOUND_LOCAL THEN
+  EXISTS_TAC `IX C y` THEN ASM_REWRITE_TAC[RING_NEXT_SUCC] THEN
+  SUBGOAL_THEN `!v u. MEM u (ROW C v) ==> DART1 C T0 m y v u` MP_TAC THENL
+   [ASM_MESON_TAC[ALLROWS_ROW]; REWRITE_TAC[DART1] THEN DISCH_TAC] THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[RINGIX]) THEN ASM_REWRITE_TAC[] THEN
+  CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  REPEAT STRIP_TAC THEN ASM_SIMP_TAC[]);;
+
+let EB2_EB = prove
+ (`!C es m l k. ALLI (EB2 C es m) k l ==> ALLI (EB m) k l`,
+  GEN_TAC THEN GEN_TAC THEN GEN_TAC THEN LIST_INDUCT_TAC THEN
+  ASM_SIMP_TAC[ALLI] THEN REWRITE_TAC[EB2] THEN REPEAT STRIP_TAC THEN
+  ASM_CASES_TAC `BYT h q = 127` THENL
+   [ASM_REWRITE_TAC[EB]; ASM_MESON_TAC[]]);;
+
+let COMPLETE_EVAL = prove
+ (`!C T0 l m es.
+     FREE_OK C /\ LENGTH l = m /\ LENGTH es = m /\ 2 <= m /\ m <= 61 /\
+     RING_SIZE C <= m /\ SUF T0 0 l /\ RINGSE C es (RING_SIZE C) /\
+     ALL (ES C) es /\ ALLI (EB2 C es m) 0 l
+     ==> TABOK T0 m /\ COMPLETE C T0 m`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN CONJ_TAC THENL
+   [MATCH_MP_TAC TABOK_EVAL THEN EXISTS_TAC `l:num list` THEN
+    ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[EB2_EB]; ALL_TAC] THEN
+  MATCH_MP_TAC COMPLETE_LOCAL THEN
+  MAP_EVERY EXISTS_TAC [`\j. FST (EL j (es:(num#num)list))`;
+                        `\j. SND (EL j (es:(num#num)list))`] THEN
+  ASM_REWRITE_TAC[] THEN REPEAT CONJ_TAC THENL
+   [X_GEN_TAC `j:num` THEN DISCH_TAC THEN
+    UNDISCH_TAC `ALL (ES C) es` THEN REWRITE_TAC[GSYM ALL_EL] THEN
+    DISCH_THEN(MP_TAC o SPEC `j:num`) THEN ASM_REWRITE_TAC[ES; XX];
+    RULE_ASSUM_TAC(REWRITE_RULE[RINGSE; SE; GSYM RING_NEXT_SUCC]) THEN
+    ASM_REWRITE_TAC[];
+    REPEAT GEN_TAC THEN STRIP_TAC THEN
+    MP_TAC(SPECL [`EB2 C es m`; `T0:num->num`; `l:num list`; `0`]
+      ALLI_EL) THEN
+    ASM_REWRITE_TAC[ADD_CLAUSES] THEN
+    DISCH_THEN(MP_TAC o SPECL [`j:num`; `q:num`]) THEN
+    ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    SPEC_TAC(`BYT (T0 (j:num)) q`,`b:num`) THEN GEN_TAC THEN
+    REWRITE_TAC[EB2; EB; ENT] THEN
+    ASM_CASES_TAC `b = 127` THEN ASM_REWRITE_TAC[] THEN
+    STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
+    COND_CASES_TAC THEN ASM_ARITH_TAC]);;
+
+(* the inferences *)
+
+let tb_three th =
+  let a,th = CONJ_PAIR th in let b,c = CONJ_PAIR th in a,b,c;;
+let tb_four th =
+  let a,th = CONJ_PAIR th in let b,c,d = tb_three th in a,b,c,d;;
+
+let tb_row,tb_ring_size,tb_thick,tb_rows = (tb_four o prove)
+ (`(C = (r,X,x) ==> m + 1 = v ==> (m < LENGTH (x:(num list)list) <=> T)
+    ==> EL m x = l ==> ROW C v = l) /\
+   (C = (r,X,x:(num list)list) ==> RING_SIZE C = r) /\
+   (C = (r,X,x:(num list)list) ==> THICK C = X) /\
+   (C = (r,X,x:(num list)list) ==> ROWS C = x)`,
+  REWRITE_TAC[RING_SIZE; THICK] THEN CONJ_TAC THENL
+   [ALL_TAC; SIMP_TAC[ROWS]] THEN
+  DISCH_THEN SUBST1_TAC THEN DISCH_THEN(SUBST1_TAC o SYM) THEN
+  REWRITE_TAC[ROW; ROWS; ADD_SUB; ARITH_RULE `1 <= m + 1 /\
+    (m + 1 <= n <=> m < n)`] THEN SIMP_TAC[]);;
+
+let tb_mem1,tb_mem2 = (CONJ_PAIR o prove)
+ (`(MEM (u:num) (CONS u t)) /\ (MEM u t ==> MEM u (CONS v t))`,
+  SIMP_TAC[MEM]);;
+
+let tb_mem = prove
+ (`ROW C v = l ==> MEM u l ==> MEM u (ROW C v)`,SIMP_TAC[]);;
+
+let tb_next = prove
+ (`ROW C v = CONS h t ==> NEXT_FROM h (CONS h t) u = w
+   ==> NEXT_IN (ROW C v) u = w`,
+  SIMP_TAC[NEXT_IN; HD]);;
+
+let tb_look1,tb_look2 = (CONJ_PAIR o prove)
+ (`(NUMAT u (CONS u t) (CONS a l) = a) /\
+   ((v = u <=> F) ==> NUMAT u t l = a ==> NUMAT u (CONS v t) (CONS b l) = a)`,
+  SIMP_TAC[NUMAT; HD; TL]);;
+
+let tb_ix = prove
+ (`ROW C v = l ==> EL v y = n ==> NUMAT u l n = a ==> IX C y v u = a`,
+  SIMP_TAC[IX]);;
+
+let tb_en = (CONJUNCTS o prove)
+ (`(T0 j = w ==> BYTS w b0 b1 b2 b3 ==> EN T0 j b0) /\
+   (T0 j = w ==> BYTS w b0 b1 b2 b3 ==> EN T0 j b1) /\
+   (T0 j = w ==> BYTS w b0 b1 b2 b3 ==> EN T0 j b2) /\
+   (T0 j = w ==> BYTS w b0 b1 b2 b3 ==> EN T0 j b3)`,
+  REWRITE_TAC[BYTS; EN] THEN REPEAT STRIP_TAC THENL
+   [EXISTS_TAC `0`; EXISTS_TAC `1`; EXISTS_TAC `2`; EXISTS_TAC `3`] THEN
+  ASM_REWRITE_TAC[] THEN ARITH_TAC);;
+
+let tb_link1,tb_link2 = (CONJ_PAIR o prove)
+ (`((a < b <=> T) ==> EN T0 a b ==> LINKED T0 a b) /\
+   ((b < a <=> T) ==> EN T0 b a ==> LINKED T0 a b)`,
+  SIMP_TAC[LINKED; EN]);;
+
+let tb_dart = prove
+ (`NEXT_IN (ROW C v) u = w ==> IX C y v u = a ==> IX C y u v = a ==>
+   IX C y v w = b ==> (a < m <=> T) ==> LINKED T0 a b ==>
+   ALL (DART1 C T0 m y v) t ==> ALL (DART1 C T0 m y v) (CONS u t)`,
+  SIMP_TAC[ALL; DART1]);;
+
+let tb_wrap = prove
+ (`RING_SIZE C = r ==> (v <= r <=> T) ==> RING_PRED r v = u ==>
+   IX C y v u = a ==> IX C y u v = a ==> (a < m <=> T) ==>
+   ALL (DART1 C T0 m y v) t ==> ALL (DART1 C T0 m y v) (CONS u t)`,
+  SIMP_TAC[ALL; DART1]);;
+
+let tb_all_nil,tb_allrows_nil,tb_allrows,tb_alli_nil = (tb_four o prove)
+ (`ALL (P:B->bool) [] /\ ALLROWS Q k [] /\
+   (ALL (Q k) l ==> k + 1 = n ==> ALLROWS Q n t ==> ALLROWS Q k (CONS l t)) /\
+   ALLI Q k []`,
+  REWRITE_TAC[ALL; ALLROWS; ALLI] THEN SIMP_TAC[]);;
+
+let tb_alli = prove
+ (`BYTS w b0 b1 b2 b3 ==> Q k b0 ==> Q k b1 ==> Q k b2 ==> Q k b3 ==>
+   k + 1 = n ==> ALLI Q n t ==> ALLI Q k (CONS w t)`,
+  REWRITE_TAC[BYTS; ALLI] THEN REPEAT STRIP_TAC THENL
+   [ALL_TAC; ASM_REWRITE_TAC[]] THEN
+  FIRST_X_ASSUM(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC o MATCH_MP
+    (ARITH_RULE `q < 4 ==> q = 0 \/ q = 1 \/ q = 2 \/ q = 3`)) THEN
+  ASM_REWRITE_TAC[]);;
+
+let tb_ringix0,tb_ringix,tb_ringse0,tb_ringse = (tb_four o prove)
+ (`RINGIX C y 0 /\
+   (RINGIX C y i ==> i + 1 = n ==> RING_SIZE C = r ==> RING_SUCC r n = s ==>
+    IX C y n s = i ==> RINGIX C y n) /\
+   RINGSE C es 0 /\
+   (RINGSE C es i ==> i + 1 = n ==> RING_SIZE C = r ==> RING_SUCC r n = s ==>
+    SE es i n s ==> RINGSE C es n)`,
+  REWRITE_TAC[RINGIX; RINGSE; CONJUNCT1 LT] THEN CONJ_TAC THEN DISCH_TAC THEN
+  DISCH_THEN(SUBST1_TAC o SYM) THEN REPEAT DISCH_TAC THEN
+  X_GEN_TAC `k:num` THEN
+  REWRITE_TAC[ARITH_RULE `k < i + 1 <=> k = i \/ k < i`] THEN
+  STRIP_TAC THEN ASM_SIMP_TAC[]);;
+
+let tb_eb127,tb_eb1,tb_eb2 = (tb_three o prove)
+ (`EB m j 127 /\
+   ((j < b <=> T) ==> (b < m <=> T) ==> EB m j b) /\
+   (c + 64 = b ==> (j < c <=> T) ==> (c < m <=> T) ==> EB m j b)`,
+  REWRITE_TAC[EB] THEN CONJ_TAC THENL [SIMP_TAC[]; ALL_TAC] THEN
+  DISCH_THEN(SUBST1_TAC o SYM) THEN REWRITE_TAC[] THEN ARITH_TAC);;
+
+let tb_xx0,tb_xx1,tb_xx2,tb_xx3 = (tb_four o prove)
+ (`(THICK C = X ==> (EDGE_SET X u v <=> b) ==> (XX C u v <=> b)) /\
+   (EDGE_SET [] u v <=> F) /\
+   ((u = p /\ v = q <=> F) ==> (u = q /\ v = p <=> F) ==>
+    (EDGE_SET X u v <=> b) ==> (EDGE_SET (CONS (p,q) X) u v <=> b)) /\
+   ((EDGE_SET (CONS (u,v) X) u v <=> T) /\
+    (EDGE_SET (CONS (v,u) X) u v <=> T))`,
+  REWRITE_TAC[XX; EDGE_SET; MEM; PAIR_EQ] THEN
+  REPEAT CONJ_TAC THEN REPEAT GEN_TAC THEN REPEAT DISCH_TAC THEN
+  ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]);;
+
+let tb_ne1,tb_ne2 = (CONJ_PAIR o prove)
+ (`((u = p <=> F) ==> (u:num = p /\ v:num = q <=> F)) /\
+   ((v = q <=> F) ==> (u:num = p /\ v:num = q <=> F))`,
+  SIMP_TAC[]);;
+
+let tb_se1,tb_se2 = (CONJ_PAIR o prove)
+ (`(EL j es = (u,v) ==> SE es j u v) /\ (EL j es = (u,v) ==> SE es j v u)`,
+  SIMP_TAC[SE; SAME_EDGE]);;
+
+let tb_ft = (CONJUNCTS o prove)
+ (`(RING_SIZE C = r ==> (r < u <=> T) ==>
+    MEM v (ROW C u) ==> MEM w (ROW C v) ==> MEM u (ROW C w) ==>
+    NEXT_IN (ROW C v) u = w ==> NEXT_IN (ROW C w) v = u ==>
+    NEXT_IN (ROW C u) w = v ==> FINITE_TRI C u v w) /\
+   (RING_SIZE C = r ==> (r < v <=> T) ==>
+    MEM v (ROW C u) ==> MEM w (ROW C v) ==> MEM u (ROW C w) ==>
+    NEXT_IN (ROW C v) u = w ==> NEXT_IN (ROW C w) v = u ==>
+    NEXT_IN (ROW C u) w = v ==> FINITE_TRI C u v w) /\
+   (RING_SIZE C = r ==> (r < w <=> T) ==>
+    MEM v (ROW C u) ==> MEM w (ROW C v) ==> MEM u (ROW C w) ==>
+    NEXT_IN (ROW C v) u = w ==> NEXT_IN (ROW C w) v = u ==>
+    NEXT_IN (ROW C u) w = v ==> FINITE_TRI C u v w)`,
+  SIMP_TAC[FINITE_TRI]);;
+
+let tb_ent = (CONJUNCTS o prove)
+ (`(FINITE_TRI C u v w ==> (XX C u v <=> F) ==> (XX C v w <=> F) ==>
+    (XX C w u <=> F) ==> (b < 64 <=> T) ==> SE es j u v ==> SE es b v w ==>
+    ENT C es j b) /\
+   (FINITE_TRI C u v w ==> (XX C u v <=> F) ==> (XX C v w <=> F) ==>
+    (XX C w u <=> F) ==> (b < 64 <=> T) ==> SE es b u v ==> SE es j v w ==>
+    ENT C es j b) /\
+   (FINITE_TRI C u v w ==> (XX C w u <=> T) ==> c + 64 = b ==>
+    SE es j u v ==> SE es c v w ==> ENT C es j b) /\
+   (FINITE_TRI C u v w ==> (XX C w u <=> T) ==> c + 64 = b ==>
+    SE es c u v ==> SE es j v w ==> ENT C es j b)`,
+  REWRITE_TAC[ENT; ENTRY; SE; XX] THEN REPEAT CONJ_TAC THEN
+  REPEAT DISCH_TAC THEN
+  MAP_EVERY EXISTS_TAC [`u:num`; `v:num`; `w:num`] THEN
+  ASM_REWRITE_TAC[] THEN TRY(FIRST_X_ASSUM(SUBST1_TAC o SYM)) THEN
+  ASM_REWRITE_TAC[ARITH_RULE `~(c + 64 < 64)`; ADD_SUB]);;
+
+let tb_ebb127,tb_ebb = (CONJ_PAIR o prove)
+ (`EB2 C es m j 127 /\ (EB m j b ==> ENT C es j b ==> EB2 C es m j b)`,
+  SIMP_TAC[EB2]);;
+
+let tb_es = prove
+ (`MEM v (ROW C u) ==> (XX C u v <=> F) ==> ALL (ES C) t
+   ==> ALL (ES C) (CONS (u,v) t)`,
+  SIMP_TAC[ALL; ES]);;
+
+let tb_thick_ok = prove
+ (`MEM b (ROW C a) ==> MEM a (ROW C b) ==> RING_SIZE C = r ==>
+   (r < a <=> T) \/ (r < b <=> T) ==>
+   NEXT_IN (ROW C b) a = w ==> (XX C b w <=> F) ==> (XX C w a <=> F) ==>
+   NEXT_IN (ROW C a) b = z ==> (XX C a z <=> F) ==> (XX C z b <=> F) ==>
+   ALL (\(a,b). THICK_OK C a b /\ THICK_OK C b a) t ==>
+   ALL (\(a,b). THICK_OK C a b /\ THICK_OK C b a) (CONS (a,b) t)`,
+  REWRITE_TAC[ALL; THICK_OK; XX] THEN REPEAT DISCH_TAC THEN
+  ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]);;
+
+let tb_length,tb_el0,tb_el = (tb_three o prove)
+ (`(LENGTH (t:B list) = i ==> i + 1 = n ==> LENGTH (CONS h t) = n) /\
+   EL 0 (CONS (h:B) t) = h /\
+   (EL i t = (e:B) ==> i + 1 = n ==> EL n (CONS h t) = e)`,
+  REWRITE_TAC[LENGTH; EL; HD; ADD1] THEN CONJ_TAC THEN
+  REPEAT DISCH_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  FIRST_X_ASSUM(SUBST1_TAC o SYM) THEN
+  ASM_REWRITE_TAC[GSYM ADD1; EL; TL]);;
+
+let tb_suf1,tb_suf2 = (CONJ_PAIR o prove)
+ (`(SUF T0 k (CONS w t) ==> T0 k = w) /\
+   (SUF T0 k (CONS w t) ==> k + 1 = n ==> SUF T0 n t)`,
+  SIMP_TAC[SUF_CONS] THEN MESON_TAC[]);;
+
+let tb_bytes = prove
+ (`(b0 < 256 <=> T) ==> (b1 < 256 <=> T) ==> (b2 < 256 <=> T) ==>
+   (b3 < 256 <=> T) ==> b2 + 256 * b3 = x ==> b1 + 256 * x = y ==>
+   b0 + 256 * y = w ==> BYTS w b0 b1 b2 b3`,
+  REWRITE_TAC[] THEN REPLICATE_TAC 4 DISCH_TAC THEN
+  REPEAT(DISCH_THEN(SUBST1_TAC o SYM)) THEN REWRITE_TAC[BYTS] THEN
+  MATCH_MP_TAC FOUR_BYTES THEN ASM_REWRITE_TAC[]);;
+
+let tb_conf1 = prove
+ (`FREE_OK C ==> RING_SIZE C = r ==> ROWS C = x ==> LENGTH l = m ==>
+   2 <= m /\ m <= 61 ==> ALLI (EB m) 0 l ==> RINGIX C y r ==>
+   (SUF T0 0 l ==> ALLROWS (DART1 C T0 m y) 1 x)
+   ==> SUF T0 0 l ==> TABOK T0 (LENGTH l) /\ SOUND C T0 (LENGTH l)`,
+  REPEAT DISCH_TAC THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [MATCH_MP_TAC TABOK_EVAL THEN EXISTS_TAC `l:num list` THEN
+    ASM_REWRITE_TAC[];
+    MATCH_MP_TAC SOUND_EVAL THEN EXISTS_TAC `y:(num list)list` THEN
+    ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]]);;
+
+let tb_conf2 = prove
+ (`FREE_OK C ==> RING_SIZE C = r ==> LENGTH l = m ==>
+   LENGTH es = m ==> 2 <= m /\ m <= 61 ==> r <= m ==>
+   ALLI (EB2 C es m) 0 l ==> RINGSE C es r ==> ALL (ES C) es
+   ==> !T0. SUF T0 0 l ==> TABOK T0 (LENGTH l) /\ COMPLETE C T0 (LENGTH l)`,
+  REPEAT DISCH_TAC THEN GEN_TAC THEN DISCH_TAC THEN ASM_REWRITE_TAC[] THEN
+  MATCH_MP_TAC COMPLETE_EVAL THEN
+  MAP_EVERY EXISTS_TAC [`l:num list`; `es:(num#num)list`] THEN
+  ASM_REWRITE_TAC[]);;
+
+let tb_done1,tb_done2 = (CONJ_PAIR o prove)
+ (`(RING_SIZE C = r ==> 0 < r /\ r <= 14 /\ r <= m ==> LENGTH l1 = m ==>
+    (!T0. SUF T0 0 l1 ==> TABOK T0 (LENGTH l1) /\ SOUND C T0 (LENGTH l1)) ==>
+    THICK C = [] ==> CONF_OK C l1 []) /\
+   (RING_SIZE C = r ==> 0 < r /\ r <= 14 /\ r <= m ==> LENGTH l1 = m ==>
+    (!T0. SUF T0 0 l1 ==> TABOK T0 (LENGTH l1) /\ SOUND C T0 (LENGTH l1)) ==>
+    THICK C = CONS e X ==> LENGTH (CONS e X) <= 4 ==> r <= n ==>
+    FREE_OK C ==>
+    ALL (\(a,b). THICK_OK C a b /\ THICK_OK C b a) (CONS e X) ==>
+    LENGTH l2 = n ==>
+    (!T0. SUF T0 0 l2 ==> TABOK T0 (LENGTH l2) /\ COMPLETE C T0 (LENGTH l2))
+    ==> CONF_OK C l1 l2)`,
+  CONJ_TAC THEN REPEAT DISCH_TAC THEN REWRITE_TAC[CONF_OK] THENL
+   [ASM_MESON_TAC[]; ALL_TAC] THEN
+  MP_TAC(SPEC `C:num#(num#num)list#(num list)list` SPARSE_LOCAL) THEN
+  ASM_REWRITE_TAC[NOT_CONS_NIL] THEN SIMP_TAC[] THEN ASM_MESON_TAC[]);;
