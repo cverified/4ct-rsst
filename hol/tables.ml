@@ -841,7 +841,8 @@ let ALLROWS_ROW = prove
 
 let ALLI_EL = prove
  (`!P f l k. ALLI P k l /\ SUF f k l
-             ==> !i q. i < LENGTH l /\ q < 4 ==> P (k + i) (BYT (f (k + i)) q)`,
+             ==> !i q. i < LENGTH l /\ q < 4
+                       ==> P (k + i) (BYT (f (k + i)) q)`,
   GEN_TAC THEN GEN_TAC THEN LIST_INDUCT_TAC THENL
    [REWRITE_TAC[LENGTH; CONJUNCT1 LT];
     REWRITE_TAC[ALLI; LENGTH; SUF_CONS]] THEN
