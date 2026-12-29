@@ -1132,20 +1132,22 @@ SIZE out.c code.c [degrees]`): a new program (my design), not discharge.c.
 - An axle gives for each position around the hub the set of possible degrees
   (8 bits: 5, ..., 11, 12 or more).  The invariant is a covering: every
   neighbourhood is good (a good configuration appears or the charge is <= 0)
-  or fits an axle on the stack.  Lines of data: 1 split the top axle, 2 it is
-  reducible, 3 bounds for sets of spokes that cover each spoke twice, 4
-  symmetry (it fits, rotated or reflected, a set M that is disjoint from all
-  axles on the stack), 5 one bound (degree 12 or more).  bound() splits by
-  itself, on the rules and the configurations.
-- Degrees 5 and 6 (by hand in the paper) are one line each: 6 ms and 2.6 s;
-  for 12 or more: at most 5 comes from each neighbour, 1 ms.  Degrees 7 ... 11
-  use the presentations of RSST (6 s together, 70000 words of data).
-- All degrees together: 971 instructions, 280000 words of memory, 68590 of
-  data; 8.8 s with gcc -O2, 10.8 s from cc.py (both return 0).  n, lo and hi
-  are in the array because cc.py has at most 4 arguments.
-- Mutations (one bit of the case distinctions, 15 tried): 12 rejected; the 3
-  accepted ones: an unused field, another split (harmless) and a word that
-  was not looked at further.
+  or fits an axle on the stack.  Lines of data: 1 split the top axle, 2 t
+  bounds for sets of spokes that cover each spoke twice (t = 0: it is
+  reducible; degree 12: at most 5 from one spoke), 3 symmetry (it fits,
+  rotated or reflected, a set M that is disjoint from all axles on the
+  stack).  bound() splits by itself, on the rules and the configurations.
+- The data of the case distinction need no check (the program checks them);
+  only the tables of configurations and rules do.  Loops have fuel or bounds,
+  so that termination is easy.
+- Degrees 5 and 6 (by hand in the paper) are one line each: 6 ms and 2.6 s.
+  Degrees 7 ... 11 use the presentations of RSST.
+- All degrees together: 1107 instructions, 280000 words of memory, 68555 of
+  data; about 8 s with gcc -O2, 10.9 s from cc.py (both return 0).
+- hol/cartprog.ml decompiles it (the calls come from tools/cartprog.py); every
+  function with a frame must be called at one depth only.  In hol/decomp.ml a
+  bug with flags that mention an argument register was fixed (it failed, it
+  did not prove anything wrong).
 - A bug that made everything too fast: 1 as mark for "reducible" was also the
   code of a split.
 
