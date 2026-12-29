@@ -66,10 +66,13 @@ port/reduceverified.c build/m/verified.edges &: tools/mkverified.py \
 	python3 tools/mkverified.py 32000000 port/reduceverified.c \
 	  $(SRC)/verified.c build/m/verified.edges
 
-# the discharging program, (4.4) of RSST, for hol/
-port/reducecartwheel.c: tools/mkcartwheel.py tools/rsstdata.py \
-  $(SRC)/cartwheel.c $(CONF) rsst/discharge/rules $(PRESENT)
-	python3 tools/mkcartwheel.py 280000 $@ $(SRC)/cartwheel.c
+# the discharging program, (4.4) of RSST, for hol/ (and the vertices in the
+# slots of the configurations, for hol/rsst_entry.ml)
+port/reducecartwheel.c build/m/cartwheel.slots &: tools/mkcartwheel.py \
+  tools/rsstdata.py $(SRC)/cartwheel.c $(CONF) rsst/discharge/rules \
+  $(PRESENT) | build/m
+	python3 tools/mkcartwheel.py 280000 port/reducecartwheel.c \
+	  $(SRC)/cartwheel.c build/m/cartwheel.slots
 
 build/reduce32: port/reducestraight.c | build
 	$(CC) $(OPT) $(WARN) -o $@ $<

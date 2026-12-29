@@ -3,7 +3,9 @@
 configurations, the rules and the case distinctions as initializer, followed
 by the code.
 
-Usage: mkcartwheel.py SIZE out.c code.c
+Usage: mkcartwheel.py SIZE out.c code.c [slots]
+
+slots: a file for hol/rsst_entry.ml, see certificate below.
 
 Positions around the hub (n spokes, i from 0): spoke i, hat n + i between the
 spokes i and i + 1, the vertices 2n + i, 3n + i and 4n + i over spoke i that
@@ -72,7 +74,8 @@ def config(r, rows):
     order = sorted(inner, key=num.get)
     pairs = [i | j << 5 for j, x in enumerate(order) for i, y in
              enumerate(order[:j]) if (x, y) not in adj]
-    return deg[u] - 4, deg[v] - 4, len(inner), tris, pairs
+    slots = [x for x in sorted(num, key=num.get)]
+    return deg[u] - 4, deg[v] - 4, len(inner), tris, pairs, slots
 
 
 # the vertices v_0, ..., v_16 of a rule as positions (j, i), j = 5: hub
@@ -170,7 +173,7 @@ def data():
         for b in range(1, 9):
             cs = [c for c in confs if c[0] == a and c[1] == b]
             out[16 * a + b] = len(out)
-            for _, _, m, tris, pairs in cs:
+            for _, _, m, tris, pairs, _ in cs:
                 out += [len(tris) + len(pairs) + 4, m, len(tris)] + tris + \
                     [len(pairs)] + pairs
             out.append(0)
@@ -182,6 +185,15 @@ def data():
         out.append(0)
     out[162] = len(out)
     return out
+
+
+def certificate(name):
+    """For the proof: per configuration in the data its place in the list of
+    all configurations and the vertices in the slots."""
+    confs = [config(r, rows) for _, r, _, rows in configurations()]
+    with open(name, 'w') as f:
+        for c, k in sorted((c[:2], k) for k, c in enumerate(confs)):
+            f.write(' '.join(map(str, [k] + confs[k][5])) + '\n')
 
 
 def main():
@@ -209,6 +221,8 @@ def main():
         f.write('\n'.join(text) + '\n};\n\n')
         f.write(open(code).read())
     print(len(out), 'words of data')
+    if len(sys.argv) > 4:
+        certificate(sys.argv[4])
 
 
 if __name__ == '__main__':
