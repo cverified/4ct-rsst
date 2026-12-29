@@ -318,6 +318,10 @@ let rsst_rules =
 
 if length rsst_rules <> 67 then failwith "not 67";;
 
+(* verify.ml has another theorem with the name FILTER *)
+
+let LIST_FILTER = FILTER;;
+
 let RULES = new_definition
  (mk_eq(`RULES:(bool#(num#num#num)list)list`,
         mk_list(rsst_rules,`:bool#(num#num#num)list`)));;

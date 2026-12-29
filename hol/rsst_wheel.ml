@@ -66,7 +66,12 @@ let NEXT_TRI = prove
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN
   MP_TAC(ISPECL [wG; `a:A`; `w:A`; `NEXT G w (a:A)`] TRIANGULAR_TRI) THEN
-  ANTS_TAC THENL [ASM_MESON_TAC[TIGHT; ROTATION_ADJ]; ALL_TAC] THEN
+  ANTS_TAC THENL
+   [REWRITE_TAC[] THEN CONJ_TAC THENL
+     [ASM_MESON_TAC[TIGHT]; MATCH_MP_TAC ADJ_ROTATE THEN ASM_REWRITE_TAC[]];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `ADJ G w (NEXT G w (a:A))` ASSUME_TAC THENL
+   [ASM_MESON_TAC[ROTATION_ADJ]; ASM_REWRITE_TAC[]] THEN
   REWRITE_TAC[TRI] THEN MESON_TAC[]);;
 
 (* two neighbours of w that are adjacent *)
@@ -147,8 +152,8 @@ let FAR_EDGE = prove
 let SPOKE = new_definition
  `SPOKE (G:(A->bool)#(A->A->bool)#(A->A->A)) w v i = FPOW (NEXT G w) i v`;;
 
-let AROUND = new_definition
- `AROUND (G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j =
+let FAN = new_definition
+ `FAN (G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j =
     FPOW (NEXT G (SPOKE G w v (i + 1))) j (SPOKE G w v i)`;;
 
 let NEXT_PERIOD = prove
@@ -263,74 +268,74 @@ let SPOKE_ADJ_SPOKE = prove
 
 (* the neighbours of the spoke i + 1 *)
 
-let AROUND_ENDS = prove
+let FAN_ENDS = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i.
      TIGHT G /\ ADJ G w v
-     ==> AROUND G w v i 0 = SPOKE G w v i /\
-         (!j. AROUND G w v i (j + 1) =
-              NEXT G (SPOKE G w v (i + 1)) (AROUND G w v i j)) /\
-         (!j. ADJ G (SPOKE G w v (i + 1)) (AROUND G w v i j)) /\
+     ==> FAN G w v i 0 = SPOKE G w v i /\
+         (!j. FAN G w v i (j + 1) =
+              NEXT G (SPOKE G w v (i + 1)) (FAN G w v i j)) /\
+         (!j. ADJ G (SPOKE G w v (i + 1)) (FAN G w v i j)) /\
          NEXT G (SPOKE G w v (i + 1)) w = SPOKE G w v i /\
          NEXT G (SPOKE G w v (i + 1)) (SPOKE G w v (i + 2)) = w /\
-         NEXT G (SPOKE G w v (i + 1)) (AROUND G w v (i + 1) 1) =
+         NEXT G (SPOKE G w v (i + 1)) (FAN G w v (i + 1) 1) =
            SPOKE G w v (i + 2)`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN
   MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] SPOKE_TRI) THEN
   MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i + 1`] SPOKE_TRI) THEN
   ASM_REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN REPEAT STRIP_TAC THENL
-   [REWRITE_TAC[AROUND; FPOW];
-    REWRITE_TAC[AROUND; GSYM ADD1; FPOW];
-    REWRITE_TAC[AROUND] THEN
+   [REWRITE_TAC[FAN; FPOW];
+    REWRITE_TAC[FAN; GSYM ADD1; FPOW];
+    REWRITE_TAC[FAN] THEN
     MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `SPOKE G w (v:A) i`]
       NEXT_PERIOD) THEN
     ANTS_TAC THENL [ASM_MESON_TAC[TRI]; SIMP_TAC[]];
     ASM_MESON_TAC[TRI];
     ASM_MESON_TAC[TRI];
-    REWRITE_TAC[AROUND; ONE; FPOW] THEN REWRITE_TAC[GSYM ONE] THEN
+    REWRITE_TAC[FAN; ONE; FPOW] THEN REWRITE_TAC[GSYM ONE] THEN
     REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN
     MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 2)`; `SPOKE G w (v:A) (i + 1)`]
       NEXT_TRI) THEN
     ANTS_TAC THENL [ASM_MESON_TAC[TRI]; REWRITE_TAC[TRI] THEN
                     MESON_TAC[]]]);;
 
-let AROUND_INJ = prove
+let FAN_INJ = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j k.
      TIGHT G /\ ADJ G w v /\
      j < DEG G (SPOKE G w v (i + 1)) /\ k < DEG G (SPOKE G w v (i + 1)) /\
-     AROUND G w v i j = AROUND G w v i k ==> j = k`,
-  REWRITE_TAC[AROUND] THEN REPEAT STRIP_TAC THEN
+     FAN G w v i j = FAN G w v i k ==> j = k`,
+  REWRITE_TAC[FAN] THEN REPEAT STRIP_TAC THEN
   MATCH_MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `SPOKE G w (v:A) i`]
     PERIOD_INJ) THEN
   ASM_REWRITE_TAC[] THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ASM_SIMP_TAC[TIGHT_ROTATION] THEN
   DISCH_THEN(MP_TAC o SPEC `0` o CONJUNCT1 o CONJUNCT2 o CONJUNCT2) THEN
-  REWRITE_TAC[AROUND; FPOW]);;
+  REWRITE_TAC[FAN; FPOW]);;
 
-(* the assumption AROUND G w v i (j + 1) = NEXT ... for all j *)
+(* the assumption FAN G w v i (j + 1) = NEXT ... for all j *)
 
 let around_step th =
   let bod = snd(strip_forall(concl th)) in
   is_forall(concl th) && is_eq bod &&
   el 3 (snd(strip_comb(lhand bod))) = `i:num`;;
 
-let AROUND_LAST = prove
+let FAN_LAST = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i e.
      TIGHT G /\ ADJ G w v /\ DEG G (SPOKE G w v (i + 1)) = e + 3
-     ==> AROUND G w v i (e + 3) = SPOKE G w v i /\
-         AROUND G w v i (e + 2) = w /\
-         AROUND G w v i (e + 1) = SPOKE G w v (i + 2) /\
-         AROUND G w v i e = AROUND G w v (i + 1) 1`,
+     ==> FAN G w v i (e + 3) = SPOKE G w v i /\
+         FAN G w v i (e + 2) = w /\
+         FAN G w v i (e + 1) = SPOKE G w v (i + 2) /\
+         FAN G w v i e = FAN G w v (i + 1) 1`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i + 1`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i + 1`] FAN_ENDS) THEN
   ASM_REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN STRIP_TAC THEN STRIP_TAC THEN
   SUBGOAL_THEN `ADJ G (SPOKE G w v (i + 1)) (SPOKE G w (v:A) i) /\
                 ADJ G (SPOKE G w v (i + 1)) (w:A) /\
                 ADJ G (SPOKE G w v (i + 1)) (SPOKE G w (v:A) (i + 2)) /\
-                ADJ G (SPOKE G w v (i + 1)) (AROUND G w (v:A) (i + 1) 1)`
+                ADJ G (SPOKE G w v (i + 1)) (FAN G w (v:A) (i + 1) 1)`
   STRIP_ASSUME_TAC THENL
    [REPEAT CONJ_TAC THENL
      [ASM_MESON_TAC[];
@@ -353,7 +358,7 @@ let AROUND_LAST = prove
   REPEAT CONJ_TAC THENL
    [MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `SPOKE G w (v:A) i`]
       NEXT_PERIOD) THEN
-    ASM_REWRITE_TAC[] THEN SIMP_TAC[AROUND];
+    ASM_REWRITE_TAC[] THEN SIMP_TAC[FAN];
     DISCH_TAC;
     STRIP_TAC;
     DISCH_TAC] THEN
@@ -366,36 +371,36 @@ let AROUND_LAST = prove
   REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN
   DISCH_THEN(SUBST1_TAC o SYM) THEN ASM_REWRITE_TAC[]);;
 
-let AROUND_FAR = prove
+let FAN_FAR = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j.
      TIGHT G /\ ADJ G w v /\ 1 <= j /\ j + 3 <= DEG G (SPOKE G w v (i + 1))
-     ==> ~(AROUND G w v i j = w) /\ ~ADJ G w (AROUND G w v i j)`,
+     ==> ~(FAN G w v i j = w) /\ ~ADJ G w (FAN G w v i j)`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   FIRST_ASSUM(ASSUME_TAC o MATCH_MP TIGHT_ROTATION) THEN
   SUBGOAL_THEN `?e. DEG G (SPOKE G w (v:A) (i + 1)) = e + 3`
    (X_CHOOSE_TAC `e:num`) THENL
    [EXISTS_TAC `DEG G (SPOKE G w (v:A) (i + 1)) - 3` THEN ASM_ARITH_TAC;
     ALL_TAC] THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`; `e:num`] AROUND_LAST) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`; `e:num`] FAN_LAST) THEN
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
-  SUBGOAL_THEN `!k. k < e + 3 /\ AROUND G w (v:A) i j = AROUND G w v i k
+  SUBGOAL_THEN `!k. k < e + 3 /\ FAN G w (v:A) i j = FAN G w v i k
                     ==> j = k` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN
-    MATCH_MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_INJ) THEN
+    MATCH_MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_INJ) THEN
     ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC] THEN
   CONJ_TAC THENL
    [DISCH_TAC THEN FIRST_X_ASSUM(MP_TAC o SPEC `e + 2`) THEN
     ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; DISCH_TAC] THEN
   MP_TAC(ISPECL [wG; `w:A`; `SPOKE G w (v:A) (i + 1)`;
-                 `AROUND G w (v:A) i j`] RIM_ADJ) THEN
+                 `FAN G w (v:A) i j`] RIM_ADJ) THEN
   ASM_SIMP_TAC[SPOKE_ADJ; NOT_IMP; DE_MORGAN_THM] THEN CONJ_TAC THENL
    [REWRITE_TAC[GSYM SPOKE_SUC; GSYM ADD_ASSOC; ARITH] THEN DISCH_TAC THEN
     FIRST_X_ASSUM(MP_TAC o SPEC `e + 1`) THEN ASM_REWRITE_TAC[] THEN
     ASM_ARITH_TAC;
     REWRITE_TAC[SPOKE_SUC] THEN DISCH_TAC THEN
-    MP_TAC(ISPECL [wG; `w:A`; `SPOKE G w (v:A) i`; `AROUND G w (v:A) i j`]
+    MP_TAC(ISPECL [wG; `w:A`; `SPOKE G w (v:A) i`; `FAN G w (v:A) i j`]
       NEXT_INJ) THEN
     ASM_SIMP_TAC[SPOKE_ADJ] THEN DISCH_TAC THEN
     FIRST_X_ASSUM(MP_TAC o SPEC `0`) THEN ASM_REWRITE_TAC[] THEN
@@ -403,37 +408,37 @@ let AROUND_FAR = prove
 
 let HAT = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i.
-     AROUND G w v i 1 = NEXT G (SPOKE G w v (i + 1)) (SPOKE G w v i)`,
-  REWRITE_TAC[AROUND; ONE; FPOW]);;
+     FAN G w v i 1 = NEXT G (SPOKE G w v (i + 1)) (SPOKE G w v i)`,
+  REWRITE_TAC[FAN; ONE; FPOW]);;
 
 let FAN_TRI = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j.
      TIGHT G /\ ADJ G w v
-     ==> TRI G (SPOKE G w v (i + 1)) (AROUND G w v i (j + 1))
-               (AROUND G w v i j)`,
+     ==> TRI G (SPOKE G w v (i + 1)) (FAN G w v i (j + 1))
+               (FAN G w v i j)`,
   REPEAT STRIP_TAC THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
-  MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `AROUND G w (v:A) i j`]
+  MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `FAN G w (v:A) i j`]
     NEXT_TRI) THEN
   ASM_REWRITE_TAC[] THEN SIMP_TAC[]);;
 
 let FAN_ADJ = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j k.
-     TIGHT G /\ ADJ G w v /\ ADJ G (AROUND G w v i j) (AROUND G w v i k)
-     ==> AROUND G w v i k = AROUND G w v i (j + 1) \/
-         AROUND G w v i j = AROUND G w v i (k + 1)`,
+     TIGHT G /\ ADJ G w v /\ ADJ G (FAN G w v i j) (FAN G w v i k)
+     ==> FAN G w v i k = FAN G w v i (j + 1) \/
+         FAN G w v i j = FAN G w v i (k + 1)`,
   REPEAT STRIP_TAC THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
-  MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `AROUND G w (v:A) i j`;
-    `AROUND G w (v:A) i k`] RIM_ADJ) THEN
+  MP_TAC(ISPECL [wG; `SPOKE G w (v:A) (i + 1)`; `FAN G w (v:A) i j`;
+    `FAN G w (v:A) i k`] RIM_ADJ) THEN
   ASM_REWRITE_TAC[]);;
 
 let FAN_SPOKE = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j.
-     TIGHT G /\ ADJ G w v ==> ADJ G (SPOKE G w v (i + 1)) (AROUND G w v i j)`,
-  SIMP_TAC[AROUND_ENDS]);;
+     TIGHT G /\ ADJ G w v ==> ADJ G (SPOKE G w v (i + 1)) (FAN G w v i j)`,
+  SIMP_TAC[FAN_ENDS]);;
 
 (* the same vertex at two spokes: the hat between them *)
 
@@ -441,15 +446,15 @@ let FAR_EQ = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j k l.
      TIGHT G /\ ADJ G w v /\
      ~(SPOKE G w v (i + 1) = SPOKE G w v (k + 1)) /\
-     ~(AROUND G w v i j = w) /\ ~ADJ G w (AROUND G w v i j) /\
-     AROUND G w v i j = AROUND G w v k l
+     ~(FAN G w v i j = w) /\ ~ADJ G w (FAN G w v i j) /\
+     FAN G w v i j = FAN G w v k l
      ==> SPOKE G w v (k + 1) = SPOKE G w v (i + 2) /\
-         AROUND G w v i j = AROUND G w v (i + 1) 1 \/
+         FAN G w v i j = FAN G w v (i + 1) 1 \/
          SPOKE G w v (i + 1) = SPOKE G w v (k + 2) /\
-         AROUND G w v i j = AROUND G w v (k + 1) 1`,
+         FAN G w v i j = FAN G w v (k + 1) 1`,
   REPEAT STRIP_TAC THEN
   MP_TAC(ISPECL [wG; `w:A`; `SPOKE G w (v:A) (i + 1)`;
-    `SPOKE G w (v:A) (k + 1)`; `AROUND G w (v:A) i j`] FAR_TWO) THEN
+    `SPOKE G w (v:A) (k + 1)`; `FAN G w (v:A) i j`] FAR_TWO) THEN
   ANTS_TAC THENL
    [REPEAT CONJ_TAC THEN TRY(FIRST_ASSUM ACCEPT_TAC) THEN
     ASM_MESON_TAC[SPOKE_ADJ; FAN_SPOKE]; ALL_TAC] THEN
@@ -477,7 +482,7 @@ let FAR_MIDDLE = prove
      y = NEXT G t (SPOKE G w v (k + 1)) /\ x = NEXT G t y /\
      a = NEXT G t x /\ w = NEXT G t a /\ SPOKE G w v (k + 1) = NEXT G t w
      ==> a = SPOKE G w v (k + 3) /\ DEG G (SPOKE G w v (k + 2)) <= 5 /\
-         y = AROUND G w v (k + 1) 1 /\ x = AROUND G w v (k + 1) 2`,
+         y = FAN G w v (k + 1) 1 /\ x = FAN G w v (k + 1) 2`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   SUBGOAL_THEN `t = SPOKE G w (v:A) (k + 2)` ASSUME_TAC THENL
    [REWRITE_TAC[ARITH_RULE `k + 2 = (k + 1) + 1`] THEN
@@ -491,63 +496,63 @@ let FAR_MIDDLE = prove
     FIRST_ASSUM ACCEPT_TAC; ALL_TAC] THEN
   FIRST_X_ASSUM(SUBST_ALL_TAC o check (fun th ->
     rand(concl th) = `SPOKE G w (v:A) (k + 2)`)) THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k + 1`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k + 1`] FAN_ENDS) THEN
   ANTS_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC] THEN
   REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN
   DISCH_THEN(fun th -> ASSUME_TAC(CONJUNCT1(CONJUNCT2 th)) THEN
                        ASSUME_TAC(CONJUNCT1 th)) THEN
-  SUBGOAL_THEN `AROUND G w v (k + 1) 1 = (y:A)` ASSUME_TAC THENL
+  SUBGOAL_THEN `FAN G w v (k + 1) 1 = (y:A)` ASSUME_TAC THENL
    [around_next `0`; ALL_TAC] THEN
-  SUBGOAL_THEN `AROUND G w v (k + 1) 2 = (x:A)` ASSUME_TAC THENL
+  SUBGOAL_THEN `FAN G w v (k + 1) 2 = (x:A)` ASSUME_TAC THENL
    [around_next `1`; ALL_TAC] THEN
-  SUBGOAL_THEN `AROUND G w v (k + 1) 3 = (a:A)` ASSUME_TAC THENL
+  SUBGOAL_THEN `FAN G w v (k + 1) 3 = (a:A)` ASSUME_TAC THENL
    [around_next `2`; ALL_TAC] THEN
-  SUBGOAL_THEN `AROUND G w v (k + 1) 4 = (w:A)` ASSUME_TAC THENL
+  SUBGOAL_THEN `FAN G w v (k + 1) 4 = (w:A)` ASSUME_TAC THENL
    [around_next `3`; ALL_TAC] THEN
-  SUBGOAL_THEN `AROUND G w v (k + 1) 5 = SPOKE G w (v:A) (k + 1)`
+  SUBGOAL_THEN `FAN G w v (k + 1) 5 = SPOKE G w (v:A) (k + 1)`
   ASSUME_TAC THENL [around_next `4`; ALL_TAC] THEN
   REPEAT CONJ_TAC THEN TRY(FIRST_ASSUM ACCEPT_TAC) THEN
   TRY(CONV_TAC SYM_CONV THEN FIRST_ASSUM ACCEPT_TAC) THEN
   REWRITE_TAC[GSYM NOT_LT] THEN DISCH_TAC THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k + 1`; `5`; `0`] AROUND_INJ) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k + 1`; `5`; `0`] FAN_INJ) THEN
   REWRITE_TAC[GSYM ADD_ASSOC; ARITH] THEN REPEAT CONJ_TAC THENL
    [FIRST_ASSUM ACCEPT_TAC; FIRST_ASSUM ACCEPT_TAC; FIRST_ASSUM ACCEPT_TAC;
     POP_ASSUM MP_TAC THEN ARITH_TAC;
     FIRST_X_ASSUM(SUBST1_TAC o check (fun th ->
-      lhand(concl th) = `AROUND G w (v:A) (k + 1) 5`)) THEN
+      lhand(concl th) = `FAN G w (v:A) (k + 1) 5`)) THEN
     CONV_TAC SYM_CONV THEN FIRST_ASSUM ACCEPT_TAC]);;
 
 let FAR_ADJ = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w v i j k l.
      TIGHT G /\ ADJ G w v /\
      ~(SPOKE G w v (i + 1) = SPOKE G w v (k + 1)) /\
-     ~(AROUND G w v i j = w) /\ ~ADJ G w (AROUND G w v i j) /\
-     ~(AROUND G w v k l = w) /\ ~ADJ G w (AROUND G w v k l) /\
-     ADJ G (AROUND G w v i j) (AROUND G w v k l) /\
-     ~ADJ G (SPOKE G w v (i + 1)) (AROUND G w v k l) /\
-     ~ADJ G (SPOKE G w v (k + 1)) (AROUND G w v i j)
+     ~(FAN G w v i j = w) /\ ~ADJ G w (FAN G w v i j) /\
+     ~(FAN G w v k l = w) /\ ~ADJ G w (FAN G w v k l) /\
+     ADJ G (FAN G w v i j) (FAN G w v k l) /\
+     ~ADJ G (SPOKE G w v (i + 1)) (FAN G w v k l) /\
+     ~ADJ G (SPOKE G w v (k + 1)) (FAN G w v i j)
      ==> SPOKE G w v (i + 1) = SPOKE G w v (k + 3) /\
          DEG G (SPOKE G w v (k + 2)) <= 5 /\
-         AROUND G w v k l = AROUND G w v (k + 1) 1 /\
-         AROUND G w v i j = AROUND G w v (k + 1) 2 \/
+         FAN G w v k l = FAN G w v (k + 1) 1 /\
+         FAN G w v i j = FAN G w v (k + 1) 2 \/
          SPOKE G w v (k + 1) = SPOKE G w v (i + 3) /\
          DEG G (SPOKE G w v (i + 2)) <= 5 /\
-         AROUND G w v i j = AROUND G w v (i + 1) 1 /\
-         AROUND G w v k l = AROUND G w v (i + 1) 2`,
+         FAN G w v i j = FAN G w v (i + 1) 1 /\
+         FAN G w v k l = FAN G w v (i + 1) 2`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   MP_TAC(ISPECL [wG; `w:A`; `SPOKE G w (v:A) (i + 1)`;
-    `SPOKE G w (v:A) (k + 1)`; `AROUND G w (v:A) i j`;
-    `AROUND G w (v:A) k l`] FAR_EDGE) THEN
+    `SPOKE G w (v:A) (k + 1)`; `FAN G w (v:A) i j`;
+    `FAN G w (v:A) k l`] FAR_EDGE) THEN
   ANTS_TAC THENL
    [REPEAT CONJ_TAC THEN TRY(FIRST_ASSUM ACCEPT_TAC) THEN
     ASM_MESON_TAC[SPOKE_ADJ; FAN_SPOKE]; ALL_TAC] THEN
   DISCH_THEN(X_CHOOSE_THEN `t:A` (DISJ_CASES_THEN STRIP_ASSUME_TAC)) THENL
    [DISJ1_TAC THEN
-    MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k:num`; `AROUND G w (v:A) i j`;
-      `AROUND G w (v:A) k l`; `t:A`; `SPOKE G w (v:A) (i + 1)`] FAR_MIDDLE);
+    MP_TAC(ISPECL [wG; `w:A`; `v:A`; `k:num`; `FAN G w (v:A) i j`;
+      `FAN G w (v:A) k l`; `t:A`; `SPOKE G w (v:A) (i + 1)`] FAR_MIDDLE);
     DISJ2_TAC THEN
-    MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`; `AROUND G w (v:A) k l`;
-      `AROUND G w (v:A) i j`; `t:A`; `SPOKE G w (v:A) (k + 1)`]
+    MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`; `FAN G w (v:A) k l`;
+      `FAN G w (v:A) i j`; `t:A`; `SPOKE G w (v:A) (k + 1)`]
       FAR_MIDDLE)] THEN
   (ANTS_TAC THENL
     [REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC; SIMP_TAC[]]));;
@@ -671,7 +676,7 @@ let SMALL_STEP = prove
     ASM_SIMP_TAC[SPOKE_EDGE]; ALL_TAC] THEN
   DISCH_THEN(DISJ_CASES_THEN MP_TAC) THENL
    [REWRITE_TAC[TRI] THEN SIMP_TAC[]; REWRITE_TAC[TRI] THEN STRIP_TAC] THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ANTS_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC] THEN
   DISCH_THEN(MP_TAC o el 4 o CONJUNCTS) THEN
   FIRST_ASSUM(fun th -> GEN_REWRITE_TAC (LAND_CONV o LAND_CONV)
@@ -703,12 +708,12 @@ let SMALL_CLOSED = prove
   REWRITE_TAC[IN_INSERT; NOT_IN_EMPTY; FORALL_AND_THM;
               TAUT `p \/ q ==> r <=> (p ==> r) /\ (q ==> r)`] THEN
   REWRITE_TAC[FORALL_UNWIND_THM2] THEN DISCH_THEN MATCH_MP_TAC THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ANTS_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC] THEN
   DISCH_THEN(fun th -> REWRITE_TAC[funpow 3 CONJUNCT2 th]) THEN
   ASM_SIMP_TAC[TIGHT_ROTATION; SPOKE_ADJ] THEN
   FIRST_X_ASSUM(DISJ_CASES_THEN MP_TAC) THEN SIMP_TAC[] THEN
-  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] AROUND_ENDS) THEN
+  MP_TAC(ISPECL [wG; `w:A`; `v:A`; `i:num`] FAN_ENDS) THEN
   ANTS_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC] THEN
   DISCH_THEN(MP_TAC o el 4 o CONJUNCTS) THEN SIMP_TAC[]);;
 
