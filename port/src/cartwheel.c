@@ -6,28 +6,30 @@ unsigned triangle(unsigned x, unsigned y, unsigned z)
   return 0;
 }
 
-unsigned degrees(unsigned e, unsigned n, unsigned top)
+unsigned degrees(unsigned e, unsigned top)
 {
-  unsigned p, k, s;
+  unsigned n, p, k, s;
+  n = a[204500];
   for (p = 0; p < 5 * n + 1; p++) {
     s = a[e + p];
     k = 8;
     while (k != 0 && (s >> (k - 1)) == 0)
       k--;
     if (top == 0 && k != 0)
-      if (s != 1 << (k - 1))
+      if ((s & (s - 1)) != 0)
         k = 0;
     a[204200 + p] = k;
   }
   return 0;
 }
 
-unsigned skeleton(unsigned n, unsigned lo, unsigned hi)
+unsigned skeleton()
 {
-  unsigned i, h, k, x, y;
+  unsigned n, i, h, k, x, y;
+  n = a[204500];
   for (i = 0; i < 4096; i++)
     a[200000 + i] = 0;
-  for (i = lo; i < hi; i++) {
+  for (i = a[204501]; i < a[204502]; i++) {
     h = i - 1;
     if (i == 0)
       h = n - 1;
@@ -95,9 +97,10 @@ unsigned match(unsigned c, unsigned x, unsigned y, unsigned o)
   return 1;
 }
 
-unsigned search(unsigned n)
+unsigned search()
 {
-  unsigned x, y, c, z;
+  unsigned n, x, y, c, z;
+  n = a[204500];
   for (x = 0; x < 5 * n + 1; x++)
     if (a[204200 + x] != 0)
       for (y = 0; y < 5 * n + 1; y++) {
@@ -116,9 +119,10 @@ unsigned search(unsigned n)
   return 0;
 }
 
-unsigned outlets(unsigned c, unsigned e, unsigned n, unsigned x)
+unsigned outlets(unsigned c, unsigned e, unsigned x)
 {
-  unsigned m, i, t, p, q, s, u, split, sbit, some, all;
+  unsigned n, m, i, t, p, q, s, u, split, sbit, some, all;
+  n = a[204500];
   some = 0;
   all = 0;
   split = 0;
@@ -157,10 +161,10 @@ unsigned outlets(unsigned c, unsigned e, unsigned n, unsigned x)
   return 0;
 }
 
-unsigned halve(unsigned e, unsigned n, unsigned p, unsigned s)
+unsigned halve(unsigned e, unsigned p, unsigned s)
 {
   unsigned i, t;
-  for (i = 0; i < 5 * n + 1; i++) {
+  for (i = 0; i < 5 * a[204500] + 1; i++) {
     t = a[e + i];
     a[e + 64 + i] = t;
     if (i == p) {
@@ -171,10 +175,10 @@ unsigned halve(unsigned e, unsigned n, unsigned p, unsigned s)
   return 0;
 }
 
-unsigned bound(unsigned e, unsigned n, unsigned lo, unsigned hi,
-               unsigned set, unsigned v)
+unsigned bound(unsigned e, unsigned set, unsigned v)
 {
-  unsigned b, f, r, i, k, t, sp, sn;
+  unsigned n, b, f, r, i, k, t, sp, sn;
+  n = a[204500];
   b = e;
   e = e + 64;
   for (i = 0; i < 5 * n + 1; i++)
@@ -188,12 +192,12 @@ unsigned bound(unsigned e, unsigned n, unsigned lo, unsigned hi,
     sn = 0;
     for (i = 0; i < n; i++)
       if (((set >> i) & 1) != 0) {
-        outlets(a[2], e, n, i);
+        outlets(a[2], e, i);
         r = r + a[204300];
         f = f + a[204301];
         if (sp == 0)
           sp = a[204302];
-        outlets(a[3], e, n, i);
+        outlets(a[3], e, i);
         f = f - a[204301];
         if (sn == 0)
           sn = a[204302];
@@ -202,13 +206,13 @@ unsigned bound(unsigned e, unsigned n, unsigned lo, unsigned hi,
       e = e - 64;
     else {
       if (f > v) {
-        degrees(e, n, 0);
-        skeleton(n, lo, hi);
+        degrees(e, 0);
+        skeleton();
         sp = 65536;
-        if (search(n) == 0) {
-          degrees(e, n, 1);
-          skeleton(n, lo, hi);
-          r = search(n);
+        if (search() == 0) {
+          degrees(e, 1);
+          skeleton();
+          r = search();
           sp = 0;
           for (i = 0; i < r; i++) {
             t = a[204100 + i];
@@ -225,7 +229,7 @@ unsigned bound(unsigned e, unsigned n, unsigned lo, unsigned hi,
       if (sp == 65536)
         e = e - 64;
       else {
-        halve(e, n, sp >> 8, sp & 255);
+        halve(e, sp >> 8, sp & 255);
         e = e + 64;
       }
     }
@@ -235,12 +239,13 @@ unsigned bound(unsigned e, unsigned n, unsigned lo, unsigned hi,
 
 int main()
 {
-  unsigned c, n, lo, hi, e, k, i, t, x, y, p, q, w, total;
+  unsigned c, n, e, k, i, t, x, y, p, q, w, total;
   c = a[4];
   while (a[c] != 0) {
     n = a[c];
-    lo = a[c + 1];
-    hi = a[c + 2];
+    a[204500] = n;
+    a[204501] = a[c + 1];
+    a[204502] = a[c + 2];
     c = c + 3;
     e = 210000;
     for (i = 0; i < 5 * n; i++)
@@ -252,11 +257,11 @@ int main()
       t = a[c] & 268435455;
       c++;
       if (k == 1) {
-        halve(e, n, t >> 8, t & 255);
+        halve(e, t >> 8, t & 255);
         e = e + 64;
       }
       if (k == 2) {
-        if (bound(e, n, lo, hi, 0, 0) == 0)
+        if (bound(e, 0, 0) == 0)
           return 2;
         e = e - 64;
       }
@@ -276,7 +281,7 @@ int main()
               a[204400 + i] = a[204400 + i] + p;
           total = total + p * q;
           w = w + p;
-          if (bound(e, n, lo, hi, x, q) == 0)
+          if (bound(e, x, q) == 0)
             return 3;
         }
         for (i = 0; i < n; i++)
@@ -327,7 +332,7 @@ int main()
         e = e - 64;
       }
       if (k == 5) {
-        if (bound(e, n, lo, hi, t & 65535, t >> 16) == 0)
+        if (bound(e, t & 65535, t >> 16) == 0)
           return 8;
         e = e - 64;
       }

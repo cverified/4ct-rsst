@@ -189,9 +189,16 @@ def data():
 def main():
     size, name, code = int(sys.argv[1]), sys.argv[2], sys.argv[3]
     out = data()
-    for n in sys.argv[4:] or ['7', '8', '9', '10', '11']:
-        n = int(n)
-        out += [n, 0, n, mask(n, n)] + presentation(n)
+    for n in map(int, sys.argv[4:] or range(5, 13)):
+        if n < 7:
+            # one bound for all spokes together: 10 (n - 6)
+            out += [n, 0, n, mask(n, n), 3 << 28 | 1,
+                    (1 << n) - 1 | 2 << 16 | 1000 + 10 * n - 60 << 18]
+        elif n < 12:
+            out += [n, 0, n, mask(n, n)] + presentation(n)
+        else:
+            # 12 or more: at most 5 from the spoke in the middle
+            out += [n, 2, 11, mask(n, n), 5 << 28 | 1005 << 16 | 1 << 5]
     out.append(0)
     text, line = [], ' '
     for w in out:
@@ -201,7 +208,8 @@ def main():
         line += ' %d,' % w
     text.append(line.rstrip(','))
     with open(name, 'w') as f:
-        f.write('unsigned a[%d] = {\n' % size + '\n'.join(text) + '\n};\n\n')
+        f.write('static unsigned a[%d] = {\n' % size)
+        f.write('\n'.join(text) + '\n};\n\n')
         f.write(open(code).read())
     print(len(out), 'words of data')
 

@@ -1140,6 +1140,12 @@ SIZE out.c code.c [degrees]`): a new program (my design), not discharge.c.
 - Degrees 5 and 6 (by hand in the paper) are one line each: 6 ms and 2.6 s;
   for 12 or more: at most 5 comes from each neighbour, 1 ms.  Degrees 7 ... 11
   use the presentations of RSST (6 s together, 70000 words of data).
+- All degrees together: 971 instructions, 280000 words of memory, 68590 of
+  data; 8.8 s with gcc -O2, 10.8 s from cc.py (both return 0).  n, lo and hi
+  are in the array because cc.py has at most 4 arguments.
+- Mutations (one bit of the case distinctions, 15 tried): 12 rejected; the 3
+  accepted ones: an unused field, another split (harmless) and a word that
+  was not looked at further.
 - A bug that made everything too fast: 1 as mark for "reducible" was also the
   code of a split.
 
