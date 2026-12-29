@@ -110,35 +110,36 @@ let PROGRAM_SIM =
   MATCH_MP b main_sim;;
 
 let INITIAL_AT = prove
- (`!code c b s data fr.
-     ARM_PLACE code 32065536 c b /\
-     ARM_INITIAL code c [9,b; 10,b + 8 * 32065536; 30,0] data b 32065536 s /\
-     LENGTH data <= 32065536 /\ ALL (\w. w < 18446744073709551616) data
-     ==> ARM_AT c b 32065536 (ARM_REG s) fr
-           (0,[9,b; 10,WADD b 256524288; 30,0],(\i. ARM_MEM s (b + 8 * i)))
+ (`!size m code c b s data fr.
+     8 * size = m /\ ARM_PLACE code size c b /\
+     ARM_INITIAL code c [9,b; 10,b + 8 * size; 30,0] data b size s /\
+     LENGTH data <= size /\ ALL (\w. w < 18446744073709551616) data
+     ==> ARM_AT c b size (ARM_REG s) fr
+           (0,[9,b; 10,WADD b m; 30,0],(\i. ARM_MEM s (b + 8 * i)))
            (ARM_Z s) (ARM_C s) s /\
          (!i. i < LENGTH data ==> ARM_MEM s (b + 8 * i) = EL i data) /\
-         (!i. LENGTH data <= i /\ i < 32065536
+         (!i. LENGTH data <= i /\ i < size
               ==> ARM_MEM s (b + 8 * i) = 0)`,
   REPEAT GEN_TAC THEN STRUCT_CASES_TAC (ISPEC `s:astate` (cases "astate")) THEN
   REWRITE_TAC[arm_def "ARM_INITIAL"; arm_def "ARM_REGS"; arm_def "ARM_PC";
               arm_def "ARM_REG"; arm_def "ARM_MEM"; arm_def "ARM_Z";
               arm_def "ARM_C"] THEN
-  DISCH_THEN(CONJUNCTS_THEN2 ASSUME_TAC STRIP_ASSUME_TAC) THEN
-  SUBGOAL_THEN `b + 8 * 32065536 <= 1099511627776` ASSUME_TAC THENL
+  DISCH_THEN(CONJUNCTS_THEN2 (SUBST1_TAC o SYM)
+    (CONJUNCTS_THEN2 ASSUME_TAC STRIP_ASSUME_TAC)) THEN
+  SUBGOAL_THEN `b + 8 * size <= 1099511627776` ASSUME_TAC THENL
    [ASM_MESON_TAC[arm_def "ARM_PLACE"]; ALL_TAC] THEN
   SUBGOAL_THEN `!i. i < LENGTH data ==> a4 (b + 8 * i) = EL i (data:num list)`
   ASSUME_TAC THENL
    [FIRST_X_ASSUM(MP_TAC o MATCH_MP WORDS_EL) THEN
     REWRITE_TAC[arm_def "ARM_MEM"]; ALL_TAC] THEN
-  SUBGOAL_THEN `!i. LENGTH (data:num list) <= i /\ i < 32065536
+  SUBGOAL_THEN `!i. LENGTH (data:num list) <= i /\ i < size
                     ==> a4 (b + 8 * i) = 0` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
     ALL_TAC] THEN
   ASM_REWRITE_TAC[] THEN REWRITE_TAC[ARM_AT] THEN
   MAP_EVERY EXISTS_TAC [`a1:num->num`; `a4:num->num`] THEN
   REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES] THEN CONJ_TAC THENL
-   [SUBGOAL_THEN `WADD b 256524288 = b + 256524288` SUBST1_TAC THENL
+   [SUBGOAL_THEN `WADD b (8 * size) = b + 8 * size` SUBST1_TAC THENL
      [REWRITE_TAC[WADD] THEN MATCH_MP_TAC MOD_LT THEN ASM_ARITH_TAC;
       ALL_TAC] THEN
     REWRITE_TAC[MEM; PAIR_EQ] THEN REPEAT STRIP_TAC THEN
@@ -167,8 +168,8 @@ let PROGRAM_RUN = prove
              (ARM_REG t 0 = 0 ==> ALL REDUCED Cs)`,
   REPEAT GEN_TAC THEN ONCE_REWRITE_TAC[IMP_CONJ] THEN
   DISCH_THEN SUBST1_TAC THEN STRIP_TAC THEN
-  MP_TAC(SPECL [`verified_code`; `c:num`; `b:num`; `s:astate`;
-    `data:num list`; rand(rator(rator(rator(rator(rator
+  MP_TAC(SPECL [`32065536`; `256524288`; `verified_code`; `c:num`; `b:num`;
+    `s:astate`; `data:num list`; rand(rator(rator(rator(rator(rator
       (concl PROGRAM_SIM))))))] INITIAL_AT) THEN
   ANTS_TAC THENL
    [ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; STRIP_TAC] THEN

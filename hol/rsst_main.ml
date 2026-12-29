@@ -1,8 +1,8 @@
 (* ========================================================================= *)
-(* RSST: the main statements, and the four colour theorem from them.  What   *)
-(* is still to be proved goes through UNPROVED, so is in rsst_unproved.      *)
-(* (3.2) is from rsst_32.ml: it is proved by running ARM code, so it and     *)
-(* what uses it have the hypothesis ARM_COMPUTATION of the rule.             *)
+(* RSST: the main statements, and the four colour theorem from them.  All    *)
+(* of them are proved: (3.2) and (4.4), from rsst_32.ml and rsst_44.ml, by   *)
+(* running ARM code, so they and what uses them have the hypothesis          *)
+(* ARM_COMPUTATION of the rule.                                              *)
 (* ========================================================================= *)
 
 needs "rsst_graph.ml";;
@@ -12,6 +12,7 @@ needs "rsst_good.ml";;
 needs "rsst_short.ml";;
 needs "rsst_birkhoff.ml";;
 needs "rsst_32.ml";;
+needs "rsst_44.ml";;
 
 type_invention_error := true;;
 
@@ -68,16 +69,34 @@ and rsG = `G:(A->bool)#(A->A->bool)#(A->A->A)`;;
 
 (* IMAGE_EDGES and (3.5) are in rsst_short.ml *)
 
-(* (4.4) for the cartwheel around w, that is, everything within distance 2 *)
+(* (4.4) for the cartwheel around w, that is, everything within distance 2;  *)
+(* the work is in rsst_44.ml                                                 *)
 
-let RSST_4_4 = UNPROVED "(4.4)"
- `!(G:(A->bool)#(A->A->bool)#(A->A->A)) w.
+let RSST_4_4 = prove_arm
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) w.
     INTERNALLY_6_CONNECTED G /\ 5 <= CARD (VERT G) /\ w IN VERT G /\
     &0 < CHARGE G w
     ==> ?C f. MEM C GOOD /\ APPEARS C G f /\
               !u. u IN INNER C
                   ==> f u = w \/ ADJ G w (f u) \/
-                      ?v. ADJ G w v /\ ADJ G v (f u)`;;
+                      ?v. ADJ G w v /\ ADJ G v (f u)`,
+  REWRITE_TAC[INTERNALLY_6_CONNECTED] THEN REPEAT STRIP_TAC THEN
+  REWRITE_TAC[GSYM NEARBY] THEN
+  SUBGOAL_THEN `TIGHT (G:(A->bool)#(A->A->bool)#(A->A->A))` ASSUME_TAC THENL
+   [MATCH_MP_TAC TIGHT_G THEN ASM_REWRITE_TAC[] THEN
+    REWRITE_TAC[TRIANGULAR] THEN CONJ_TAC THENL
+     [ASM_MESON_TAC[TRIANGULATION; PLANE];
+      ASM_SIMP_TAC[TRIANGULATION_TRI]]; ALL_TAC] THEN
+  SUBGOAL_THEN `!x:A. x IN VERT G ==> 5 <= DEG G x` ASSUME_TAC THENL
+   [REPEAT STRIP_TAC THEN MATCH_MP_TAC MIN_DEG THEN ASM_REWRITE_TAC[] THEN
+    ASM_MESON_TAC[TRIANGULATION; PLANE; ROTATION]; ALL_TAC] THEN
+  SUBGOAL_THEN `?v:A. ADJ G w v` STRIP_ASSUME_TAC THENL
+   [REFUTE_THEN(ASSUME_TAC o REWRITE_RULE[NOT_EXISTS_THM]) THEN
+    MP_TAC(SPEC `w:A` (ASSUME `!x:A. x IN VERT G ==> 5 <= DEG G x`)) THEN
+    ASM_REWRITE_TAC[DEG; EMPTY_GSPEC; CARD_CLAUSES] THEN ARITH_TAC;
+    ALL_TAC] THEN
+  MATCH_MP_TAC NEAR_POSITIVE THEN EXISTS_TAC `v:A` THEN
+  ASM_REWRITE_TAC[]);;
 
 (* ------------------------------------------------------------------------- *)
 (* The parts of T: with an end in K, where the projection is one to one, and *)
@@ -708,7 +727,7 @@ let RSST_3_7 = prove_arm
 (* (2.3) from (4.2) and (4.4): some charge is positive (4.3).                *)
 (* ------------------------------------------------------------------------- *)
 
-let RSST_2_3 = prove
+let RSST_2_3 = prove_arm
  (`!G:(A->bool)#(A->A->bool)#(A->A->A).
      INTERNALLY_6_CONNECTED G /\ 5 <= CARD (VERT G)
      ==> ?C f. MEM C GOOD /\ APPEARS C G f`,
@@ -753,7 +772,10 @@ let FOUR_COLOUR_THEOREM = prove_arm
 
 type_invention_error := false;;
 
-(* what is still to be proved *)
+(* nothing went through UNPROVED, there are only the three axioms of HOL     *)
+(* Light, and the only hypothesis is that of the rule                        *)
 
-let rsst_status() =
-  do_list (fun (n,_) -> print_string (n ^ "\n")) (rev !rsst_unproved);;
+if !rsst_unproved <> [] || length (axioms()) <> 3 ||
+   hyp FOUR_COLOUR_THEOREM <> [`ARM_COMPUTATION`] ||
+   frees (concl FOUR_COLOUR_THEOREM) <> []
+then failwith "FOUR_COLOUR_THEOREM: not proved";;

@@ -188,7 +188,8 @@ let OU_LAMBDA =
 
 let ou_rule inward rule =
   let flag,items = dest_pair rule in
-  let turn = TURN |> ISPECL [flag;wG] |> CONV_RULE(RAND_CONV(REWRITE_CONV[])) in
+  let turn = CONV_RULE(RAND_CONV(REWRITE_CONV[]))
+                      (ISPECL [flag;wG] TURN) in
   let sp = `SPOKE G w v (b + 5):A` in
   let s,t = if inward then sp,`w:A` else `w:A`,sp in
   let ob = SPECL [wG; flag; items; s; t] OBEYS_ALL in
