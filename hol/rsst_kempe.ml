@@ -15,15 +15,15 @@ type_invention_error := true;;
 (* of b at the other end.                                                    *)
 (* ------------------------------------------------------------------------- *)
 
-let LINKED = new_definition
- `LINKED (a:B->B) b = RTC (\x y. y = a x \/ y = b x)`;;
+let STRUNG = new_definition
+ `STRUNG (a:B->B) b = RTC (\x y. y = a x \/ y = b x)`;;
 
 let LINKED_RULES = prove
- (`!a b:B->B. (!x. LINKED a b x x) /\
-              (!x y. LINKED a b x y ==> LINKED a b x (a y)) /\
-              (!x y. LINKED a b x y ==> LINKED a b x (b y)) /\
-              (!x y z. LINKED a b x y /\ LINKED a b y z ==> LINKED a b x z)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[LINKED; RTC_REFL] THEN
+ (`!a b:B->B. (!x. STRUNG a b x x) /\
+              (!x y. STRUNG a b x y ==> STRUNG a b x (a y)) /\
+              (!x y. STRUNG a b x y ==> STRUNG a b x (b y)) /\
+              (!x y z. STRUNG a b x y /\ STRUNG a b y z ==> STRUNG a b x z)`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[STRUNG; RTC_REFL] THEN
   REPEAT CONJ_TAC THEN REPEAT GEN_TAC THENL
    [ALL_TAC; ALL_TAC; MESON_TAC[RTC_TRANS]] THEN
   DISCH_TAC THEN ONCE_REWRITE_TAC[RTC_CASES_L] THEN DISJ2_TAC THEN
@@ -32,11 +32,11 @@ let LINKED_RULES = prove
 let LINKED_CLOSED = prove
  (`!(a:B->B) b P x.
      P x /\ (!y. P y ==> P (a y) /\ P (b y))
-     ==> !y. LINKED a b x y ==> P y`,
+     ==> !y. STRUNG a b x y ==> P y`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
-  SUBGOAL_THEN `!x y:B. LINKED a b x y ==> P x ==> P y`
+  SUBGOAL_THEN `!x y:B. STRUNG a b x y ==> P x ==> P y`
    (fun th -> ASM_MESON_TAC[th]) THEN
-  REWRITE_TAC[LINKED] THEN MATCH_MP_TAC RTC_INDUCT THEN
+  REWRITE_TAC[STRUNG] THEN MATCH_MP_TAC RTC_INDUCT THEN
   REWRITE_TAC[] THEN ASM_MESON_TAC[]);;
 
 let INVOLUTIONS = new_definition
@@ -46,7 +46,7 @@ let INVOLUTIONS = new_definition
     (!x. x IN s ==> b x IN s /\ b (b x) = x)`;;
 
 let LINKED_IN = prove
- (`!s (a:B->B) b x y. INVOLUTIONS s a b /\ x IN s /\ LINKED a b x y
+ (`!s (a:B->B) b x y. INVOLUTIONS s a b /\ x IN s /\ STRUNG a b x y
                       ==> y IN s`,
   REWRITE_TAC[INVOLUTIONS] THEN REPEAT STRIP_TAC THEN
   MP_TAC(ISPECL [`a:B->B`; `b:B->B`; `\y:B. y IN s`; `x:B`]
@@ -54,10 +54,10 @@ let LINKED_IN = prove
   REWRITE_TAC[] THEN ANTS_TAC THENL [ASM_SIMP_TAC[]; ASM_MESON_TAC[]]);;
 
 let LINKED_SYM = prove
- (`!s (a:B->B) b x y. INVOLUTIONS s a b /\ x IN s /\ LINKED a b x y
-                      ==> LINKED a b y x`,
+ (`!s (a:B->B) b x y. INVOLUTIONS s a b /\ x IN s /\ STRUNG a b x y
+                      ==> STRUNG a b y x`,
   REWRITE_TAC[INVOLUTIONS] THEN REPEAT STRIP_TAC THEN
-  MP_TAC(ISPECL [`a:B->B`; `b:B->B`; `\y:B. y IN s /\ LINKED a b y x`; `x:B`]
+  MP_TAC(ISPECL [`a:B->B`; `b:B->B`; `\y:B. y IN s /\ STRUNG a b y x`; `x:B`]
     LINKED_CLOSED) THEN
   REWRITE_TAC[] THEN ANTS_TAC THENL
    [ASM_REWRITE_TAC[LINKED_RULES] THEN X_GEN_TAC `z:B` THEN STRIP_TAC THEN
@@ -68,8 +68,8 @@ let LINKED_SYM = prove
 let CHAIN_END = prove
  (`!s (a:B->B) b x.
      INVOLUTIONS s a b /\ x IN s /\ b x = x
-     ==> ?y. y IN s /\ ~(y = x) /\ b y = y /\ LINKED a b x y /\
-             !z. LINKED a b x z /\ b z = z ==> z = x \/ z = y`,
+     ==> ?y. y IN s /\ ~(y = x) /\ b y = y /\ STRUNG a b x y /\
+             !z. STRUNG a b x z /\ b z = z ==> z = x \/ z = y`,
   REPEAT STRIP_TAC THEN
   FIRST_ASSUM(STRIP_ASSUME_TAC o GEN_REWRITE_RULE I [INVOLUTIONS]) THEN
   ABBREV_TAC `f = \z. (b:B->B) ((a:B->B) z)` THEN
@@ -354,7 +354,7 @@ let ACROSS_FIXED = prove
 
 let RIB = new_definition
  `RIB (H:(A->bool)#(A->A->bool)#(A->A->A)) out k (x:int) =
-    LINKED FLIP (ACROSS H out k x)`;;
+    STRUNG FLIP (ACROSS H out k x)`;;
 
 let RIB_STEP = prove
  (`!(H:(A->bool)#(A->A->bool)#(A->A->A)) out k x d e.
@@ -648,18 +648,18 @@ let WALK_RIB = prove
 
 (* the relation between the edges of the walk that ends of a chain have      *)
 
-let ENDS = new_definition
- `ENDS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k (x:int) (D:num->A#A) i j <=>
+let TIPS = new_definition
+ `TIPS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k (x:int) (D:num->A#A) i j <=>
     D i IN OFFC H k x /\ RIB H out k x (D i) (D j)`;;
 
 let ENDS_EQUIV = prove
  (`!(H:(A->bool)#(A->A->bool)#(A->A->A)) out k x D.
      NEAR_TRIANGULATION H out /\ TRICOLOURING H out k /\ COLOUR x
-     ==> (!i. D i IN OFFC H k x ==> ENDS H out k x D i i) /\
-         (!i j. ENDS H out k x D i j ==> ENDS H out k x D j i) /\
-         (!i j l. ENDS H out k x D i j /\ ENDS H out k x D j l
-                  ==> ENDS H out k x D i l)`,
-  REPEAT GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[ENDS] THEN
+     ==> (!i. D i IN OFFC H k x ==> TIPS H out k x D i i) /\
+         (!i j. TIPS H out k x D i j ==> TIPS H out k x D j i) /\
+         (!i j l. TIPS H out k x D i j /\ TIPS H out k x D j l
+                  ==> TIPS H out k x D i l)`,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN REWRITE_TAC[TIPS] THEN
   REPEAT CONJ_TAC THENL
    [SIMP_TAC[RIB; LINKED_RULES];
     ASM_MESON_TAC[RIB_IN];
@@ -675,8 +675,8 @@ let ENDS_TWO = prove
  (`!(H:(A->bool)#(A->A->bool)#(A->A->A)) out k x r e D i.
      NEAR_TRIANGULATION H out /\ TRICOLOURING H out k /\ COLOUR x /\
      WALK r e D out /\ i < r /\ D i IN OFFC H k x
-     ==> ?j. j < r /\ ~(j = i) /\ ENDS H out k x D i j /\
-             !l. l < r /\ ENDS H out k x D i l ==> l = i \/ l = j`,
+     ==> ?j. j < r /\ ~(j = i) /\ TIPS H out k x D i j /\
+             !l. l < r /\ TIPS H out k x D i l ==> l = i \/ l = j`,
   REPEAT STRIP_TAC THEN
   FIRST_ASSUM(STRIP_ASSUME_TAC o MATCH_MP WALK_OUT) THEN
   (SUBGOAL_THEN `(D:num->A#A) i IN out` ASSUME_TAC THENL
@@ -692,7 +692,7 @@ let ENDS_TWO = prove
   FIRST_ASSUM(fun th -> GEN_REWRITE_TAC LAND_CONV [th]) THEN
   DISCH_THEN(X_CHOOSE_THEN `j:num` (CONJUNCTS_THEN2 ASSUME_TAC
     SUBST_ALL_TAC)) THEN
-  EXISTS_TAC `j:num` THEN ASM_REWRITE_TAC[ENDS] THEN
+  EXISTS_TAC `j:num` THEN ASM_REWRITE_TAC[TIPS] THEN
   (CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC]) THEN
   X_GEN_TAC `l:num` THEN STRIP_TAC THEN
   FIRST_X_ASSUM(MP_TAC o SPEC `(D:num->A#A) l`) THEN
@@ -707,7 +707,7 @@ let ENDS_TWO = prove
 let ENDS_PLANAR = prove
  (`!(H:(A->bool)#(A->A->bool)#(A->A->A)) out k x r e D i j i' j'.
      NEAR_TRIANGULATION H out /\ TRICOLOURING H out k /\ COLOUR x /\
-     WALK r e D out /\ ENDS H out k x D i j /\ ENDS H out k x D i' j' /\
+     WALK r e D out /\ TIPS H out k x D i j /\ TIPS H out k x D i' j' /\
      i < i' /\ i' < j /\ j < j' /\ j' < r ==> F`,
   REPEAT STRIP_TAC THEN
   FIRST_ASSUM(STRIP_ASSUME_TAC o MATCH_MP WALK_OUT) THEN
@@ -718,9 +718,9 @@ let ENDS_PLANAR = prove
   SUBGOAL_THEN `i < r /\ j < r /\ i' < r` STRIP_ASSUME_TAC THENL
    [ASM_ARITH_TAC; ALL_TAC] THEN
   SUBGOAL_THEN `(D:num->A#A) i IN OFFC H k x /\ D i' IN OFFC H k x`
-  STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[ENDS]; ALL_TAC] THEN
+  STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[TIPS]; ALL_TAC] THEN
   (* the only edges of the walk in the first chain are i and j *)
-  SUBGOAL_THEN `!l. l < r ==> (ENDS (H:(A->bool)#(A->A->bool)#(A->A->A))
+  SUBGOAL_THEN `!l. l < r ==> (TIPS (H:(A->bool)#(A->A->bool)#(A->A->A))
     out k x D i l <=> l = i \/ l = j)` ASSUME_TAC THENL
    [MP_TAC(ISPECL [`H:(A->bool)#(A->A->bool)#(A->A->A)`; `out:A#A->bool`;
       `k:A->A->int`; `x:int`; `r:num`; `e:num->A#A`; `D:num->A#A`; `i:num`]
@@ -742,11 +742,11 @@ let ENDS_PLANAR = prove
                                <=> l = i \/ l = j)` ASSUME_TAC THENL
    [X_GEN_TAC `l:num` THEN DISCH_TAC THEN
     FIRST_X_ASSUM(MP_TAC o SPEC `l:num` o check (fun th ->
-      free_in `ENDS:(A->bool)#(A->A->bool)#(A->A->A)->(A#A->bool)->
+      free_in `TIPS:(A->bool)#(A->A->bool)#(A->A->A)->(A#A->bool)->
         (A->A->int)->int->(num->A#A)->num->num->bool` (concl th) &&
       is_forall(concl th) && free_in `j:num` (concl th))) THEN
     ASM_REWRITE_TAC[] THEN DISCH_THEN(SUBST1_TAC o SYM) THEN
-    ASM_REWRITE_TAC[ENDS] THEN
+    ASM_REWRITE_TAC[TIPS] THEN
     MP_TAC(ISPECL [`H:(A->bool)#(A->A->bool)#(A->A->A)`; `out:A#A->bool`;
       `k:A->A->int`; `x:int`; `r:num`; `e:num->A#A`; `D:num->A#A`;
       `(D:num->A#A) i`; `l:num`] WALK_RIB) THEN
@@ -811,11 +811,11 @@ let ENDS_PLANAR = prove
   ASM_REWRITE_TAC[PAIR] THEN REWRITE_TAC[NOT_IMP] THEN CONJ_TAC THENL
    [FIRST_X_ASSUM(MP_TAC o SPEC `i':num` o check (fun th ->
       can (term_match [`i:num`; `j:num`; `r:num`]
-        `!l. l < r ==> (ENDS (H:(A->bool)#(A->A->bool)#(A->A->A))
+        `!l. l < r ==> (TIPS (H:(A->bool)#(A->A->bool)#(A->A->A))
            out k x D i l <=> l = i \/ l = j)`) (concl th))) THEN
-    ASM_REWRITE_TAC[ENDS]; ALL_TAC] THEN
+    ASM_REWRITE_TAC[TIPS]; ALL_TAC] THEN
   DISCH_THEN(MP_TAC o SPEC `(D:num->A#A) j'`) THEN
-  ANTS_TAC THENL [ASM_MESON_TAC[ENDS]; ALL_TAC] THEN
+  ANTS_TAC THENL [ASM_MESON_TAC[TIPS]; ALL_TAC] THEN
   ASM_SIMP_TAC[] THEN
   SUBGOAL_THEN `(FST((e:num->A#A) j) IN p <=> FST (e i') IN p) /\
                 (FST(e j') IN p <=> FST(e (j + 1)) IN p) /\
@@ -1068,24 +1068,24 @@ let RSST_3_1 = prove
                                ~((c:num->int) i = x))` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN REWRITE_TAC[OFFC; IN_ELIM_THM] THEN
     ASM_MESON_TAC[]; ALL_TAC] THEN
-  SUBGOAL_THEN `PAIRED r (ENDS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k x D)
+  SUBGOAL_THEN `PAIRED r (TIPS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k x D)
                   (\i. ~((c:num->int) i = x))` ASSUME_TAC THENL
    [MP_TAC(ISPECL [`H:(A->bool)#(A->A->bool)#(A->A->A)`; `out:A#A->bool`;
       `k:A->A->int`; `x:int`; `D:num->A#A`] ENDS_EQUIV) THEN
     ASM_REWRITE_TAC[] THEN STRIP_TAC THEN REWRITE_TAC[PAIRED] THEN
     CONJ_TAC THENL [FIRST_ASSUM ACCEPT_TAC; ALL_TAC] THEN
-    CONJ_TAC THENL [REWRITE_TAC[ENDS] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+    CONJ_TAC THENL [REWRITE_TAC[TIPS] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
     CONJ_TAC THENL
      [REPEAT STRIP_TAC THEN MATCH_MP_TAC ENDS_TWO THEN
       EXISTS_TAC `e:num->A#A` THEN ASM_MESON_TAC[];
       REPEAT STRIP_TAC THEN MATCH_MP_TAC ENDS_PLANAR THEN ASM_MESON_TAC[]];
     ALL_TAC] THEN
-  EXISTS_TAC `MATCHES r (ENDS (H:(A->bool)#(A->A->bool)#(A->A->A))
+  EXISTS_TAC `MATCHES r (TIPS (H:(A->bool)#(A->A->bool)#(A->A->A))
                 out k x D) c` THEN
   CONJ_TAC THENL [ASM_MESON_TAC[MATCHES_SIGNED]; ALL_TAC] THEN
   ASM_SIMP_TAC[MATCHES_FITS] THEN
   X_GEN_TAC `c':num->int` THEN STRIP_TAC THEN ASM_REWRITE_TAC[] THEN
-  MP_TAC(ISPECL [`r:num`; `ENDS (H:(A->bool)#(A->A->bool)#(A->A->A))
+  MP_TAC(ISPECL [`r:num`; `TIPS (H:(A->bool)#(A->A->bool)#(A->A->A))
     out k x D`; `c:num->int`; `c':num->int`; `x:int`] MATCHES_SAME) THEN
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
   ABBREV_TAC `B = \d. ?i. i < r /\ ~((c':num->int) i = c i) /\ ~(c i = x) /\
@@ -1120,9 +1120,9 @@ let RSST_3_1 = prove
    [SUBGOAL_THEN `~B((D:num->A#A) i)` (fun th -> ASM_REWRITE_TAC[th]) THEN
     ASM_REWRITE_TAC[] THEN DISCH_THEN(X_CHOOSE_THEN `j:num`
       STRIP_ASSUME_TAC) THEN
-    SUBGOAL_THEN `ENDS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k x D i j`
+    SUBGOAL_THEN `TIPS (H:(A->bool)#(A->A->bool)#(A->A->A)) out k x D i j`
     MP_TAC THENL
-     [REWRITE_TAC[ENDS] THEN ASM_MESON_TAC[RIB_IN]; ASM_MESON_TAC[]];
+     [REWRITE_TAC[TIPS] THEN ASM_MESON_TAC[RIB_IN]; ASM_MESON_TAC[]];
     SUBGOAL_THEN `~((c:num->int) i = x)` ASSUME_TAC THENL
      [ASM_MESON_TAC[]; ALL_TAC] THEN
     SUBGOAL_THEN `B((D:num->A#A) i):bool` (fun th -> REWRITE_TAC[th]) THENL

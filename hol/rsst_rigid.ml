@@ -834,3 +834,5 @@ let GOOD_RIGID = prove
                          {v | ADJ (FREE C) u v})`,
   GEN_TAC THEN DISCH_TAC THEN MATCH_MP_TAC RIGID_THMS THEN
   ASM_SIMP_TAC[GOOD_FREE_OK; GOOD_RIGID_OK]);;
+
+type_invention_error := false;;

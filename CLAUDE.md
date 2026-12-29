@@ -1130,8 +1130,8 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
 FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
 derived from statements of the paper that go through UNPROVED (mk_thm
 plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
-(2.1), (3.3), (3.4), (3.5), (4.4).  Proved: (2.4), (3.1), (3.2)
-(with the rule, so ARM_COMPUTATION is a hypothesis of the theorem), (3.6),
+(2.1), (3.4), (3.5), (4.4).  Proved: (2.4), (2.5), (3.1), (3.2) (with the
+rule, so ARM_COMPUTATION is a hypothesis of the theorem), (3.3), (3.6),
 (3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.  Load
 rsst_main.ml in hol/ (the other files through needs).
 - hol/rsst.ml: the definitions, and the data read from
@@ -1149,6 +1149,15 @@ rsst_main.ml in hol/ (the other files through needs).
   is a cut, so another chain stays at one side of it.
 - hol/rsst_surgery.ml: deleting (PLANE_DEL) and contracting (PLANE_CON) an
   edge, induced subgraphs (PLANE_SUB), all from PLANE_EVEN; (2.5).
+- hol/rsst_rigid.ml: GOOD_RIGID, more facts about the 633 configurations by
+  evaluation (corners, ring rows, GAPS: the neighbours in K of a vertex of K
+  determine the others).
+- hol/rsst_project.ml: (3.3).  The maps around the vertices of K (EXTEND)
+  agree at the ring (GLUE); MIRROR for the other orientation.
+- tools/clash.py finds names (ML or constants) that are defined twice or hide
+  a name of HOL Light: these made a fresh load fail once (three commits had
+  only been checked file by file).  Each file ends with
+  type_invention_error := false, because the ARM files need that.
 - hol/rsst_good.ml: GOOD_FREE (the rows are free completions) and (3.6),
   by evaluation in the logic, no ARM code.
 - hol/rsst_main.ml: the statements and the derivations.

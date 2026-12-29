@@ -879,7 +879,7 @@ let RTC_MERGE = prove
   CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
   TRANS_TAC RTC_TRANS `v':A` THEN ASM_REWRITE_TAC[] THEN ASM_MESON_TAC[]);;
 
-let CONTRACT = prove
+let CONTRACT_SET = prove
  (`!n (G:(A->bool)#(A->A->bool)#(A->A->A)) X.
      PLANE G /\ SIZE G = n /\ (!u v. X u v ==> ADJ G u v /\ X v u) /\
      (!u v. ADJ G u v /\ RTC X u v ==> X u v)
@@ -1136,7 +1136,7 @@ let RSST_2_5 = prove
   SUBGOAL_THEN `ROTATION (G:(A->bool)#(A->A->bool)#(A->A->A))`
   ASSUME_TAC THENL [ASM_MESON_TAC[PLANE]; ALL_TAC] THEN
   MP_TAC(ISPECL [`SIZE (G:(A->bool)#(A->A->bool)#(A->A->A))`;
-    `G:(A->bool)#(A->A->bool)#(A->A->A)`; `X:A->A->bool`] CONTRACT) THEN
+    `G:(A->bool)#(A->A->bool)#(A->A->A)`; `X:A->A->bool`] CONTRACT_SET) THEN
   ANTS_TAC THENL
    [ASM_REWRITE_TAC[] THEN CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
     REPEAT STRIP_TAC THEN ONCE_REWRITE_TAC[TAUT `p <=> ~p ==> F`] THEN
@@ -1157,14 +1157,14 @@ let RSST_2_5 = prove
 (* A subgraph of a plane graph is plane: first with the same vertices.       *)
 (* ------------------------------------------------------------------------- *)
 
-let FIRST = new_definition
+let FIRST_DEF = new_definition
  `FIRST P (f:B->B) x = FPOW f (SUC(minimal k. P(FPOW f (SUC k) x))) x`;;
 
 let FIRST_UNIQUE = prove
  (`!P (f:B->B) x k.
      P (FPOW f (SUC k) x) /\ (!j. j < k ==> ~P (FPOW f (SUC j) x))
      ==> FIRST P f x = FPOW f (SUC k) x`,
-  REPEAT STRIP_TAC THEN REWRITE_TAC[FIRST] THEN
+  REPEAT STRIP_TAC THEN REWRITE_TAC[FIRST_DEF] THEN
   SUBGOAL_THEN `(minimal k. P (FPOW (f:B->B) (SUC k) x)) = k`
    (fun th -> REWRITE_TAC[th]) THEN
   MATCH_MP_TAC MINIMAL_UNIQUE THEN ASM_REWRITE_TAC[]);;
@@ -1377,7 +1377,7 @@ let SUB_PARTS = prove
      VERT (SUB G W) = VERT G INTER W /\
      (!u v. ADJ (SUB G W) u v <=> ADJ G u v /\ u IN W /\ v IN W) /\
      (!u v. NEXT (SUB G W) u v = FIRST (\y. y IN W) (NEXT G u) v)`,
-  REWRITE_TAC[SUB; VERT; ADJ; NEXT; FIRST]);;
+  REWRITE_TAC[SUB; VERT; ADJ; NEXT; FIRST_DEF]);;
 
 let PLANE_SUB = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) W. PLANE G ==> PLANE (SUB G W)`,
@@ -1393,9 +1393,11 @@ let PLANE_SUB = prove
   REWRITE_TAC[RESTR_PARTS; SUB_PARTS; INTER_SUBSET] THEN
   MAP_EVERY X_GEN_TAC [`u:A`; `v:A`] THEN STRIP_TAC THEN
   CONJ_TAC THENL [ASM_MESON_TAC[IN_INTER]; ALL_TAC] THEN
-  ASM_REWRITE_TAC[FIRST] THEN
+  ASM_REWRITE_TAC[FIRST_DEF] THEN
   SUBGOAL_THEN `!k. ADJ G u (FPOW (NEXT G u) k (v:A))`
    (fun th -> REWRITE_TAC[th]) THEN
   MP_TAC(ISPECL [`NEXT G (u:A)`; `{v:A | ADJ G u v}`] FPOW_IN) THEN
   REWRITE_TAC[IN_ELIM_THM] THEN
   ASM_MESON_TAC[ROTATION]);;
+
+type_invention_error := false;;

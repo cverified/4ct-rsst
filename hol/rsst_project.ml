@@ -1141,3 +1141,5 @@ let RSST_3_3 = prove
       REPEAT(CONJ_TAC THENL [FIRST_ASSUM ACCEPT_TAC; ALL_TAC]) THEN
       ASM_REWRITE_TAC[];
       ASM_SIMP_TAC[PROJECTION_MIRROR]]]);;
+
+type_invention_error := false;;
