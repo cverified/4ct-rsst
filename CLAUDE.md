@@ -1192,6 +1192,12 @@ rsst_main.ml in hol/ (the other files through needs).
   colourings are a consistent set by (3.1) (SIDE_FACTS), and two such sets for
   3, 4 or 5 edges always meet (NO_PAIR: Kempe changes on lists of colours, then
   TAUT), so that the colourings of the sides fit together (GLUE_SIDES).
+- hol/rsst_wheel.ml: for (4.4), the vertices within distance 2 of w (the
+  paper's (4.1)): SPOKE G w v i (the neighbours of w), AROUND G w v i j (those
+  of the spoke i + 1, from the spoke i on), which are equal (FAR_EQ) and which
+  adjacent (FAR_ADJ), and MIN_DEG (degrees >= 5).  TIGHT is internally
+  6-connected in a form that holds for the mirror image too.  Not yet used by
+  rsst_main.ml.
 - tools/clash.py finds names (ML or constants) that are defined twice or hide
   a name of HOL Light: these made a fresh load fail once (three commits had
   only been checked file by file).  Each file ends with
