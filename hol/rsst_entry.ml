@@ -102,8 +102,8 @@ let CONF_SEEN = new_definition
 (* What a match says: sl s is the vertex in slot s.                          *)
 (* ------------------------------------------------------------------------- *)
 
-let SLOTS_FIT = new_definition
- `SLOTS_FIT (G:(A->bool)#(A->A->bool)#(A->A->A)) mir sl (dx,dy,tris,pairs) <=>
+let SLOTS_HOLD = new_definition
+ `SLOTS_HOLD (G:(A->bool)#(A->A->bool)#(A->A->A)) mir sl (dx,dy,tris,pairs) <=>
     CLASS (DEG G (sl 0)) = dx /\ CLASS (DEG G (sl 1)) = dy /\
     (!s. MEM s (WRITTEN tris) ==> sl s IN VERT G) /\
     (!t. MEM t tris
@@ -111,7 +111,8 @@ let SLOTS_FIT = new_definition
               else TRI G (sl (SLOT_J t)) (sl (SLOT_I t)) (sl (SLOT_K t))) /\
              (~(KIND t = 0) /\ ~(KIND t = 15)
               ==> CLASS (DEG G (sl (SLOT_K t))) = KIND t)) /\
-    (!p. MEM p pairs
+    (!p. MEM p pairs /\ MEM (p MOD 32) (WRITTEN tris) /\
+         MEM (p DIV 32) (WRITTEN tris)
          ==> ~(sl (p MOD 32) = sl (p DIV 32)) /\
              ~ADJ G (sl (p MOD 32)) (sl (p DIV 32)) /\
              ~ADJ G (sl (p DIV 32)) (sl (p MOD 32)))`;;
@@ -228,11 +229,11 @@ let SENSED_FACTS = prove
 let CONF_TRIPLES = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) mir sl f C dx dy tris pairs od.
      CONF_SEEN C (dx,dy,tris,pairs) od /\
-     SLOTS_FIT G mir sl (dx,dy,tris,pairs) /\
+     SLOTS_HOLD G mir sl (dx,dy,tris,pairs) /\
      (!s. MEM s (WRITTEN tris) ==> f (EL s od) = sl s)
      ==> !x y z. MEM (x,y,z) (MAP (SLOT_TRI od) tris)
                  ==> SENSED mir G (f x) (f y) (f z)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[CONF_SEEN; SLOTS_FIT] THEN STRIP_TAC THEN
+  REPEAT GEN_TAC THEN REWRITE_TAC[CONF_SEEN; SLOTS_HOLD] THEN STRIP_TAC THEN
   REPEAT GEN_TAC THEN REWRITE_TAC[MEM_MAP; SLOT_TRI; PAIR_EQ] THEN
   DISCH_THEN(X_CHOOSE_THEN `t:num` STRIP_ASSUME_TAC) THEN
   SUBGOAL_THEN `!s. s = SLOT_I t \/ s = SLOT_J t \/ s = SLOT_K t
@@ -304,7 +305,7 @@ let ENTRY_PARTS = prove
 let CONF_PAIRS = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) mir sl f C dx dy tris pairs od.
      CONF_SEEN C (dx,dy,tris,pairs) od /\
-     SLOTS_FIT G mir sl (dx,dy,tris,pairs) /\
+     SLOTS_HOLD G mir sl (dx,dy,tris,pairs) /\
      (!s. MEM s (WRITTEN tris) ==> f (EL s od) = sl s)
      ==> !u v. u IN INNER C /\ v IN INNER C /\ ~(u = v) /\
                ~MEM u (ROW C v) /\ ~MEM v (ROW C u)
@@ -316,7 +317,7 @@ let CONF_PAIRS = prove
    `(?i. MEM i (WRITTEN tris) /\ EL i od = u) /\
     (?j. MEM j (WRITTEN tris) /\ EL j od = (v:num))`
   STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
-  FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [SLOTS_FIT]) THEN
+  FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [SLOTS_HOLD]) THEN
   DISCH_THEN(MP_TAC o last o CONJUNCTS) THEN
   SUBGOAL_THEN `~(i:num = j)` ASSUME_TAC THENL
    [ASM_MESON_TAC[]; ALL_TAC] THEN
@@ -342,7 +343,7 @@ let CONF_PAIRS = prove
            MP_TAC(SPECL [`j:num`; `i:num`] th) else NO_TAC) THEN
     ASM_REWRITE_TAC[] THEN MESON_TAC[];
     DISCH_THEN(DISJ_CASES_THEN (fun h -> DISCH_THEN(fun th ->
-      MP_TAC(MATCH_MP th h)))) THEN
+      MP_TAC(REWRITE_RULE[h] (SPEC (lhand(concl h)) th))))) THEN
     ASM_SIMP_TAC[PAIR_WORD] THEN MESON_TAC[]]);;
 
 let NEXT_FROM_MEM = prove
@@ -365,7 +366,7 @@ let CONF_APPEARS = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) mir sl C dx dy tris pairs od.
      MEM C GOOD /\ CONF_SEEN C (dx,dy,tris,pairs) od /\ ROTATION G /\
      (!x. ~ADJ G x x) /\ (!x. x IN VERT G ==> 5 <= DEG G x) /\
-     SLOTS_FIT G mir sl (dx,dy,tris,pairs)
+     SLOTS_HOLD G mir sl (dx,dy,tris,pairs)
      ==> ?f. APPEARS C G f /\
              !u. u IN INNER C ==> ?s. MEM s (WRITTEN tris) /\ f u = sl s`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
@@ -426,7 +427,7 @@ let CONF_APPEARS = prove
       ASM_REWRITE_TAC[] THEN
       ASM_MESON_TAC[FREE_OK_EDGE; NEXT_IN_MEM]; ALL_TAC] THEN
     ASM_MESON_TAC[]; ALL_TAC] THEN
-  FIRST_ASSUM(MP_TAC o GEN_REWRITE_RULE I [SLOTS_FIT]) THEN STRIP_TAC THEN
+  FIRST_ASSUM(MP_TAC o GEN_REWRITE_RULE I [SLOTS_HOLD]) THEN STRIP_TAC THEN
   (* the degrees *)
   SUBGOAL_THEN
    `!u. u IN INNER C
