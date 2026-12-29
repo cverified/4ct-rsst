@@ -10,6 +10,7 @@ needs "rsst_kempe.ml";;
 needs "rsst_surgery.ml";;
 needs "rsst_good.ml";;
 needs "rsst_short.ml";;
+needs "rsst_birkhoff.ml";;
 needs "rsst_32.ml";;
 
 type_invention_error := true;;
@@ -30,10 +31,9 @@ and rsG = `G:(A->bool)#(A->A->bool)#(A->A->A)`;;
 (* short circuits, and no good configuration appears in them.                *)
 (* ------------------------------------------------------------------------- *)
 
-let RSST_2_1 = UNPROVED "(2.1)"
- `!G:(A->bool)#(A->A->bool)#(A->A->A).
-    MINIMAL_COUNTEREXAMPLE G
-    ==> INTERNALLY_6_CONNECTED G /\ 5 <= CARD (VERT G)`;;
+(* RSST_2_1 is proved in rsst_birkhoff.ml:
+   !G. MINIMAL_COUNTEREXAMPLE G
+       ==> INTERNALLY_6_CONNECTED G /\ 5 <= CARD (VERT G) *)
 
 (* RSST_2_4 is proved in rsst_plane.ml:
    !G. TRIANGULATION G ==> (COLOURABLE G <=> ?k. TRICOLOURING G {} k) *)
@@ -78,22 +78,6 @@ let RSST_4_4 = UNPROVED "(4.4)"
               !u. u IN INNER C
                   ==> f u = w \/ ADJ G w (f u) \/
                       ?v. ADJ G w v /\ ADJ G v (f u)`;;
-
-(* ------------------------------------------------------------------------- *)
-(* A 4-colouring gives a tri-colouring, also of a near-triangulation.        *)
-(* ------------------------------------------------------------------------- *)
-
-let COLOURING_TRICOLOURING = prove
- (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) out c.
-     ROTATION G /\ COLOURING G c
-     ==> TRICOLOURING G out (\u v. TAIT (c u) (c v))`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[COLOURING] THEN STRIP_TAC THEN
-  REWRITE_TAC[TRICOLOURING; TRICOLOURING_MODULO; TAIT_COLOUR] THEN
-  CONJ_TAC THENL [MESON_TAC[TAIT_SYM]; ALL_TAC] THEN
-  REWRITE_TAC[TRI] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
-  SUBGOAL_THEN `(c:A->num) u < 4 /\ c v < 4 /\ c w < 4 /\
-    ~(c u = c v) /\ ~(c v = c w) /\ ~(c w = c u)` STRIP_ASSUME_TAC THENL
-   [ASM_MESON_TAC[ROTATION_ADJ]; ASM_SIMP_TAC[TAIT_DIFF]]);;
 
 (* ------------------------------------------------------------------------- *)
 (* The parts of T: with an end in K, where the projection is one to one, and *)

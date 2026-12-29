@@ -118,9 +118,9 @@ let TRI_DISTINCT = prove
      ROTATION G /\ TRI G u v w ==> ~(w = u) /\ ~(w = v)`,
   REWRITE_TAC[TRI] THEN MESON_TAC[ROTATION_ADJ]);;
 
-let NO_SHORT_3 = prove
+let SHORT_3 = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) a b c.
-     TRIANGULAR G /\ ~(?c. SHORT_CIRCUIT G c) /\
+     TRIANGULAR G /\ ~SHORT_CIRCUIT G [a;b;c] /\
      ADJ G a b /\ ADJ G b c /\ ADJ G c a
      ==> TRI G a b c \/ TRI G c b a`,
   REPEAT STRIP_TAC THEN
@@ -128,9 +128,7 @@ let NO_SHORT_3 = prove
    [ASM_MESON_TAC[TRIANGULAR]; ALL_TAC] THEN
   SUBGOAL_THEN `~(a:A = b) /\ ~(b = c) /\ ~(c = a) /\ ADJ G b a`
   STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[ROTATION_ADJ]; ALL_TAC] THEN
-  FIRST_X_ASSUM(MP_TAC o SPEC `[a:A;b;c]` o
-    REWRITE_RULE[NOT_EXISTS_THM] o check (is_neg o concl) o
-    check (mentions `SHORT_CIRCUIT (G:(A->bool)#(A->A->bool)#(A->A->A))`)) THEN
+  UNDISCH_TAC `~SHORT_CIRCUIT G [a:A;b;c]` THEN
   SUBGOAL_THEN `CIRCUIT G [a:A;b;c]` ASSUME_TAC THENL
    [REWRITE_TAC[CIRCUIT; LENGTH; PAIRWISE; ALL; SUCC] THEN
     CONJ_TAC THENL [ARITH_TAC; ALL_TAC] THEN
@@ -157,9 +155,16 @@ let NO_SHORT_3 = prove
   REWRITE_TAC[NOT_IN_EMPTY; MEM] THEN
   ASM_MESON_TAC[TRI_DISTINCT; TRI_CYCLE]);;
 
-let NO_SHORT_4 = prove
+let NO_SHORT_3 = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) a b c.
+     TRIANGULAR G /\ ~(?c. SHORT_CIRCUIT G c) /\
+     ADJ G a b /\ ADJ G b c /\ ADJ G c a
+     ==> TRI G a b c \/ TRI G c b a`,
+  MESON_TAC[SHORT_3]);;
+
+let SHORT_4 = prove
  (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) a b c d.
-     TRIANGULAR G /\ ~(?c. SHORT_CIRCUIT G c) /\ ~(a = c) /\ ~(b = d) /\
+     TRIANGULAR G /\ ~SHORT_CIRCUIT G [a;b;c;d] /\ ~(a = c) /\ ~(b = d) /\
      ADJ G a b /\ ADJ G b c /\ ADJ G c d /\ ADJ G d a
      ==> ADJ G a c \/ ADJ G b d`,
   REPEAT STRIP_TAC THEN
@@ -167,9 +172,7 @@ let NO_SHORT_4 = prove
    [ASM_MESON_TAC[TRIANGULAR]; ALL_TAC] THEN
   SUBGOAL_THEN `~(a:A = b) /\ ~(b = c) /\ ~(c = d) /\ ~(d = a) /\ ADJ G b a`
   STRIP_ASSUME_TAC THENL [ASM_MESON_TAC[ROTATION_ADJ]; ALL_TAC] THEN
-  FIRST_X_ASSUM(MP_TAC o SPEC `[a:A;b;c;d]` o
-    REWRITE_RULE[NOT_EXISTS_THM] o check (is_neg o concl) o
-    check (mentions `SHORT_CIRCUIT (G:(A->bool)#(A->A->bool)#(A->A->A))`)) THEN
+  UNDISCH_TAC `~SHORT_CIRCUIT G [a:A;b;c;d]` THEN
   SUBGOAL_THEN `CIRCUIT G [a:A;b;c;d]` ASSUME_TAC THENL
    [REWRITE_TAC[CIRCUIT; LENGTH; PAIRWISE; ALL; SUCC] THEN
     CONJ_TAC THENL [ARITH_TAC; ALL_TAC] THEN
@@ -199,6 +202,13 @@ let NO_SHORT_4 = prove
   DISCH_THEN(CONJUNCTS_THEN2 MP_TAC
     (REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC)) THEN
   REWRITE_TAC[TRI] THEN STRIP_TAC THEN ASM_MESON_TAC[ROTATION_ADJ]);;
+
+let NO_SHORT_4 = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) a b c d.
+     TRIANGULAR G /\ ~(?c. SHORT_CIRCUIT G c) /\ ~(a = c) /\ ~(b = d) /\
+     ADJ G a b /\ ADJ G b c /\ ADJ G c d /\ ADJ G d a
+     ==> ADJ G a c \/ ADJ G b d`,
+  MESON_TAC[SHORT_4]);;
 
 (* five edges, no chords: a wheel *)
 
