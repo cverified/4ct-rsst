@@ -1152,3 +1152,250 @@ let RSST_2_5 = prove
   DISCH_THEN(X_CHOOSE_THEN `c:A->num` STRIP_ASSUME_TAC) THEN
   MATCH_MP_TAC COLOUR_VERTICES THEN EXISTS_TAC `\v. (c:A->num) (m(v:A))` THEN
   ASM_SIMP_TAC[] THEN ASM_MESON_TAC[]);;
+
+(* ------------------------------------------------------------------------- *)
+(* A subgraph of a plane graph is plane: first with the same vertices.       *)
+(* ------------------------------------------------------------------------- *)
+
+let FIRST = new_definition
+ `FIRST P (f:B->B) x = FPOW f (SUC(minimal k. P(FPOW f (SUC k) x))) x`;;
+
+let FIRST_UNIQUE = prove
+ (`!P (f:B->B) x k.
+     P (FPOW f (SUC k) x) /\ (!j. j < k ==> ~P (FPOW f (SUC j) x))
+     ==> FIRST P f x = FPOW f (SUC k) x`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[FIRST] THEN
+  SUBGOAL_THEN `(minimal k. P (FPOW (f:B->B) (SUC k) x)) = k`
+   (fun th -> REWRITE_TAC[th]) THEN
+  MATCH_MP_TAC MINIMAL_UNIQUE THEN ASM_REWRITE_TAC[]);;
+
+let FIRST_WORKS = prove
+ (`!P (f:B->B) x. (?k. P (FPOW f (SUC k) x))
+     ==> ?k. FIRST P f x = FPOW f (SUC k) x /\ P (FPOW f (SUC k) x) /\
+             !j. j < k ==> ~P (FPOW f (SUC j) x)`,
+  REPEAT GEN_TAC THEN GEN_REWRITE_TAC LAND_CONV [num_WOP] THEN
+  MATCH_MP_TAC MONO_EXISTS THEN GEN_TAC THEN STRIP_TAC THEN
+  ASM_SIMP_TAC[] THEN MATCH_MP_TAC FIRST_UNIQUE THEN ASM_SIMP_TAC[]);;
+
+(* one element less *)
+
+let FIRST_SKIP = prove
+ (`!P (f:B->B) x b.
+     (?k. P (FPOW f (SUC k) x) /\ ~(FPOW f (SUC k) x = b))
+     ==> FIRST (\y. P y /\ ~(y = b)) f x = SKIP b (FIRST P f) x`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[SKIP] THEN
+  MP_TAC(ISPECL [`P:B->bool`; `f:B->B`; `x:B`] FIRST_WORKS) THEN
+  ANTS_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  DISCH_THEN(X_CHOOSE_THEN `m:num` STRIP_ASSUME_TAC) THEN
+  COND_CASES_TAC THENL
+   [ALL_TAC;
+    ASM_REWRITE_TAC[] THEN MATCH_MP_TAC FIRST_UNIQUE THEN ASM_MESON_TAC[]] THEN
+  SUBGOAL_THEN `!j. FPOW f (SUC j) b = FPOW (f:B->B) (SUC (SUC m + j)) x`
+  ASSUME_TAC THENL
+   [SUBGOAL_THEN `FPOW (f:B->B) (SUC m) x = b` (SUBST1_TAC o SYM) THENL
+     [ASM_MESON_TAC[]; ALL_TAC] THEN
+    REWRITE_TAC[GSYM FPOW_ADD] THEN GEN_TAC THEN
+    AP_THM_TAC THEN AP_TERM_TAC THEN ARITH_TAC; ALL_TAC] THEN
+  SUBGOAL_THEN `!j. j <= m ==> ~(P (FPOW (f:B->B) (SUC j) x) /\
+                                 ~(FPOW f (SUC j) x = b))` ASSUME_TAC THENL
+   [X_GEN_TAC `j:num` THEN REWRITE_TAC[LE_LT] THEN ASM_MESON_TAC[];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `m < k:num` ASSUME_TAC THENL
+   [REWRITE_TAC[GSYM NOT_LE] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  MP_TAC(ISPECL [`\y:B. P y /\ ~(y = b)`; `f:B->B`; `x:B`] FIRST_WORKS) THEN
+  REWRITE_TAC[] THEN ANTS_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  DISCH_THEN(X_CHOOSE_THEN `n:num`
+    (CONJUNCTS_THEN2 SUBST1_TAC STRIP_ASSUME_TAC)) THEN
+  SUBGOAL_THEN `m < n:num` ASSUME_TAC THENL
+   [REWRITE_TAC[GSYM NOT_LE] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  CONV_TAC SYM_CONV THEN
+  SUBGOAL_THEN `?i. n = SUC m + i` (CHOOSE_THEN SUBST_ALL_TAC) THENL
+   [ASM_REWRITE_TAC[GSYM LE_EXISTS; LE_SUC_LT]; ALL_TAC] THEN
+  FIRST_ASSUM(fun th -> GEN_REWRITE_TAC RAND_CONV [GSYM th]) THEN
+  MATCH_MP_TAC FIRST_UNIQUE THEN ASM_REWRITE_TAC[] THEN
+  X_GEN_TAC `j:num` THEN REPEAT DISCH_TAC THEN
+  SUBGOAL_THEN `FPOW (f:B->B) (SUC (SUC m + j)) x = b` ASSUME_TAC THENL
+   [FIRST_X_ASSUM(MP_TAC o SPEC `SUC m + j`) THEN
+    ASM_REWRITE_TAC[LT_ADD_LCANCEL]; ALL_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `SUC m + (i - SUC j)`) THEN
+  REWRITE_TAC[NOT_IMP] THEN CONJ_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  SUBGOAL_THEN `FPOW (f:B->B) (SUC (SUC m + (i - SUC j))) x =
+                FPOW f (SUC (SUC m + i)) x`
+   (fun th -> ASM_REWRITE_TAC[th]) THEN
+  SUBGOAL_THEN `SUC (SUC m + i) = SUC (i - SUC j) + SUC (SUC m + j)`
+  SUBST1_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  REWRITE_TAC[FPOW_ADD] THEN ASM_REWRITE_TAC[]);;
+
+let RESTR = new_definition
+ `RESTR (G:(A->bool)#(A->A->bool)#(A->A->A)) R =
+    (VERT G,(R:A->A->bool),(\u. FIRST (R u) (NEXT G u)))`;;
+
+let RESTR_PARTS = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) R.
+     VERT (RESTR G R) = VERT G /\ ADJ (RESTR G R) = R /\
+     (!u. NEXT (RESTR G R) u = FIRST (R u) (NEXT G u))`,
+  REWRITE_TAC[RESTR; VERT; ADJ; NEXT]);;
+
+let FPOW_EQ = prove
+ (`!(f:B->B) g s. (!x. x IN s ==> f x IN s /\ g x = f x)
+     ==> !k x. x IN s ==> FPOW g k x = FPOW f k x /\ FPOW f k x IN s`,
+  REPEAT GEN_TAC THEN DISCH_TAC THEN INDUCT_TAC THEN
+  ASM_SIMP_TAC[FPOW]);;
+
+(* the regions only depend on the darts and NEXT on them; vertices without   *)
+(* neighbours do not matter                                                  *)
+
+let PLANE_CONG = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) H.
+     PLANE G /\ VERT H SUBSET VERT G /\ (!u v. ADJ H u v <=> ADJ G u v) /\
+     (!u v. ADJ G u v ==> u IN VERT H /\ NEXT H u v = NEXT G u v)
+     ==> PLANE H`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[PLANE_EVEN] THEN STRIP_TAC THEN
+  SUBGOAL_THEN `ROTATION (H:(A->bool)#(A->A->bool)#(A->A->A))`
+  ASSUME_TAC THENL
+   [FIRST_X_ASSUM(MP_TAC o GEN_REWRITE_RULE I [ROTATION_CYCLE]) THEN
+    ASM_REWRITE_TAC[ROTATION_CYCLE] THEN STRIP_TAC THEN CONJ_TAC THENL
+     [ASM_MESON_TAC[FINITE_SUBSET]; ALL_TAC] THEN
+    CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+    X_GEN_TAC `u:A` THEN MATCH_MP_TAC CYCLE_EQ THEN
+    EXISTS_TAC `NEXT G (u:A)` THEN ASM_SIMP_TAC[IN_ELIM_THM]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[] THEN
+  SUBGOAL_THEN `DARTS (H:(A->bool)#(A->A->bool)#(A->A->A)) = DARTS G`
+  ASSUME_TAC THENL
+   [ASM_REWRITE_TAC[EXTENSION; FORALL_PAIR_THM; IN_DARTS]; ALL_TAC] THEN
+  SUBGOAL_THEN `!d:A#A. d IN DARTS G ==> REGION H d = REGION G d`
+  ASSUME_TAC THENL
+   [REPEAT STRIP_TAC THEN REWRITE_TAC[REGION] THEN
+    MP_TAC(ISPECL [`FACE (G:(A->bool)#(A->A->bool)#(A->A->A))`;
+      `FACE (H:(A->bool)#(A->A->bool)#(A->A->A))`;
+      `DARTS (G:(A->bool)#(A->A->bool)#(A->A->A))`] FPOW_EQ) THEN
+    ANTS_TAC THENL
+     [ASM_SIMP_TAC[FACE_IN] THEN
+      REWRITE_TAC[FORALL_PAIR_THM; IN_DARTS; FACE; PAIR_EQ] THEN
+      ASM_MESON_TAC[ROTATION_ADJ];
+      ASM_SIMP_TAC[]]; ALL_TAC] THEN
+  SUBGOAL_THEN `REGIONS H = REGIONS (G:(A->bool)#(A->A->bool)#(A->A->A))`
+  ASSUME_TAC THENL
+   [ASM_REWRITE_TAC[REGIONS; EXTENSION; IN_ELIM_THM] THEN ASM_MESON_TAC[];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `!s. EVEN_EDGES G s <=>
+                    EVEN_EDGES (H:(A->bool)#(A->A->bool)#(A->A->A)) s`
+  ASSUME_TAC THENL
+   [ASM_REWRITE_TAC[EVEN_EDGES; EDGES; BDRY]; ALL_TAC] THEN
+  X_GEN_TAC `s:(A->bool)->bool` THEN
+  FIRST_X_ASSUM(fun th -> REWRITE_TAC[GSYM th]) THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `s:(A->bool)->bool` o
+    check (fun th -> can (find_term is_exists) (concl th))) THEN
+  MATCH_MP_TAC MONO_IMP THEN REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_THEN `p:A->bool` STRIP_ASSUME_TAC) THEN
+  EXISTS_TAC `p INTER VERT (H:(A->bool)#(A->A->bool)#(A->A->A))` THEN
+  REWRITE_TAC[INTER_SUBSET] THEN
+  FIRST_X_ASSUM(fun th -> GEN_REWRITE_TAC LAND_CONV [th]) THEN
+  SUBGOAL_THEN `!u v:A. ADJ G u v
+    ==> (u IN p INTER VERT H <=> u IN p) /\ (v IN p INTER VERT H <=> v IN p)`
+  MP_TAC THENL [ASM_MESON_TAC[ROTATION_ADJ; IN_INTER]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[CUT; EXTENSION; IN_ELIM_THM] THEN MESON_TAC[]);;
+
+let CYCLE_REACH = prove
+ (`!(f:B->B) s x y. CYCLE f s /\ x IN s /\ y IN s
+                    ==> ?k. FPOW f (SUC k) x = y`,
+  REWRITE_TAC[CYCLE] THEN REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `?k. FPOW f k ((f:B->B) x) = y` MP_TAC THENL
+   [ASM_MESON_TAC[]; REWRITE_TAC[FPOW_SUC]]);;
+
+let PLANE_RESTR = prove
+ (`!n (G:(A->bool)#(A->A->bool)#(A->A->A)) R.
+     PLANE G /\ (!u v. R u v ==> ADJ G u v /\ R v u) /\
+     CARD {d | d IN DARTS G /\ ~R (FST d) (SND d)} = n
+     ==> PLANE (RESTR G R)`,
+  MATCH_MP_TAC num_WF THEN X_GEN_TAC `n:num` THEN DISCH_TAC THEN
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `ROTATION (G:(A->bool)#(A->A->bool)#(A->A->A))`
+  ASSUME_TAC THENL [ASM_MESON_TAC[PLANE]; ALL_TAC] THEN
+  FIRST_ASSUM(STRIP_ASSUME_TAC o GEN_REWRITE_RULE I [ROTATION_CYCLE]) THEN
+  ASM_CASES_TAC `?a b:A. ADJ G a b /\ ~R a b` THENL
+   [ALL_TAC;
+    MATCH_MP_TAC PLANE_CONG THEN
+    EXISTS_TAC `G:(A->bool)#(A->A->bool)#(A->A->A)` THEN
+    ASM_REWRITE_TAC[RESTR_PARTS; SUBSET_REFL] THEN
+    CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+    REPEAT STRIP_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+    MP_TAC(ISPECL [`(R:A->A->bool) u`; `NEXT G (u:A):A->A`; `v:A`; `0`]
+      FIRST_UNIQUE) THEN
+    REWRITE_TAC[LT; FPOW] THEN DISCH_THEN MATCH_MP_TAC THEN
+    SUBGOAL_THEN `ADJ G u (NEXT G u (v:A))` MP_TAC THENL
+     [ASM_MESON_TAC[ROTATION]; ASM_MESON_TAC[]]] THEN
+  FIRST_X_ASSUM(X_CHOOSE_THEN `a:A` (X_CHOOSE_THEN `b:A`
+    STRIP_ASSUME_TAC)) THEN
+  SUBGOAL_THEN `~(a:A = b) /\ ADJ G b a /\ ~R b a` STRIP_ASSUME_TAC THENL
+   [ASM_MESON_TAC[]; ALL_TAC] THEN
+  ABBREV_TAC `Q = \u v:A. R u v \/ u = a /\ v = b \/ u = b /\ v = a` THEN
+  SUBGOAL_THEN `!u v:A. Q u v <=> R u v \/ u = a /\ v = b \/ u = b /\ v = a`
+  ASSUME_TAC THENL [EXPAND_TAC "Q" THEN REWRITE_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `PLANE (RESTR G (Q:A->A->bool))` ASSUME_TAC THENL
+   [FIRST_X_ASSUM(MATCH_MP_TAC o REWRITE_RULE[RIGHT_IMP_FORALL_THM;
+      IMP_IMP]) THEN
+    EXISTS_TAC `CARD {d:A#A | d IN DARTS G /\ ~Q (FST d) (SND d)}` THEN
+    ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+     [EXPAND_TAC "n" THEN MATCH_MP_TAC CARD_PSUBSET THEN CONJ_TAC THENL
+       [REWRITE_TAC[PSUBSET_ALT; SUBSET; IN_ELIM_THM] THEN
+        CONJ_TAC THENL [MESON_TAC[]; ALL_TAC] THEN
+        EXISTS_TAC `(a:A,b:A)` THEN ASM_REWRITE_TAC[IN_DARTS];
+        MATCH_MP_TAC FINITE_RESTRICT THEN
+        ASM_SIMP_TAC[ROTATION_FINITE_DARTS]];
+      ASM_MESON_TAC[]]; ALL_TAC] THEN
+  MATCH_MP_TAC PLANE_CONG THEN
+  EXISTS_TAC `DEL (RESTR G (Q:A->A->bool)) a b` THEN
+  ASM_SIMP_TAC[PLANE_DEL; RESTR_PARTS] THEN
+  REWRITE_TAC[DEL_PARTS; RESTR_PARTS; SUBSET_REFL] THEN
+  CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  MAP_EVERY X_GEN_TAC [`u:A`; `v:A`] THEN STRIP_TAC THEN
+  SUBGOAL_THEN `(R:A->A->bool) u v` ASSUME_TAC THENL
+   [ASM_MESON_TAC[]; ALL_TAC] THEN
+  CONJ_TAC THENL [ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `?k. FPOW (NEXT G u) (SUC k) (v:A) = v` STRIP_ASSUME_TAC THENL
+   [MATCH_MP_TAC CYCLE_REACH THEN EXISTS_TAC `{v:A | ADJ G u v}` THEN
+    ASM_SIMP_TAC[IN_ELIM_THM]; ALL_TAC] THEN
+  ASM_CASES_TAC `u:A = a` THENL
+   [SUBGOAL_THEN `(R:A->A->bool) u = \y. Q u y /\ ~(y = b)` SUBST1_TAC THENL
+     [REWRITE_TAC[FUN_EQ_THM] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+    REWRITE_TAC[ASSUME `u:A = a`] THEN MATCH_MP_TAC FIRST_SKIP THEN
+    ASM_MESON_TAC[]; ALL_TAC] THEN
+  ASM_CASES_TAC `u:A = b` THENL
+   [SUBGOAL_THEN `(R:A->A->bool) u = \y. Q u y /\ ~(y = a)` SUBST1_TAC THENL
+     [REWRITE_TAC[FUN_EQ_THM] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+    REWRITE_TAC[ASSUME `u:A = b`; ASSUME `~(a:A = b)`] THEN
+    REWRITE_TAC[MATCH_MP (MESON[] `~(a:A = b) ==> ~(b = a)`)
+                         (ASSUME `~(a:A = b)`)] THEN
+    MATCH_MP_TAC FIRST_SKIP THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[] THEN
+  SUBGOAL_THEN `(R:A->A->bool) u = Q u` (fun th -> REWRITE_TAC[th]) THEN
+  REWRITE_TAC[FUN_EQ_THM] THEN ASM_MESON_TAC[]);;
+
+let SUB_PARTS = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) W.
+     VERT (SUB G W) = VERT G INTER W /\
+     (!u v. ADJ (SUB G W) u v <=> ADJ G u v /\ u IN W /\ v IN W) /\
+     (!u v. NEXT (SUB G W) u v = FIRST (\y. y IN W) (NEXT G u) v)`,
+  REWRITE_TAC[SUB; VERT; ADJ; NEXT; FIRST]);;
+
+let PLANE_SUB = prove
+ (`!(G:(A->bool)#(A->A->bool)#(A->A->A)) W. PLANE G ==> PLANE (SUB G W)`,
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC PLANE_CONG THEN
+  EXISTS_TAC `RESTR (G:(A->bool)#(A->A->bool)#(A->A->A))
+                    (\u v. ADJ G u v /\ u IN W /\ v IN W)` THEN
+  SUBGOAL_THEN `ROTATION (G:(A->bool)#(A->A->bool)#(A->A->A))`
+  ASSUME_TAC THENL [ASM_MESON_TAC[PLANE]; ALL_TAC] THEN
+  FIRST_ASSUM(STRIP_ASSUME_TAC o GEN_REWRITE_RULE I [ROTATION_CYCLE]) THEN
+  CONJ_TAC THENL
+   [MATCH_MP_TAC(REWRITE_RULE[RIGHT_IMP_FORALL_THM; IMP_IMP] PLANE_RESTR) THEN
+    REWRITE_TAC[GSYM EXISTS_REFL] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  REWRITE_TAC[RESTR_PARTS; SUB_PARTS; INTER_SUBSET] THEN
+  MAP_EVERY X_GEN_TAC [`u:A`; `v:A`] THEN STRIP_TAC THEN
+  CONJ_TAC THENL [ASM_MESON_TAC[IN_INTER]; ALL_TAC] THEN
+  ASM_REWRITE_TAC[FIRST] THEN
+  SUBGOAL_THEN `!k. ADJ G u (FPOW (NEXT G u) k (v:A))`
+   (fun th -> REWRITE_TAC[th]) THEN
+  MP_TAC(ISPECL [`NEXT G (u:A)`; `{v:A | ADJ G u v}`] FPOW_IN) THEN
+  REWRITE_TAC[IN_ELIM_THM] THEN
+  ASM_MESON_TAC[ROTATION]);;

@@ -1143,10 +1143,12 @@ rsst_main.ml in hol/ (the other files through needs).
   configuration is given by the rows of its free completion.
 - hol/rsst_graph.ml: orbits, regions, triangles, counting, (4.2).
 - hol/rsst_plane.ml: planarity from Euler's formula, by counting sets:
-  EVEN_CUT (in a connected plane graph a set of edges that meets every
+  PLANE_EVEN (plane if and only if every set of edges that meets every
   region in an even number of darts is a cut), and (2.4) from it.
 - hol/rsst_kempe.ml: (3.1).  A chain (LINKED, CHAIN_END: two involutions)
   is a cut, so another chain stays at one side of it.
+- hol/rsst_surgery.ml: deleting (PLANE_DEL) and contracting (PLANE_CON) an
+  edge, induced subgraphs (PLANE_SUB), all from PLANE_EVEN; (2.5).
 - hol/rsst_good.ml: GOOD_FREE (the rows are free completions) and (3.6),
   by evaluation in the logic, no ARM code.
 - hol/rsst_main.ml: the statements and the derivations.
