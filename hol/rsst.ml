@@ -14,8 +14,9 @@
 (* ========================================================================= *)
 
 needs "Library/rstc.ml";;
+needs "Library/isum.ml";;
 
-(* {t | p} binds all variables that t and p share, also a graph; the types    *)
+(* {t | p} binds all variables that t and p share, also a graph; the types   *)
 (* then come out too general, so that is an error here.                      *)
 
 type_invention_error := true;;
@@ -498,3 +499,5 @@ let CHARGE = new_definition       (* N_P in the paper *)
  `CHARGE (G:(A->bool)#(A->A->bool)#(A->A->A)) w =
     &10 * (&6 - &(DEG G w)) +
     isum {v | ADJ G w v} (\v. &(FLOW G v w) - &(FLOW G w v))`;;
+
+type_invention_error := false;;
