@@ -2130,9 +2130,9 @@ let POST = new_definition
          (~(mode = 0)
           ==> !d. VALIDCOL T0 m d
                   ==> A0 (200000 + IDX r (RCOL r d)) = 0)) /\
+    (mode = 0 ==> v = 0) /\
     (!p. ~(101500 <= p /\ p < 101800) /\ ~(200000 <= p /\ p < 997162)
          ==> A p = A0 p)`;;
-
 
 let COLOURINGS_117_DOWN = prove
  (`!A0 T0 m r t mode A j q.
@@ -2664,7 +2664,8 @@ let EMIT_68 = prove
 let RECAT = new_definition
  `RECAT A e x L on <=>
     7000000 <= x /\ x < e /\
-    !B. (!p. 7000000 <= p /\ p < e ==> B p = (A:num->num) p) ==> REC B x L on`;;
+    !B. (!p. 7000000 <= p /\ p < e ==> B p = (A:num->num) p)
+        ==> REC B x L on`;;
 
 let GEN = new_definition
  `GEN A cnt e (L:num->int list) (on:num->num) (Q:int list->num->bool) <=>
@@ -3415,7 +3416,8 @@ let MATCHINGS_58 = prove
       can (find_term ((=) `C:num->num`)) (concl th))) THEN
     REWRITE_TAC[EMITTED] THEN SIMP_TAC[]; ALL_TAC] THEN
   MATCH_MP_TAC EMITTED_MONO THEN
-  FIRST_X_ASSUM(fun th -> if not (can (find_term ((=) `C:num->num`)) (concl th))
+  FIRST_X_ASSUM(fun th ->
+    if not (can (find_term ((=) `C:num->num`)) (concl th))
     then failwith "other" else EXISTS_TAC `B:num->num` THEN
     EXISTS_TAC (rand (concl th)) THEN CONJ_TAC THENL
      [ACCEPT_TAC th; ALL_TAC]) THEN
@@ -3524,3 +3526,74 @@ let MATCHINGS = prove
    [ASM_MESON_TAC[MSIDE_SCRATCHED; MSIDE_OUTSIDE];
     ASM_MESON_TAC[SAVED];
     ARITH_TAC; NARITH_TAC; NARITH_TAC]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The records keep the indices of a consistent set live.                    *)
+(* ------------------------------------------------------------------------- *)
+
+let INDICES = new_definition
+ `INDICES r K k <=> ?c. c IN K /\ IDX r c = k`;;
+
+let WANTED_FOR = prove
+ (`!r Lv c on neg.
+     RECORD_FOR r Lv c on neg
+     ==> ?cs e. WANTED r (3 EXP r) cs (if on then 1 else 0) /\
+                MEM e cs /\ num_of_int (abs e) = IDX r c /\
+                (on ==> (e < &0 <=> neg)) /\
+                !e'. MEM e' cs ==> Lv (num_of_int (abs e'))`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[RECORD_FOR; LEFT_IMP_EXISTS_THM] THEN
+  MAP_EVERY X_GEN_TAC [`w:num`; `ST:num->num`; `k:num`; `I0:num->num`;
+                       `J:num->num`; `S:num->bool`; `e:int`] THEN
+  STRIP_TAC THEN
+  MAP_EVERY EXISTS_TAC [`CODESET r on k I0 J S`; `e:int`] THEN
+  ASM_REWRITE_TAC[CODESET] THEN REWRITE_TAC[WANTED] THEN
+  MAP_EVERY EXISTS_TAC [`w:num`; `ST:num->num`; `k:num`; `I0:num->num`;
+                        `J:num->num`; `S:num->bool`] THEN
+  ASM_REWRITE_TAC[CODESET]);;
+
+let GEN_SUPP = prove
+ (`!A cnt e L on r K.
+     GEN A cnt e L on (WANTED r (3 EXP r)) /\ 0 < r /\ KOK r K
+     ==> SUPP (INDICES r K) cnt (\i. A (1000000 + i)) L on`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[GEN] THEN STRIP_TAC THEN
+  REWRITE_TAC[SUPP] THEN X_GEN_TAC `Lv:num->bool` THEN DISCH_TAC THEN
+  MAP_EVERY X_GEN_TAC [`k:num`; `v:num`] THEN
+  DISCH_THEN(CONJUNCTS_THEN2 MP_TAC ASSUME_TAC) THEN
+  GEN_REWRITE_TAC LAND_CONV [INDICES] THEN
+  DISCH_THEN(X_CHOOSE_THEN `c:num->int` STRIP_ASSUME_TAC) THEN
+  SUBGOAL_THEN `!c. c IN K ==> Lv (IDX r c)` ASSUME_TAC THENL
+   [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
+    REWRITE_TAC[INDICES] THEN ASM_MESON_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN
+   `?on' neg. RECORD_FOR r Lv c on' neg /\
+              !e. (on' ==> (e < &0 <=> neg))
+                  ==> MARKOF (if on' then 1 else 0) e = v`
+  STRIP_ASSUME_TAC THENL
+   [FIRST_X_ASSUM(DISJ_CASES_THEN2 SUBST1_TAC (CONJUNCTS_THEN2 ASSUME_TAC
+      (DISJ_CASES_THEN SUBST1_TAC))) THENL
+     [MAP_EVERY EXISTS_TAC [`T`; `F`] THEN CONJ_TAC THENL
+       [MATCH_MP_TAC MARK_ON THEN EXISTS_TAC `K:(num->int)->bool` THEN
+        ASM_REWRITE_TAC[]; ALL_TAC];
+      MAP_EVERY EXISTS_TAC [`F`; `F`] THEN CONJ_TAC THENL
+       [MATCH_MP_TAC MARK_OFF THEN EXISTS_TAC `K:(num->int)->bool` THEN
+        ASM_REWRITE_TAC[]; ALL_TAC];
+      MAP_EVERY EXISTS_TAC [`T`; `T`] THEN CONJ_TAC THENL
+       [MATCH_MP_TAC MARK_ON THEN EXISTS_TAC `K:(num->int)->bool` THEN
+        ASM_REWRITE_TAC[]; ALL_TAC]] THEN
+    REWRITE_TAC[MARKOF; ARITH_EQ] THEN
+    REWRITE_TAC[INT_ARITH `&0 <= e <=> ~(e:int < &0)`] THEN
+    REPEAT STRIP_TAC THEN ASM_REWRITE_TAC[]; ALL_TAC] THEN
+  FIRST_X_ASSUM(MP_TAC o MATCH_MP WANTED_FOR) THEN
+  DISCH_THEN(X_CHOOSE_THEN `cs:int list` (X_CHOOSE_THEN `d:int`
+    STRIP_ASSUME_TAC)) THEN
+  FIRST_X_ASSUM(MP_TAC o SPECL [`cs:int list`; `if on' then 1 else 0`] o
+    check (fun th -> can (find_term ((=) `WANTED`)) (concl th) &&
+                     is_forall (concl th))) THEN
+  ASM_REWRITE_TAC[] THEN DISCH_THEN(X_CHOOSE_THEN `i:num` STRIP_ASSUME_TAC) THEN
+  MAP_EVERY EXISTS_TAC [`i:num`; `d:int`] THEN ASM_REWRITE_TAC[] THEN
+  FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_REWRITE_TAC[]);;
+
+let WP_AND = prove
+ (`!p q r. WP (p:V->bool) r /\ WP q r ==> WP (\x. p x /\ q x) r`,
+  GEN_TAC THEN GEN_TAC THEN MATCH_MP_TAC option_INDUCT THEN
+  REWRITE_TAC[WP]);;
