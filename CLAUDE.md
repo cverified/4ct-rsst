@@ -1130,8 +1130,8 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
 FOUR_COLOUR_THEOREM: |- !G. PLANE G ==> COLOURABLE G in HOL Light,
 derived from statements of the paper that go through UNPROVED (mk_thm
 plus the list rsst_unproved; rsst_status() prints it).  Still unproved:
-(2.1), (3.4), (3.5), (4.4).  Proved: (2.4), (2.5), (3.1), (3.2) (with the
-rule, so ARM_COMPUTATION is a hypothesis of the theorem), (3.3), (3.6),
+(2.1), (3.5), (4.4).  Proved: (2.4), (2.5), (3.1), (3.2) (with the rule,
+so ARM_COMPUTATION is a hypothesis of the theorem), (3.3), (3.4), (3.6),
 (3.7) = (2.2), (4.2), (2.3) (with (4.3) inside) and the theorem.  Load
 rsst_main.ml in hol/ (the other files through needs).
 - hol/rsst.ml: the definitions, and the data read from
@@ -1154,6 +1154,9 @@ rsst_main.ml in hol/ (the other files through needs).
   determine the others).
 - hol/rsst_project.ml: (3.3).  The maps around the vertices of K (EXTEND)
   agree at the ring (GLUE); MIRROR for the other orientation.
+- hol/rsst_wrap.ml: (3.4).  K is connected (CHAINED, evaluated), so a
+  projection has one orientation (ORIENTED); the walk around a ring vertex
+  goes through K (RING_WALK).
 - tools/clash.py finds names (ML or constants) that are defined twice or hide
   a name of HOL Light: these made a fresh load fail once (three commits had
   only been checked file by file).  Each file ends with

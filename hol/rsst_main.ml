@@ -9,7 +9,7 @@ needs "rsst_graph.ml";;
 needs "rsst_kempe.ml";;
 needs "rsst_surgery.ml";;
 needs "rsst_good.ml";;
-needs "rsst_project.ml";;
+needs "rsst_wrap.ml";;
 needs "rsst_32.ml";;
 
 type_invention_error := true;;
@@ -56,24 +56,15 @@ let RSST_2_1 = UNPROVED "(2.1)"
    !C G f. MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f
            ==> ?g. PROJECTION C G f g *)
 
-(* what is left of G without K, and the ring in it; the last part says that  *)
-(* the finite regions of the rest are the regions of G in it                 *)
-
-let WITHOUT = new_definition
- `WITHOUT C (G:(A->bool)#(A->A->bool)#(A->A->A)) f =
-    SUB G (VERT G DIFF IMAGE f (INNER C))`;;
-
-let RING_DART = new_definition
- `RING_DART C (g:num->A) i = (g (i + 1),g (RING_NEXT C i))`;;
-
-let RSST_3_4 = UNPROVED "(3.4)"
- `!C (G:(A->bool)#(A->A->bool)#(A->A->A)) f g.
-    MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f /\ PROJECTION C G f g
-    ==> ?out. NEAR_TRIANGULATION (WITHOUT C G f) out /\
-              WRAPS (RING_SIZE C) (RING_DART C g) (WITHOUT C G f) out /\
-              !u v w. TRI (WITHOUT C G f) u v w /\ ~((u,v) IN out) <=>
-                      TRI G u v w /\ u IN VERT (WITHOUT C G f) /\
-                      v IN VERT (WITHOUT C G f) /\ w IN VERT (WITHOUT C G f)`;;
+(* RSST_3_4 is proved in rsst_wrap.ml, with WITHOUT and RING_DART:
+   !C G f g.
+     MEM C GOOD /\ TRIANGULATION G /\ APPEARS C G f /\ PROJECTION C G f g
+     ==> ?out. NEAR_TRIANGULATION (WITHOUT C G f) out /\
+               WRAPS (RING_SIZE C) (RING_DART C g) (WITHOUT C G f) out /\
+               !u v w. TRI (WITHOUT C G f) u v w /\ ~((u,v) IN out) <=>
+                       TRI G u v w /\ u IN VERT (WITHOUT C G f) /\
+                       v IN VERT (WITHOUT C G f) /\
+                       w IN VERT (WITHOUT C G f) *)
 
 let IMAGE_EDGES = new_definition
  `IMAGE_EDGES (g:num->A) X x y <=> ?u v. X u v /\ x = g u /\ y = g v`;;
