@@ -1042,3 +1042,49 @@ request, 2026-12-23): our ARM_COMPUTE/NATIVE_CONV against J. Urban's
 hl-native-reflection (X86_RUN, a proved 987-byte interpreter,
 proof-producing bytecode compiler, Kepler in one HOL Light process;
 clone in build/ext/, read at commit c9c6fcf).
+
+# Formalizing the RSST proof (plan) and the decompiler (pilot)
+
+Goal of the user (2026-12): formalize the RSST proof as faithfully as
+possible in HOL Light, with the computations run as ARM code by the
+rule, so without meaningful assumptions besides the rule; that the rule
+could be proved conservative (as in Candle) stays an idea for later;
+after that maybe the topological version, as Gonthier did.  The repo is
+to become public, but not yet (rsst/papers/ has copyrighted papers, also
+in the git history).
+Hypermaps were my suggestion, not the user's: the user wants to follow
+RSST.  My recommendation (not decided by the user): triangulations as
+finite graphs with the neighbours of each vertex in cyclic order (as in
+RSST's data) and Euler's formula, in RSST's terms; drawings in the
+sphere only at the end.  The skeleton (all definitions, main lemmas
+cheated, 4CT derived) comes after the pilot.
+
+The pilot: from ARM code to a theorem about what it computes, for
+stillreal of the straight port (130 instructions, 6 loops, early
+returns).
+- hol/decomp_thms.ml: theory.  State descriptions (k,l,A): instruction
+  index, register values, memory as an array A of words.  ARM_SIM ... X
+  W d: if the option W is SOME e the code gets from d to X e, changing
+  only the registers of a list (total correctness; NONE = fault or no
+  termination).  One rule per instruction form, SIM_CUT (a piece of
+  code inside another), ITER/SIM_ITER (loops), ITER_RULE (invariant and
+  measure).  No rules yet for umulh, adds/adcs/adc, adr, br as a call.
+- hol/decomp.ml: decompile name size k0 words args: control flow,
+  liveness, constants, loops, then symbolic execution; defines one
+  function per loop (name_K, K the index of its instruction) and per
+  large join, and proves the ARM_SIM theorem (hypotheses ARM_PLACE and
+  ARM_CODE: the words are at k0).  Not yet: calls (Loc/JumpReg, frames
+  on the stack), needed for the rest of the program.
+- hol/stillreal.ml: the specification: codes = col minus all sums of
+  choices 2..depth, as integers (IW: two's complement); STILLREAL about
+  the decompiled function, STILLREAL_ARM about the code,
+  STRAIGHT_STILLREAL_ARM for the program build/m/straight.hol (code
+  index 1219, return at 1348).  No hypotheses, no CHEAT_TAC, only the
+  three axioms of HOL Light.  Preconditions left to the caller: depth
+  <= 7, codes of absolute value <= 797161, the choices in memory.
+- The decompilation is automatic (11 s when first run, all of
+  stillreal.ml now 8.4 s); the proof about the functions is by hand,
+  about 900 lines.
+- Pitfalls: MESON with many or arithmetic assumptions explodes (state
+  small lemmas separately), NARITH_TAC passes only relations between
+  numbers to ARITH_TAC, `I` and `T` are constants.
