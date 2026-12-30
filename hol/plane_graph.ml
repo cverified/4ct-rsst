@@ -7,6 +7,11 @@
 (* license of HOL Light applies.  Its theorems about planarity are not used. *)
 (* ========================================================================= *)
 
+(* the order of a new session: codes.ml leaves int before real *)
+
+prioritize_real();;
+prioritize_num();;
+
 needs "Multivariate/paths.ml";;
 needs "Library/rstc.ml";;
 
