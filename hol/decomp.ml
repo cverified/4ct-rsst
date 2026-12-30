@@ -9,7 +9,7 @@
 (* instruction k of function f becomes                                       *)
 (*                                                                           *)
 (*   f_k_body p (v) = ... SOME (INL (new v)) ... SOME (INR (exit)) ...       *)
-(*   f_k p = ITER (f_k_body p)                                               *)
+(*   f_k p = RERUN (f_k_body p)                                              *)
 (*                                                                           *)
 (* with p the registers (and memory) it only reads and v those it changes,   *)
 (* and code after a join of paths that is not small becomes f_k as well.     *)
@@ -1005,7 +1005,8 @@ let decompile name size prog k0 n args frame =
       let tup = dc_tuple hvars in
       let body = define (nm ^ "_body") (ps @ [tup]) w in
       let bodyc = rator (lhs (concl body)) in
-      let loopd = define nm ps (mk_icomb(`ITER:(V->(V+E)option)->V->(E)option`,
+      let loopd = define nm ps (mk_icomb(
+        `RERUN:(V->(V+E)option)->V->(E)option`,
                                         bodyc)) in
       let th = dc_on_w (K (SYM body)) th in
       let hd_eq = dc_apply (mk_comb(h,tup)) in

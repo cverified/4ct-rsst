@@ -954,7 +954,7 @@ let SIM_CUT = prove
     check (fun th -> rand(rator(concl th)) = `s:astate`)) THEN
   FIRST_ASSUM ACCEPT_TAC);;
 
-(* loops: f gives the next values (INL) or an exit (INR); ITER f v is NONE   *)
+(* loops: f gives the next values (INL) or an exit (INR); RERUN f v is NONE  *)
 (* if the body fails somewhere or the loop does not stop                     *)
 
 let SUMCASE = new_recursive_definition sum_RECURSION
@@ -964,8 +964,8 @@ let LOOPS_RULES,LOOPS_INDUCT,LOOPS_CASES = new_inductive_definition
  `(!v e. f v = SOME (INR e) ==> LOOPS (f:V->(V+E)option) v e) /\
   (!v w e. f v = SOME (INL w) /\ LOOPS f w e ==> LOOPS f v e)`;;
 
-let ITER = new_definition
- `ITER (f:V->(V+E)option) v =
+let RERUN = new_definition
+ `RERUN (f:V->(V+E)option) v =
     if ?e. LOOPS f v e then SOME (@e. LOOPS f v e) else NONE`;;
 
 let LOOPS_FUN = prove
@@ -976,18 +976,18 @@ let LOOPS_FUN = prove
                   distinctness "sum"] THEN ASM_MESON_TAC[]);;
 
 let ITER_SOME = prove
- (`!f v e. ITER (f:V->(V+E)option) v = SOME e <=> LOOPS f v e`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[ITER] THEN COND_CASES_TAC THEN
+ (`!f v e. RERUN (f:V->(V+E)option) v = SOME e <=> LOOPS f v e`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[RERUN] THEN COND_CASES_TAC THEN
   REWRITE_TAC[injectivity "option"; distinctness "option"] THENL
    [FIRST_X_ASSUM(MP_TAC o SELECT_RULE) THEN MESON_TAC[LOOPS_FUN];
     ASM_MESON_TAC[]]);;
 
 let ITER_STEP = prove
- (`(!f:V->(V+E)option. !v e. f v = SOME (INR e) ==> ITER f v = SOME e) /\
-   (!f:V->(V+E)option. !v w. f v = SOME (INL w) ==> ITER f v = ITER f w)`,
+ (`(!f:V->(V+E)option. !v e. f v = SOME (INR e) ==> RERUN f v = SOME e) /\
+   (!f:V->(V+E)option. !v w. f v = SOME (INL w) ==> RERUN f v = RERUN f w)`,
   CONJ_TAC THEN REPEAT STRIP_TAC THENL
    [REWRITE_TAC[ITER_SOME] THEN ASM_MESON_TAC[LOOPS_RULES]; ALL_TAC] THEN
-  REWRITE_TAC[ITER] THEN
+  REWRITE_TAC[RERUN] THEN
   SUBGOAL_THEN `!e. LOOPS (f:V->(V+E)option) v e <=> LOOPS f w e`
    (fun th -> REWRITE_TAC[th]) THEN GEN_TAC THEN
   GEN_REWRITE_TAC LAND_CONV [LOOPS_CASES] THEN
@@ -1001,10 +1001,10 @@ let ITER_RULE = prove
  (`!f:V->(V+E)option (J:V->bool) meas (q:E->bool).
      (!v. J v ==> (?w. f v = SOME (INL w) /\ J w /\ meas w < meas v) \/
                     (?e. f v = SOME (INR e) /\ q e))
-     ==> !v. J v ==> ?e. ITER f v = SOME e /\ q e`,
+     ==> !v. J v ==> ?e. RERUN f v = SOME e /\ q e`,
   REPEAT GEN_TAC THEN DISCH_TAC THEN
   SUBGOAL_THEN `!n v. (meas(v:V):num) = n /\ J v ==>
-                  ?e. ITER (f:V->(V+E)option) v = SOME e /\ q e`
+                  ?e. RERUN (f:V->(V+E)option) v = SOME e /\ q e`
    (fun th -> MESON_TAC[th]) THEN
   MATCH_MP_TAC num_WF THEN REPEAT STRIP_TAC THEN
   FIRST_X_ASSUM(MP_TAC o SPEC `v:V`) THEN ASM_REWRITE_TAC[] THEN
@@ -1021,7 +1021,7 @@ let SIM_ITER = prove
  (`!code c b size fr (X:E->num#(num#num)list#(num->num)) H
     (f:V->(V+E)option).
      (!v z cf. ARM_SIM code c b size fr (SUMCASE H X) (f v) (H v) z cf)
-     ==> !v z cf. ARM_SIM code c b size fr X (ITER f v) (H v) z cf`,
+     ==> !v z cf. ARM_SIM code c b size fr X (RERUN f v) (H v) z cf`,
   REPEAT GEN_TAC THEN DISCH_TAC THEN
   SUBGOAL_THEN
    `!v e. LOOPS (f:V->(V+E)option) v e

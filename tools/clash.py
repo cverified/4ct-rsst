@@ -10,7 +10,8 @@ FILES = '''arm_rule arm_machine arm_tools reduce decomp_thms decomp program
   rsst_plane rsst_kempe rsst_surgery rsst_rigid rsst_project rsst_wrap
   rsst_short rsst_birkhoff rsst_wheel rsst_outlet rsst_place rsst_entry
   cartprog rsst_search rsst_flows rsst_bound rsst_charge rsst_symmetry
-  rsst_cases rsst_data rsst_44 rsst_main'''
+  rsst_cases rsst_data rsst_44 rsst_main plane_graph plane_map rsst_minor
+         rsst_map'''
 ML = r"^(?:let|and)\s+(?:rec\s+)?\(?\s*([A-Za-z_][\w']*)"
 DEFINE = (r"(?:new_definition|define|new_recursive_definition\s+\w+|"
           r"new_inductive_definition|new_specification)\s*\n?\s*`([^`]*)`")
