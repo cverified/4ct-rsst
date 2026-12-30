@@ -28,12 +28,31 @@ of regions in the plane, and for finite graphs drawn in the plane with arcs:
 - HOL Light, with its three axioms.
 - The rule, `hol/arm_rule.ml`.  It is not part of the kernel: it runs machine
   code outside HOL Light, and every theorem that depends on it has the
-  hypothesis `ARM_COMPUTATION`.  The rule is not proved sound.
+  hypothesis `ARM_COMPUTATION`.  That constant is defined as false, so the
+  rule cannot make HOL Light inconsistent, but for HOL Light itself such a
+  theorem says nothing: read the hypothesis as "if the rule is right".  The
+  rule is not proved sound.
 - With the rule: the processor, the operating system, and the assembler and
   linker that make the executable.
 
 The compiler from C to machine code (`tools/cc.py`) need not be trusted: the
 proofs are about its output.
+
+## The interface of the rule
+
+    ARM_COMPUTE : thm -> term -> term -> thm
+
+`ARM_COMPUTE th outs lo` takes a theorem that the program is safe (it never
+gets stuck, wherever code and data are placed), a list of registers, and an
+address.  It runs the program and returns a theorem that a run from the given
+initial state halts with the reported values in these registers, and in memory
+from `lo` on (first a count, then that many words).
+
+- The comment at the start of `hol/arm_rule.ml` describes the rule, the
+  semantics and when the rule fails.
+- `make doc` writes `doc/armspec.pdf`: the rule and everything that is checked
+  before it can be used, the definition of the semantics included.
+- `hol/example.ml` is a complete example with a program of 7 instructions.
 
 ## Loading the proof
 
