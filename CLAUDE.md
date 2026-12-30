@@ -1248,3 +1248,32 @@ used.  Load rsst_main.ml in hol/ (the other files through needs).
   faster, with all quotations outside the functions.  Check that a file
   loaded by asking for its last theorem in a fresh session: an old
   version of a theorem in the session looks the same.
+
+## The topological versions
+
+hol/rsst_map.ml (load this for everything): FOUR_COLOR_MAP (|- !M. plane_map M
+==> map_colorable 4 M, Gonthier's statement) and FOUR_COLOR_PLANAR_GRAPH (a
+finite graph drawn in the plane with arcs), both with only ARM_COMPUTATION.
+The user wants the statements exactly as in the 4CT directory of Candle (a
+formalization after Gonthier, in /usr/local/git/candle/4CT, no hypotheses);
+the definitions are copied literally from there, with credit.
+- hol/plane_graph.ml: the 1300 lines needed of the 95000 of
+  Autoformalization/planar_graph.ml (graphs, minors, planar_graph).
+- hol/plane_map.ml: their map_defs, map_grid and map_main without planarity:
+  the graph of a finite map is a minor of a grid (ADJACENCY_GRAPH_MINOR);
+  compactness for infinite maps.
+- hol/rsst_minor.ml (ours): a grid is PLANE, and minors of PLANE graphs are
+  PLANE (PLANE_SUB, PLANE_RESTR, PLANE_CON).
+- hol/rsst_map.ml (ours): the theorem for maps, and from it the one for
+  graphs: cut each edge in the middle; the points nearer to the star of half
+  edges of u than to the other stars are the region of u (NEARER).  So the
+  hard direction of planar_graph.ml (a drawing gives Euler's formula, 42000
+  lines) is not needed.
+- It needs Multivariate up to paths.ml, 13 minutes of loading (39 minutes for
+  everything; a fresh load passed on 2026-12-30).  That defines ITER, so the
+  constant for loops of the decompiler is now RERUN.
+- Pitfall: codes.ml leaves int before real in the overloading, and then
+  Library/card.ml fails; plane_graph.ml restores the order.
+- With use_file_raise_failure a load stops at the first error, but the
+  session then forgets all that the interrupted loadt had defined: load in
+  steps, and do not continue in such a session.
