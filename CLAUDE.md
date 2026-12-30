@@ -868,6 +868,11 @@ annotations are needed for free variables in hypotheses.
 Vetting of the machine code waits until the machine is
 quieter.
 
+hol/Help/ (the user's request): pages in HOL Light's .hlp format for the rule
+and its tools; arm_machine.ml adds the directory to help_path.  The examples
+are real output: when the rule changes, adapt these pages too.  No itemize in
+them: doc-to-help.sed mangles it (and use {{| for a literal {|).
+
 # Evaluation by native code (NATIVE_CONV)
 
 The user's request (2026-11-06): Isabelle-like evaluation (equations

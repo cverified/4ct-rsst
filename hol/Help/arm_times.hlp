@@ -1,0 +1,31 @@
+\DOC arm_times
+
+\TYPE {arm_times : unit -> float * float * float}
+
+\SYNOPSIS
+The times taken by the last run of {ARM_COMPUTE}.
+
+\DESCRIBE
+The call {arm_times()} returns three wall-clock times in seconds for the last
+program that {ARM_COMPUTE} has run successfully: for writing the files, for
+assembling and linking, and for running the program.
+
+\FAILURE
+Never fails. If nothing has been run, the times are 0.
+
+\EXAMPLE
+After running the program of {hol/example.ml}:
+{
+  # arm_times();;
+  val it : float * float * float =
+    (0.000200986862182617188, 0.00286102294921875, 0.000392913818359375)
+}
+
+\COMMENTS
+The time that {ARM_COMPUTE} takes to read the terms and to build the theorem is
+not included; {time} gives the total.
+
+\SEEALSO
+ARM_COMPUTE, time.
+
+\ENDDOC

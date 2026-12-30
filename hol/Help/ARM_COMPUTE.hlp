@@ -1,0 +1,142 @@
+\DOC ARM_COMPUTE
+
+\TYPE {ARM_COMPUTE : thm -> term -> term -> thm}
+
+\SYNOPSIS
+Runs a safe AArch64 machine code program natively and returns its result as a
+theorem.
+
+\KEYWORDS
+rule, machine code, ARM, computation, evaluation.
+
+\DESCRIBE
+The first argument of {ARM_COMPUTE} is a safety theorem for a program. It says
+that for every placement of the code at an address {c} and of the data at an
+address {b}, every state that can be reached from the initial state is halted
+or can do another step:
+{
+    A |- !c b. ARM_PLACE code size c b
+               ==> !s s'. ARM_INITIAL code c regs data b size s /\
+                          ARM_STEPS code c b size s s'
+                          ==> ARM_HALTED code c s' \/
+                              ?s''. ARM_STEP code c b size s' s''
+}
+\noindent The call {ARM_COMPUTE th outs lo} chooses addresses {c0} and {b0},
+runs the program in a separate process, and returns
+{
+    A, ARM_COMPUTATION
+    |- ?s s'. ARM_INITIAL code c0 regs' data b0 size s /\
+              ARM_STEPS code c0 b0 size s s' /\
+              ARM_HALTED code c0 s' /\
+              ARM_REGS s' [i1,v1; ...; im,vm] /\
+              ARM_MEM s' lo' = LENGTH [w1; ...; wn] /\
+              ARM_WORDS s' (lo' + 8) [w1; ...; wn]
+}
+\noindent The safety theorem contains the program and its input:
+
+{code} is the list of the instruction words, as numerals below {2 EXP
+32}. Only a subset of the 64-bit instructions is allowed (see below).
+
+{regs} is a list of pairs of a register number (0 to 30) and its initial
+value. The value may be given in terms of {c} and {b}, with numerals, {+} and
+{*}, for instance {[0,b; 1,10]}. Registers that are not in the list have an
+unknown initial value.
+
+{data} is the list of the initial words at {b}, numerals below {2 EXP
+64}.
+
+{size} is the size of the data memory in words of 64 bits. The words
+after {data} are initially 0. There is no other memory, and no stack.
+
+\noindent The other arguments say what has to be reported:
+
+{outs} is the list of the numbers of the registers whose final values
+{v1}, ..., {vm} are wanted.
+
+{lo} is the address of the output in memory, which again may be given in
+terms of {c} and {b}. The program has to store there the number {n} of output
+words, followed by the words {w1}, ..., {wn} themselves. There is always such
+an output: a program without one uses the address of a word that is 0.
+
+\noindent In the result {regs'} and {lo'} are {regs} and {lo} with {c0} and
+{b0} for {c} and {b}. The program halts by jumping to the address just after
+its last instruction, or by getting there after the last instruction.
+
+The instructions are {movz}, {movk}, {add}, {adds}, {sub}, {subs} (with a
+register or a 12-bit immediate; also {cmp} and {cmn}), {adc}, {adcs}, {and},
+{ands}, {orr}, {eor} (with a register or a bitmask immediate; also {mov} and
+{tst}), {lsl} and {lsr} (by a register or an immediate), {mul}, {umulh},
+{udiv}, {adr}, {b}, {b.eq}, {b.ne}, {b.hs}, {b.lo}, {br}, and {ldr} and {str}
+of 64-bit words (also {ldur}, {stur} and {[xn, xm, lsl #3]}). Register 31 is
+always the zero register, never the stack pointer. The definition of
+{ARM_DECODE} says exactly which instruction words are allowed.
+
+\FAILURE
+Fails if the rule has not been activated by {arm_activate}, if the theorem does
+not have the form above, if code, data, size or registers are not given by
+numerals in the right range, if a register has two different initial values, if
+{lo} is not the address of an aligned word in the data memory, if data and code
+do not fit below {2 EXP 40}, if the count at {lo} says that there are more
+output words than fit in the data memory, or if the program cannot be
+assembled, linked and run. The safety theorem does not say that the program
+terminates: if it does not, neither does {ARM_COMPUTE}.
+
+\EXAMPLE
+In {hol/example.ml} the following program is proved safe:
+{
+  # let example_code = arm_assemble {{|
+      ldr x2, [x0]
+      ldr x3, [x0, #8]
+      add x2, x2, x3
+      str x2, [x0, #16]
+      cmp x2, x1
+      b.lo 1f
+      sub x2, x2, #1
+    1:
+    |}};;
+  val example_code : int list =
+    [4181721090; 4181722115; 2332229698; 4177528834; 3942711391; 1409286211;
+     3506439234]
+}
+\noindent The safety theorem {EXAMPLE_SAFE} has 3 words of memory, the initial
+registers {[0,b; 1,10]} and the data {[2; 5]}. The program puts the sum of the
+two words after them. So afterwards the memory at {b} is the count 2 followed
+by the words 5 and 7, and register 2 is 7. The code is abbreviated here:
+{
+  # ARM_COMPUTE EXAMPLE_SAFE `[2]` `b:num`;;
+  val it : thm = ARM_COMPUTATION
+    |- exists s s'.
+           ARM_INITIAL [4181721090; ...] 4259840 [0,4194304; 1,10] [2; 5]
+           4194304 3 s /\
+           ARM_STEPS [4181721090; ...] 4259840 4194304 3 s s' /\
+           ARM_HALTED [4181721090; ...] 4259840 s' /\
+           ARM_REGS s' [2,7] /\
+           ARM_MEM s' 4194304 = LENGTH [5; 7] /\
+           ARM_WORDS s' (4194304 + 8) [5; 7]
+}
+\noindent At {b + 8} there is the word 5, but not 5 more words after it:
+{
+  # ARM_COMPUTE EXAMPLE_SAFE `[2; 3]` `b + 8`;;
+  Exception:
+  Failure "ARM_COMPUTE: the count at lo exceeds the data region".
+}
+
+\USES
+Computations that would take too long by proof.
+
+\COMMENTS
+The hypothesis {ARM_COMPUTATION} is defined as false, so that the rule cannot
+make the logic inconsistent. It marks the theorems that depend on running
+machine code, and should be read as: if the rule is right. See
+{ARM_COMPUTATION}.
+
+This needs an AArch64 machine with Linux, and {as} and {ld} of the GNU
+binutils. There are no checks while the program runs: that it does not do
+anything else than the semantics says follows from the safety theorem. If that
+theorem has itself been assumed, the program can do anything.
+
+\SEEALSO
+ARM_COMPUTATION, arm_activate, arm_active, arm_assemble, ARM_EVAL_CONV,
+arm_spec, arm_times.
+
+\ENDDOC

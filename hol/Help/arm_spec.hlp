@@ -1,0 +1,28 @@
+\DOC arm_spec
+
+\TYPE {arm_spec : unit -> term list}
+
+\SYNOPSIS
+The statements of the theorems that {arm_activate} wants to see.
+
+\DESCRIBE
+The call {arm_spec()} returns the statements that together fix the meaning of
+the theorems made by {ARM_COMPUTE}: the definitions of the logical constants,
+the properties of the operations on numbers, the equations that define the
+machine, and the rules of the reachability relation {ARM_STEPS}. They are kept
+as strings, and are parsed at each call.
+
+\FAILURE
+Fails if the statements cannot be parsed, for instance because
+{hol/arm_machine.ml} has not been loaded and the constants do not exist.
+
+\EXAMPLE
+{
+  # length (arm_spec());;
+  val it : int = 106
+}
+
+\SEEALSO
+arm_activate, ARM_COMPUTE.
+
+\ENDDOC

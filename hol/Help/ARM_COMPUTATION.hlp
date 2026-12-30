@@ -1,0 +1,36 @@
+\DOC ARM_COMPUTATION
+
+\TYPE {ARM_COMPUTATION : thm}
+
+\SYNOPSIS
+Definition of the hypothesis of all theorems made by {ARM_COMPUTE}.
+
+\DESCRIBE
+Every theorem that {ARM_COMPUTE} returns, and everything that is proved from
+it, has the constant {ARM_COMPUTATION} as a hypothesis. The theorem
+{ARM_COMPUTATION} is the definition of this constant. It is false, written with
+only the primitives of the logic.
+
+\FAILURE
+Not applicable.
+
+\EXAMPLE
+{
+  # ARM_COMPUTATION;;
+  val it : thm = |- ARM_COMPUTATION <=> (\p. p) = (\p. (\x. x) = (\x. x))
+
+  # ARM_COMPUTATION_F;;
+  val it : thm = |- ARM_COMPUTATION <=> false
+}
+
+\COMMENTS
+As the hypothesis is false, such a theorem says nothing to someone who only
+trusts the kernel, and the rule cannot make the logic inconsistent. For someone
+who also trusts the rule, the theorem means its conclusion. This only works if
+the hypothesis comes from {ARM_COMPUTE}: one can also introduce it by {ASSUME},
+and then prove anything from it.
+
+\SEEALSO
+ARM_COMPUTE, arm_activate, axioms, hyp.
+
+\ENDDOC

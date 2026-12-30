@@ -1,0 +1,31 @@
+\DOC ARM_EVAL_CONV
+
+\TYPE {ARM_EVAL_CONV : conv}
+
+\SYNOPSIS
+Evaluates terms about the machine of {ARM_COMPUTE}, by proof.
+
+\DESCRIBE
+Applied to a closed term built from the constants of the semantics (such as
+{ARM_DECODE}, {ARM_RUN} and {ARM_EXEC}), numerals and lists, {ARM_EVAL_CONV}
+returns a theorem that it is equal to its value. This uses only the kernel, not
+the rule {ARM_COMPUTE}.
+
+\FAILURE
+Never fails, but it may only partly evaluate a term that is not closed.
+
+\EXAMPLE
+{
+  # ARM_EVAL_CONV `ARM_DECODE 2332229698`;;
+  val it : thm =
+    |- ARM_DECODE 2332229698 = SOME (AddSubReg false false 3 2 2)
+}
+
+\USES
+Seeing which instruction a word is, and running small programs step by step in
+the logic, as {hol/test.ml} does to test the rule.
+
+\SEEALSO
+arm_assemble, ARM_COMPUTE, NUM_REDUCE_CONV.
+
+\ENDDOC

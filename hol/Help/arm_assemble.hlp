@@ -1,0 +1,31 @@
+\DOC arm_assemble
+
+\TYPE {arm_assemble : string -> int list}
+
+\SYNOPSIS
+Assembles AArch64 assembly code to a list of instruction words.
+
+\DESCRIBE
+The call {arm_assemble s} runs the GNU assembler on the text {s}, and returns
+the 32-bit words of the {.text} section as integers. These can be used as the
+code of a program for {ARM_COMPUTE}. The function is not part of the rule and
+need not be trusted.
+
+\FAILURE
+Fails if the assembler or {objcopy} fails. It does not check that the
+instructions are in the subset that {ARM_COMPUTE} allows: {ARM_DECODE} gives
+{NONE} for a word that is not.
+
+\EXAMPLE
+{
+  # arm_assemble "  add x2, x2, x3\n";;
+  val it : int list = [2332229698]
+}
+
+\COMMENTS
+The code is not linked, so it cannot refer to labels outside the text.
+
+\SEEALSO
+ARM_COMPUTE, ARM_EVAL_CONV.
+
+\ENDDOC

@@ -1,0 +1,25 @@
+\DOC arm_active
+
+\TYPE {arm_active : unit -> bool}
+
+\SYNOPSIS
+Tells whether {ARM_COMPUTE} has been activated.
+
+\DESCRIBE
+The call {arm_active()} returns {true} if {arm_activate} has succeeded, so that
+{ARM_COMPUTE} can be used, and {false} otherwise.
+
+\FAILURE
+Never fails.
+
+\EXAMPLE
+After loading {hol/arm_machine.ml}:
+{
+  # arm_active();;
+  val it : bool = true
+}
+
+\SEEALSO
+arm_activate, ARM_COMPUTE.
+
+\ENDDOC

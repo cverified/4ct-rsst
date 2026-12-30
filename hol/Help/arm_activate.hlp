@@ -1,0 +1,36 @@
+\DOC arm_activate
+
+\TYPE {arm_activate : thm list -> unit}
+
+\SYNOPSIS
+Enables {ARM_COMPUTE}, after checking that the semantics has been defined.
+
+\DESCRIBE
+The rule {ARM_COMPUTE} can be loaded before the constants in its theorems
+exist, and it refuses to work until {arm_activate} has been called. The call
+{arm_activate ths} checks that the types and constants of the semantics (and of
+the logic and the numbers it uses) have the arities and types that the rule
+expects, and that {ths} are the theorems that fix their meaning: they must have
+no hypotheses, and their conclusions must be the terms {arm_spec()}, in the
+same order, up to renaming of bound variables.
+
+\FAILURE
+Fails if a type or a constant does not exist or is not as expected, or if the
+theorems are not the specified ones.
+
+\EXAMPLE
+{
+  # arm_activate [TRUTH];;
+  Exception: Failure "arm_activate: not the specified theorems".
+}
+
+\COMMENTS
+Users of the rule do not have to call this function: loading
+{hol/arm_machine.ml} defines the constants, proves the theorems, and activates
+the rule. A list of all types, constants and theorems is in
+{doc/armspec.pdf}, which {make doc} generates.
+
+\SEEALSO
+arm_active, ARM_COMPUTE, arm_spec.
+
+\ENDDOC

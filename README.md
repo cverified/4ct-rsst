@@ -48,6 +48,8 @@ address.  It runs the program and returns a theorem that a run from the given
 initial state halts with the reported values in these registers, and in memory
 from `lo` on (first a count, then that many words).
 
+- `hol/Help/` has reference pages in the format of HOL Light.  Once
+  `arm_machine.ml` is loaded (in `hol/`), `help "ARM_COMPUTE";;` shows them.
 - The comment at the start of `hol/arm_rule.ml` describes the rule, the
   semantics and when the rule fails.
 - `make doc` writes `doc/armspec.pdf`: the rule and everything that is checked

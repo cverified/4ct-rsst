@@ -103,3 +103,11 @@ let ARM_COMPUTATION_F = prove
   BETA_TAC THEN REFL_TAC);;
 
 arm_activate machine_thms;;
+
+(* help "ARM_COMPUTE" etc.: the files in Help/ next to this one              *)
+
+let () =
+  let dir = Filename.concat (Sys.getcwd ()) "Help" in
+  if Sys.file_exists (Filename.concat dir "ARM_COMPUTE.hlp") &&
+     not (mem dir (!help_path))
+  then help_path := !help_path @ [dir];;
