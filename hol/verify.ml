@@ -43,7 +43,7 @@ let WP_MONO = prove
 let ITER_WP = prove
  (`!J meas (q:E->bool) (f:V->(V+E)option).
      (!v. J v ==> WP (SUMP (\w. J w /\ meas w < meas v) q) (f v))
-     ==> !v. J v ==> WP q (ITER f v)`,
+     ==> !v. J v ==> WP q (RERUN f v)`,
   REPEAT GEN_TAC THEN DISCH_TAC THEN REWRITE_TAC[WP_CASES] THEN
   MATCH_MP_TAC ITER_RULE THEN EXISTS_TAC `meas:V->num` THEN
   GEN_TAC THEN DISCH_THEN(ANTE_RES_THEN MP_TAC) THEN
@@ -258,7 +258,7 @@ let FILL_WP = prove
      (!A'. body (A',n) = SOME (INR A'))
      ==> WP (\A'. (!i. i < n ==> A' (B + i) = g i) /\
                   (!i. i < B \/ B + n <= i ==> A' i = A i))
-            (ITER body (A,0))`,
+            (RERUN body (A,0))`,
   REPEAT STRIP_TAC THEN
   MP_TAC(ISPECL
    [`\(A':num->num,k). k <= n /\ (!i. i < k ==> A' (B + i) = g i) /\

@@ -150,7 +150,7 @@ let MARK_LOOP = prove
      ==> B + n <= 200000
      ==> !A0 xs. LENGTH xs = n /\ (!k. k < n ==> A0 (B + k) = EL k xs) /\
                 (!k. k < n ==> EL k xs <= 797161)
-                ==> ?A'. ITER f (A0,0) = SOME A' /\
+                ==> ?A'. RERUN f (A0,0) = SOME A' /\
                          !i. A' i = if ?x. MEM x xs /\ i = 200000 + x
                                     then WOR (A0 i) v else A0 i`,
   REPEAT GEN_TAC THEN DISCH_TAC THEN DISCH_TAC THEN REPEAT GEN_TAC THEN
@@ -662,7 +662,7 @@ let MARKER = new_definition
  `MARKER f B v n <=>
     !A0 xs. LENGTH xs = n /\ (!k. k < n ==> A0 (B + k) = EL k xs) /\
             (!k. k < n ==> EL k xs <= 797161)
-            ==> ?A'. ITER f (A0,0) = SOME A' /\
+            ==> ?A'. RERUN f (A0,0) = SOME A' /\
                      !i. A' i = if ?x. MEM x xs /\ i = 200000 + x
                                 then WOR (A0 i) v else A0 i`;;
 
@@ -699,7 +699,7 @@ let TWO_MARKS = prove
  (`!f g v w A0 A n p m L.
      MARKER f 102600 v n /\ MARKER g 102700 w p /\
      CODES_AT A0 A n p m L /\ ALL CODE_OK L /\ LENGTH L <= 64
-     ==> ?A1 A2. ITER f (A,0) = SOME A1 /\ ITER g (A1,0) = SOME A2 /\
+     ==> ?A1 A2. RERUN f (A,0) = SOME A1 /\ RERUN g (A1,0) = SOME A2 /\
                  !i. ~(102500 <= i /\ i < 102800)
                      ==> A2 i = MARKS (\e. &0 <= e) L w
                                   (MARKS (\e. ~(&0 <= e)) L v A0) i`,

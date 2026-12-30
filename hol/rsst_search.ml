@@ -617,7 +617,7 @@ let WAND_31 = prove
 
 let ITER_NEXT = prove
  (`!f:V->(V+E)option. !v q.
-     WP (SUMP (\w. WP q (ITER f w)) q) (f v) ==> WP q (ITER f v)`,
+     WP (SUMP (\w. WP q (RERUN f w)) q) (f v) ==> WP q (RERUN f v)`,
   REPEAT GEN_TAC THEN REWRITE_TAC[WP_CASES] THEN
   DISCH_THEN(X_CHOOSE_THEN `x:V+E` MP_TAC) THEN
   DISJ_CASES_THEN2 (X_CHOOSE_THEN `w:V` SUBST1_TAC)
