@@ -27,6 +27,12 @@
 (* memory A' and x0' in x0, and it changes no registers except regs.         *)
 (* Functions with a frame on the stack (at x10) and calls of functions that  *)
 (* were decompiled before are supported; adds/adcs, umulh, recursion are not.*)
+(*                                                                           *)
+(* With dc_pointers registers can hold byte addresses in the memory that     *)
+(* change in a loop (code written by hand).  The variable for such a         *)
+(* register is the index of the word that it points to, and a comparison of  *)
+(* two pointers is one of their indices, after a test that both are at most  *)
+(* size (NONE otherwise, like for a load outside the memory).                *)
 (* ========================================================================= *)
 
 needs "decomp_thms.ml";;
@@ -34,6 +40,7 @@ needs "decomp_thms.ml";;
 let dc_trace = ref false;;  (* print the instructions *)
 let dc_size = ref 12;;    (* joins with at most this many instructions to go
                              are copied instead of made into a function *)
+let dc_pointers = ref false;;   (* byte pointers in registers, see below *)
 
 (* ------------------------------------------------------------------------- *)
 (* Decoded instructions: the constructor and its arguments.                  *)
@@ -95,10 +102,20 @@ let dc_succs i (c,a) = match c with
 (* The analysis: liveness, constants (a numeral or b plus a numeral), loops. *)
 (* ------------------------------------------------------------------------- *)
 
-type dc_val = Bot | Cst of Num.num | Base of Num.num | Top;;
+(* Ptr: b plus an unknown multiple of 8, Off: an unknown multiple of 8       *)
+
+type dc_val = Bot | Cst of Num.num | Base of Num.num | Ptr | Off | Top;;
+
+let dc_mult8 n = Num.eq_num (Num.mod_num n (Num.num_of_int 8)) num_0;;
+
+let dc_isptr = function
+    Ptr -> true | Base n -> !dc_pointers && dc_mult8 n | _ -> false
+and dc_isoff = function
+    Off -> true | Cst n -> !dc_pointers && dc_mult8 n | _ -> false;;
 
 let dc_meet x y =
-  if x = Bot then y else if y = Bot || x = y then x else Top;;
+  if x = Bot then y else if y = Bot || x = y then x else
+  if dc_isptr x && dc_isptr y then Ptr else Top;;
 
 (* the frame of a function is at a fixed place: the slots of the frame are   *)
 (* numbered from 32 on, after the registers                                  *)
@@ -118,7 +135,8 @@ let dc_eval frame st (c,a) =
       Cst m,Cst n -> Cst (dc_mod (Num.add_num m n))
     | Base m,Cst n | Cst m,Base n -> Base (dc_mod (Num.add_num m n))
     | Bot,_ | _,Bot -> Bot
-    | _ -> Top in
+    | _ -> if dc_isptr x && dc_isoff y || dc_isoff x && dc_isptr y then Ptr
+           else if dc_isoff x && dc_isoff y then Off else Top in
   let pow n = Num.power_num (Num.num_of_int 2) (Num.num_of_int n) in
   let v = match c,a with
       "MoveWide",[opc;hw;imm;d] ->
@@ -136,7 +154,12 @@ let dc_eval frame st (c,a) =
            Base x when Num.ge_num x (dest_numeral imm) ->
              Base (Num.sub_num x (dest_numeral imm))
          | Bot -> Bot
+         | x when dc_isptr x && dc_mult8 (dest_numeral imm) -> Ptr
          | _ -> Top)
+    | "Bitfield",[wm;tm;r;_;_] when !dc_pointers && dc_int r <= 61 &&
+        Num.eq_num (dest_numeral wm) (Num.sub_num dc_two64
+          (pow (64 - dc_int r))) &&
+        Num.eq_num (dest_numeral tm) (Num.sub_num dc_two64 num_1) -> Off
     | "AddSubReg",[sub;_;m;n;_] when sub = `F` -> add (get n) (get m)
     | "LogicReg",[opc;m;n;_] when dc_int opc = 1 && dc_int n = 31 -> get m
     | _ -> Top in
@@ -464,6 +487,61 @@ let dc_addr sum i =      (* |- sum MOD 2^64 = (b + 8 * i) MOD 2^64 *)
   let th3 = MATCH_MP DC_MULT eq in
   MATCH_MP (MATCH_MP (MATCH_MP CONG_NUM th1) th2) th3;;
 
+(* pointers: the value with index i is WADD b (WMUL i 8)                     *)
+
+let PLACE_BASE = prove
+ (`!code size c b. ARM_PLACE code size c b ==> b < 18446744073709551616`,
+  REWRITE_TAC[arm_def "ARM_PLACE"] THEN REPEAT STRIP_TAC THEN
+  ASM_ARITH_TAC);;
+
+let PTR_NORM = prove
+ (`!t b i. t MOD 18446744073709551616 = (b + 8 * i) MOD 18446744073709551616
+           ==> t < 18446744073709551616 ==> t = WADD b (WMUL i 8)`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[WADD; WMUL] THEN
+  CONV_TAC MOD_DOWN_CONV THEN ONCE_REWRITE_TAC[ARITH_RULE `i * 8 = 8 * i`] THEN
+  ASM_MESON_TAC[MOD_LT]);;
+
+let PTR_CMP = prove
+ (`!code size c b. ARM_PLACE code size c b
+     ==> !x y i j. x = WADD b (WMUL i 8) /\ y = WADD b (WMUL j 8)
+         ==> i <= size /\ j <= size
+             ==> (x = y <=> i = j) /\ (y <= x <=> j <= i)`,
+  REWRITE_TAC[arm_def "ARM_PLACE"] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN STRIP_TAC THEN
+  SUBGOAL_THEN `x = b + 8 * i /\ y = b + 8 * j`
+   (fun th -> REWRITE_TAC[th] THEN ARITH_TAC) THEN
+  ASM_REWRITE_TAC[WADD; WMUL] THEN CONV_TAC MOD_DOWN_CONV THEN
+  REWRITE_TAC[ARITH_RULE `i * 8 = 8 * i`] THEN
+  CONJ_TAC THEN MATCH_MP_TAC MOD_LT THEN ASM_ARITH_TAC);;
+
+let dc_ptr i = vsubst [i,`i:num`] `WADD b (WMUL i 8)`;;
+
+let dc_ptr_index t = rand (rator (rand t));;
+
+(* |- t = WADD b (WMUL i 8), with the place for t = b                        *)
+
+let dc_toptr place t =
+  let i = dc_index [t,1] in
+  if t = dc_ptr i then REFL t else
+  let lt = if is_var t then MATCH_MP PLACE_BASE place
+           else prove(mk_binop `(<):num->num->bool` t (mk_numeral dc_two64),
+                      REWRITE_TAC[WORD_LT]) in
+  MP (MATCH_MP PTR_NORM (dc_addr t i)) lt;;
+
+(* |- l = l' where l' has the registers that ptr selects in this form        *)
+
+let rec dc_canon place ptr l =
+  match l with
+    [] -> REFL (dc_ltm [])
+  | (r,v)::t ->
+      let th = dc_canon place ptr t in
+      let e = mk_comb(`CONS:num#num->(num#num)list->(num#num)list`,
+                      mk_pair(dc_n r,v)) in
+      if ptr r then
+        MK_COMB(AP_TERM (rator e) (AP_TERM (rator (rand e))
+                                     (dc_toptr place v)),th)
+      else AP_TERM e th;;
+
 (* ------------------------------------------------------------------------- *)
 (* Tuples and sums: the values that go around a loop or out of it.           *)
 (* ------------------------------------------------------------------------- *)
@@ -662,6 +740,7 @@ let dc_fixed t = subset (frees t) [dc_x30; `b:num`; `c:num`];;
 type dc_ctx =
  {cname : string; fr : term; xt : term;
   fin : int -> (int * term) list -> term -> term option;
+  at : int -> dc_val array;          (* what is known at a place to stop *)
   joins : (int,thm) Hashtbl.t};;
 
 let dc_rules = map (fun th ->
@@ -745,9 +824,17 @@ let decompile name size prog k0 n args frame =
     | Base x -> Some (if Num.eq_num x num_0 then `b:num`
                       else list_mk_comb(dc_wadd,[`b:num`; mk_numeral x]))
     | _ -> None in
+  let isptr st r = st.(r) = Ptr in
   (* the registers at i with the values st: constants, or variables *)
   let entry st regs var =
-    map (fun r -> r,match cst st r with Some t -> t | None -> var r) regs in
+    map (fun r -> r,match cst st r with
+      Some t -> t
+    | None -> if isptr st r then dc_ptr (var r) else var r) regs in
+  (* the values l for the variables of the entry hl *)
+  let inst_vars l hl = mapfilter (fun (r,v) ->
+    let x = dc_reg r in
+    if v = x then assoc r l,x
+    else if v = dc_ptr x then dc_ptr_index (assoc r l),x else fail ()) hl in
   let has_const st r = cst st r <> None in
   let mem1 = MATCH_MP SIM_OP place and memb = MATCH_MP SIM_B place in
   let bcond = MATCH_MP SIM_BCOND place in
@@ -786,7 +873,16 @@ let decompile name size prog k0 n args frame =
     let l' = lhand (rand (rand (rator (rator (concl th))))) in
     if l' = dc_ltm l then th else
     MATCH_MP (MATCH_MP SIM_WEAKEN (dc_sub l' (dc_ltm l))) th in
-  let rec exec ctx first i l am z cf =
+  let rec exec ctx first i l0 am z cf =
+    let stops = not first && (ctx.fin i [] dc_A <> None ||
+      can (assoc i) loops || length preds.(i) > 1) in
+    let ceq = if stops && exists (fun (r,_) -> isptr (ctx.at i) r) l0
+              then dc_canon place (isptr (ctx.at i)) l0
+              else REFL (dc_ltm l0) in
+    let same = lhs (concl ceq) = rhs (concl ceq) in
+    let l = if same then l0 else dc_unl (rhs (concl ceq)) in
+    (if same then I else dc_on_l (K (SYM ceq))) (exec1 ctx first i l am z cf)
+  and exec1 ctx first i l am z cf =
     let stop = if first then None else ctx.fin i l am in
     match stop with
       Some e -> done_thm ctx i l am z cf e
@@ -923,17 +1019,38 @@ let decompile name size prog k0 n args frame =
     else
       let op = dc_op (itm i) l z cf in
       let av = snd (strip_comb (concl op)) in
+      (* a comparison of pointers: of the indices, if they are in range *)
+      let op,test = match el 6 av with
+          Comb(Comb(Const("=",_),x),y) when !dc_pointers && el 6 av <> z &&
+              type_of x = `:num` && mem `b:num` (frees x) &&
+              mem `b:num` (frees y) ->
+            let cmp = MATCH_MP (MATCH_MP PTR_CMP place)
+              (CONJ (dc_toptr place x) (dc_toptr place y)) in
+            let test = lhand (concl cmp) in
+            let zth,cth = CONJ_PAIR (UNDISCH cmp) in
+            CONV_RULE (RAND_CONV (K cth) THENC
+                       RATOR_CONV (RAND_CONV (K zth))) op,Some test
+        | _ -> op,None in
+      let av = snd (strip_comb (concl op)) in
       let d = dc_int (el 4 av) and x = el 5 av in
       let z' = el 6 av and cf' = el 7 av in
-      let v = if d = 31 || dc_cheap x then x
-              else variant avoid (dc_reg d) in
+      let new_ = variant avoid (dc_reg d) in
+      (* the value in the list, and the variable in it with what it is *)
+      let v,w,y =
+        if d = 31 || dc_cheap x then x,x,x else
+        match x with
+          Comb(Comb(Const("WMUL",_),y),n) when !dc_pointers && is_numeral n
+            -> list_mk_comb(dc_wmul,[new_; n]),new_,y
+        | _ -> new_,new_,x in
       let th = MATCH_MP (MATCH_MP (MATCH_MP mem1 (ith i)) op) (next i) in
       let th = MATCH_MP th (dc_frame d ctx.fr) in
       let eq = dc_setr d v l in
-      let rest = dc_bind v x (exec ctx false (i + 1)
+      let rest = dc_bind w y (exec ctx false (i + 1)
                    (dc_unl (rand (concl eq))) am z' cf') in
-      let eq = if is_var v then INST [x,v] eq else eq in
-      MATCH_MP th (dc_on_l (K (SYM eq)) rest)
+      let eq = if is_var w then INST [y,w] eq else eq in
+      let th = MATCH_MP th (dc_on_l (K (SYM eq)) rest) in
+      (match test with
+         Some t -> MATCH_MP SIM_TEST (DISCH t th) | None -> th)
   and call_join ctx i l am z cf =
     let st = entry consts.(i) live.(i) dc_reg in
     let jth = try Hashtbl.find ctx.joins i with Not_found ->
@@ -949,9 +1066,7 @@ let decompile name size prog k0 n args frame =
       slots := sl;
       let th = GENL [zv; cv] (dc_on_w (K (SYM d)) th) in
       Hashtbl.add ctx.joins i th; th in
-    let th = INST ((am,dc_A) ::
-      mapfilter (fun (r,v) -> if is_var v && v = dc_reg r
-                              then assoc r l,v else fail ()) st) jth in
+    let th = INST ((am,dc_A) :: inst_vars l st) jth in
     weaken l (SPECL [z; cf] th)
   and call_loop ctx i l am z cf =
     let lp = assoc i loops in
@@ -980,7 +1095,11 @@ let decompile name size prog k0 n args frame =
     let lth = try Hashtbl.find loop_thms i with Not_found ->
       let fin j l am =
         let am' = if writes then [am] else [] in
-        let val_ r = try assoc r l with Failure _ -> dc_reg r in
+        let st = if j = i then consts.(i)
+                 else try assoc j lp.lexits with Failure _ -> consts.(j) in
+        let val_ r = try let v = assoc r l in
+                         if isptr st r then dc_ptr_index v else v
+                     with Failure _ -> dc_reg r in
         if j = i then
           Some (dc_inl (dc_tuple (am' @ map val_ vregs)) ety)
         else match
@@ -993,7 +1112,10 @@ let decompile name size prog k0 n args frame =
       let sl = !slots in
       slots := filter (dc_fixed o snd) sl;
       let ctx' = {cname = name; fr = fr'; xt = dc_sumcase [h; y];
-                  fin = fin; joins = Hashtbl.create 5} in
+                  fin = fin; joins = Hashtbl.create 5;
+                  at = (fun j -> if j = i then consts.(i) else
+                          try assoc j lp.lexits
+                          with Failure _ -> consts.(j))} in
       let zv = `z:bool` and cv = `cf:bool` in
       let th = step ctx' i hl dc_A zv cv in
       slots := sl;
@@ -1026,9 +1148,7 @@ let decompile name size prog k0 n args frame =
         (RATOR_CONV (RATOR_CONV (RAND_CONV (K hd_eq) THENC
            RATOR_CONV (RAND_CONV (RATOR_CONV (K (SYM loopd))))))))) th in
       Hashtbl.add loop_thms i th; th in
-    let inst_ = (am,dc_A) ::
-      mapfilter (fun (r,v) -> if is_var v && v = dc_reg r
-                              then assoc r l,v else fail ()) hl in
+    let inst_ = (am,dc_A) :: inst_vars l hl in
     after ctx i l am z cf (kn i) (SPECL [z; cf] (INST inst_ lth)) fr' writes
       (map (fun (e,(_,vars,_)) -> e,vars) exits)
   (* a call: jump to the function, which returns to the next instruction *)
@@ -1128,7 +1248,8 @@ let decompile name size prog k0 n args frame =
               dc_A))) in
   let ds = defs (0--(n-1)) in
   let ctx = {cname = name; fr = mk_list(map dc_n ds,`:num`); xt = xt;
-             fin = (fun _ _ _ -> None); joins = Hashtbl.create 5} in
+             fin = (fun _ _ _ -> None); at = (fun j -> consts.(j));
+             joins = Hashtbl.create 5} in
   if can (assoc 0) loops then failwith "decompile: loop at the entry";
   let th = exec ctx true 0 l0 dc_A `z:bool` `cf:bool` in
   let w = dc_w th in
