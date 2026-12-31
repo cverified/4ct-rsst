@@ -41,7 +41,16 @@ experiment with running the computations as machine code.
   linker that make the executable.
 
 The compiler from C to machine code (`tools/cc.py`) need not be trusted: the
-proofs are about its output.
+proofs are about its output.  The inner loop of the reducibility program is
+written by hand in assembly (`machine/aarch64/check.s`), and verified in the
+same way.
+
+## The runs
+
+The reducibility program checks the 633 configurations in about 40 seconds,
+and the discharging program its case distinction in about 11 seconds, on the
+AArch64 machine where this was made: less than a minute together.  Checking
+the proofs takes much longer, see below.
 
 ## The interface of the rule
 

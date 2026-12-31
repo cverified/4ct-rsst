@@ -1105,20 +1105,42 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   the logic against GOOD), no recursion, no parity filter, no bit array
   `real`; the signed matchings are made once per ring size by scanning
   the words w < 3^r (the configurations are sorted by ring size) and
-  the surviving ones are kept as records.  The algorithm is that of
-  reduce.c otherwise.  658 instructions, 32065536 words of memory,
-  49355 words of data; 67 s with gcc -O2, 69 s from cc.py.
+  the surviving ones are kept as records (depth + 16*on, code, choices).
+- The algorithm is that of sweep.c (the user wanted the two runs
+  together below a minute, and the hot loop by hand): a table around
+  a[1048576], indexed by signed codes, with 0 for a dead colouring and
+  otherwise bit 63 and two numbers of marks from surviving matchings:
+  those with on = 1 and this sign (low half), those with on = 0 (high
+  half).  matchings and count run once per ring size; the table (at
+  8000000) and the list of records (at 2000000) after a first reduce for
+  the ring are saved and copied back for each configuration.
+- The inner loop, check(e), is written by hand in the subset:
+  machine/aarch64/check.s, 40 instructions (cc.py --asm); the C version
+  stays in verified.c.  786 instructions in all, 35065536 words of
+  memory, 49355 words of data.  User time: 39.3 s, with check from
+  cc.py 41.8 s (the previous program, as reduce.c, with rounds: 69 s).
 - tools/mkverified.py makes port/reduceverified.c and the certificate
   build/m/verified.edges (the numbering of the edges); `make
   build/m/verified` makes these and the build/m/verified.hol that the
   HOL files read.  Data per configuration: r, m, m rows, m', m' rows; 0
   at the end; four bytes per row (k: another colour than edge k, 64 + k:
   the same colour, 127: nothing).
-- hol/program.ml decompiles the program; hol/stillreal.ml proves what
-  stillreal does; hol/codes.ml has the mathematics (signed matchings,
-  indices of colourings, records); hol/verify.ml the other functions
-  (WP q r: r does not fail and its result satisfies q), up to MAIN: if
-  main returns 0 then CHECKED for every configuration in the data.
+- hol/program.ml decompiles the program; hol/wp.ml has WP q r (r does
+  not fail and its result satisfies q) and the tactics (RUN_TAC);
+  hol/codes.ml the mathematics (signed matchings, indices of
+  colourings, records); hol/check.ml proves check.s and codes;
+  hol/sweep.ml add, count, kill, sweep and reduce; hol/verify.ml the
+  other functions, up to MAIN: if main returns 0 then CHECKED for every
+  configuration in the data.
+- The invariant (STATE P A L on n in sweep.ml): P is a set of signed
+  codes, each with all marks that it needs from records whose codes are
+  all in P.  Then the words of P never become 0 and no such record is
+  removed.  P is PSET r K for a consistent set K, and what is proved for
+  the saved table holds for all K at once (READY in verify.ml).
+- Byte pointers that change in a loop (dc_pointers in hol/decomp.ml) are
+  for code written by hand; they are only on for check.
+- Pitfall: REWRITE_TAC[UPD] also unfolds the memory inside other
+  predicates (STATE P (UPD ...)): split the conjuncts first.
 - hol/tables.ml: the tables are right (SOUND: colourings of table 1 are
   tri-colourings; COMPLETE: every tri-colouring modulo the contract is in
   table 2 up to a permutation of the colours), CHECKED_REDUCED, and
