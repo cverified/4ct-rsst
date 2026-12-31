@@ -10,7 +10,7 @@
 (* and that a minor of a planar graph is planar, so ADJACENCY_GRAPH_MINOR    *)
 (* was ADJACENCY_GRAPH_PLANAR.                                               *)
 (*                                                                           *)
-(* The original is in https://github.com/jrh13/hol-light, under the same name. *)
+(* The original is in https://github.com/jrh13/hol-light (same file names).  *)
 (* ========================================================================= *)
 
 needs "plane_graph.ml";;
