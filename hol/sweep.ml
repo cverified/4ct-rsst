@@ -285,7 +285,7 @@ let ADD_BODY = prove
      ==> add_44_body n on (B,j) =
          SOME (INL (UPD B (SLOT (POS on c))
                       (WADD (B (SLOT (POS on c))) (UNIT on)),j + 1))`,
-  REPEAT STRIP_TAC THEN REWRITE_TAC[sdef add_defs "add_44_body"] THEN
+  REPEAT STRIP_TAC THEN REWRITE_TAC[sdef addup_defs "addup_44_body"] THEN
   CONV_ASM W_CONV THEN CONV_ASM (fun ths -> ONCE_DEPTH_CONV(decide ths)) THEN
   ASM_REWRITE_TAC[] THEN CONV_TAC(ONCE_DEPTH_CONV let_CONV) THEN
   MP_TAC(SPECL [`on:num`; `c:int`] POS_OK) THEN ASM_REWRITE_TAC[] THEN
@@ -313,10 +313,10 @@ let ADD_WP = prove
      ==> WP (\(B,v). QUIET 0 35065490 A B /\
               !z. P z ==> B (SLOT z) = W63 (h z + MK T on L z (LENGTH L))
                                            (l z + MK F on L z (LENGTH L)))
-            (add A e x30)`,
+            (addup A e x30)`,
   REPEAT STRIP_TAC THEN
   FIRST_ASSUM(STRIP_ASSUME_TAC o MATCH_MP REC_FACTS) THEN
-  REWRITE_TAC[sdef add_defs "add"] THEN
+  REWRITE_TAC[sdef addup_defs "addup"] THEN
   CONV_TAC(ONCE_DEPTH_CONV let_CONV) THEN
   ABBREV_TAC `A1 = UPD A 35065489 x30` THEN
   SUBGOAL_THEN `(A1:num->num) 35065489 = x30 /\ A1 e = A e /\
@@ -337,7 +337,7 @@ let ADD_WP = prove
   FIRST_ASSUM(MP_TAC o MATCH_MP CODES_WP) THEN DISCH_THEN WP_USE_TAC THEN
   MAP_EVERY X_GEN_TAC [`B:num->num`; `n:num`] THEN
   REWRITE_TAC[CODES_AT] THEN STRIP_TAC THEN
-  REWRITE_TAC[WP_OBIND; sdef add_defs "add_44"] THEN
+  REWRITE_TAC[WP_OBIND; sdef addup_defs "addup_44"] THEN
   MP_TAC(ISPECL
    [`\(C,j). j <= n /\ QUIET 0 35065475 A1 C /\
        (!k. k < n ==> (C:num->num) (102500 + k) = IW (EL k L)) /\
@@ -380,7 +380,7 @@ let ADD_WP = prove
   MAP_EVERY X_GEN_TAC [`C:num->num`; `j:num`] THEN STRIP_TAC THEN
   ASM_CASES_TAC `j:num = n` THENL
    [FIRST_X_ASSUM SUBST_ALL_TAC THEN
-    REWRITE_TAC[sdef add_defs "add_44_body"; LT_REFL; WP; SUMP] THEN
+    REWRITE_TAC[sdef addup_defs "addup_44_body"; LT_REFL; WP; SUMP] THEN
     BETAS_TAC THEN ASM_REWRITE_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN `j < n:num` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
   MP_TAC(SPECL [`C:num->num`; `L:int list`; `j:num`] SCRATCHED_CODE) THEN

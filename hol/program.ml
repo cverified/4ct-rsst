@@ -35,8 +35,8 @@ let copy_sim,copy_defs =
 let codes_sim,codes_defs =
   vf_decompile "codes" 186 31 [0] None;;
 
-let add_sim,add_defs =
-  vf_decompile "add" 217 50 [0] (Some `280524024`);;
+let addup_sim,addup_defs =
+  vf_decompile "addup" 217 50 [0] (Some `280524024`);;
 
 let count_sim,count_defs =
   vf_decompile "count" 267 69 [0;2] (Some `280524136`);;
