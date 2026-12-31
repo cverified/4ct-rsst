@@ -3,7 +3,10 @@ build/
 *.log
 *.aux
 *.dvi
-4ct-cake/
+# from others, without a licence: not in the repo
+4ct-cake/standalone-sml/
+4ct-cake/standalone-sml-prototype.zip
+rsst/papers/
 hol/temp.ml
 doc/armspec.tex
 doc/armspec.pdf
