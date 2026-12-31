@@ -1139,6 +1139,9 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   the saved table holds for all K at once (READY in verify.ml).
 - Byte pointers that change in a loop (dc_pointers in hol/decomp.ml) are
   for code written by hand; they are only on for check.
+- Pitfall: the decompiler makes constants with the names it is given, and
+  these can be variables in files that are loaded later: `add` (now addup)
+  broke Multivariate/topology.ml.  tools/clash.py does not see this.
 - Pitfall: REWRITE_TAC[UPD] also unfolds the memory inside other
   predicates (STATE P (UPD ...)): split the conjuncts first.
 - hol/tables.ml: the tables are right (SOUND: colourings of table 1 are
@@ -1152,9 +1155,9 @@ hypotheses, no CHEAT_TAC or mk_thm in the files it uses.
   the run, RSST_3_2.
 - The argument is one-sided: the set K of critical colourings stays live
   in the program; the program is not proved to find the critical set.
-- Loading rsst_main.ml in a fresh session takes 24 minutes (at nice 19, on a
-  shared machine; it passed on 2026-12-29), of which the two runs take 69 s
-  and 11 s; build/m/verified.hol and .edges and build/m/cartwheel.hol and
+- Loading rsst_main.ml in a fresh session takes 23 minutes (at nice 19, on a
+  shared machine; it passed on 2026-12-31), of which the two runs take about
+  39 s and 11 s; build/m/verified.hol and .edges and build/m/cartwheel.hol and
   .slots must be there (make builds them).  `prove`
   refuses hypotheses: prove_arm in rsst_main.ml allows ARM_COMPUTATION.
 - A proof counts only when a fresh session with the real `prove` has
@@ -1306,8 +1309,8 @@ the definitions are copied literally from there, with credit.
   edges of u than to the other stars are the region of u (NEARER).  So the
   hard direction of planar_graph.ml (a drawing gives Euler's formula, 42000
   lines) is not needed.
-- It needs Multivariate up to paths.ml, 13 minutes of loading (39 minutes for
-  everything; a fresh load passed on 2026-12-30).  That defines ITER, so the
+- It needs Multivariate up to paths.ml, 15 minutes of loading (40 minutes for
+  everything; a fresh load passed on 2026-12-31).  That defines ITER, so the
   constant for loops of the decompiler is now RERUN.
 - Pitfall: codes.ml leaves int before real in the overloading, and then
   Library/card.ml fails; plane_graph.ml restores the order.
