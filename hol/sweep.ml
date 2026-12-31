@@ -282,7 +282,7 @@ let POS_WORD = prove
 let ADD_BODY = prove
  (`!B c on n j.
      j < n /\ n <= 64 /\ CODE_OK c /\ (B:num->num) (j + 102500) = IW c
-     ==> add_44_body n on (B,j) =
+     ==> addup_44_body n on (B,j) =
          SOME (INL (UPD B (SLOT (POS on c))
                       (WADD (B (SLOT (POS on c))) (UNIT on)),j + 1))`,
   REPEAT STRIP_TAC THEN REWRITE_TAC[sdef addup_defs "addup_44_body"] THEN
@@ -347,7 +347,7 @@ let ADD_WP = prove
     `\C. QUIET 0 35065475 A1 C /\
        !z. P z ==> C (SLOT z) = W63 (h z + MK T on L z n)
                                     (l z + MK F on L z n)`;
-    `add_44_body n on`] ITER_WP) THEN
+    `addup_44_body n on`] ITER_WP) THEN
   ANTS_TAC THENL
    [ALL_TAC;
     DISCH_THEN(MP_TAC o SPEC `B:num->num,0`) THEN BETAS_TAC THEN ANTS_TAC THENL
