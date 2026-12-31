@@ -5,6 +5,8 @@
 (* Autoformalization/planar_graph.ml in https://github.com/CakeML/candle     *)
 (* (version of 2026-11-05), copied unchanged, 1300 of its 95000 lines.  The  *)
 (* license of HOL Light applies.  Its theorems about planarity are not used. *)
+(*                                                                           *)
+(* The original is in https://github.com/jrh13/hol-light, under the same name. *)
 (* ========================================================================= *)
 
 (* the order of a new session: codes.ml leaves int before real *)

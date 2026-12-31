@@ -3,7 +3,7 @@ All rights reserved.
 
 This licence does not cover the files in rsst/ (by N. Robertson, D.P. Sanders,
 P.D. Seymour and R. Thomas, with their own notice), nor hol/plane_graph.ml and
-hol/plane_map.ml (from Candle, see hol/LICENSE-HOL-Light).
+hol/plane_map.ml (from HOL Light, see hol/LICENSE-HOL-Light).
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are

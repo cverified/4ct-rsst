@@ -9,6 +9,8 @@
 (* applies.  Left out is what is about planarity: the drawing of the grid,   *)
 (* and that a minor of a planar graph is planar, so ADJACENCY_GRAPH_MINOR    *)
 (* was ADJACENCY_GRAPH_PLANAR.                                               *)
+(*                                                                           *)
+(* The original is in https://github.com/jrh13/hol-light, under the same name. *)
 (* ========================================================================= *)
 
 needs "plane_graph.ml";;

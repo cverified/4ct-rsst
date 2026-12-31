@@ -23,6 +23,11 @@ of regions in the plane, and for finite graphs drawn in the plane with arcs:
                ==> ?c. (!v. v IN V ==> c v < 4) /\
                        (!u v. {u,v} IN E ==> ~(c u = c v))
 
+HOL Light already has a proof of the last two without any hypothesis, in its
+directory `4CT/`: a port of Georges Gonthier's proof, with all computations
+done by ordinary inferences.  The proof here follows RSST instead, and is an
+experiment with running the computations as machine code.
+
 ## What has to be trusted
 
 - HOL Light, with its three axioms.
@@ -102,13 +107,15 @@ Experiments, not needed for the proof:
   [arXiv:1401.6485](https://arxiv.org/abs/1401.6485).  The paper is: The
   Four-Colour Theorem, J. Combin. Theory Ser. B 70 (1997) 2-44.  Their files
   have their own notice: use for scholarly research.
-- `hol/plane_graph.ml` and `hol/plane_map.ml` are taken from
+- `hol/plane_graph.ml` and `hol/plane_map.ml` are taken from the
+  [HOL Light](https://github.com/jrh13/hol-light) distribution (`4CT/` and
+  `Autoformalization/planar_graph.ml`), by way of its copy in
   [Candle](https://github.com/CakeML/candle), under the licence of HOL Light
   (`hol/LICENSE-HOL-Light`).  The statements of the topological versions are
-  from there too, and go back to Georges Gonthier's formalization in Coq.
+  from there too.
 - The rest was written by Claude (Anthropic), directed by Freek Wiedijk.
 
 ## Licence
 
 Our own work is under the licence in `LICENSE` (BSD, two clauses).  The files
-in `rsst/` and the two files from Candle keep their own terms, see above.
+in `rsst/` and the two files from HOL Light keep their own terms, see above.

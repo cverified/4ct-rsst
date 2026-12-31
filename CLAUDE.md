@@ -1268,7 +1268,9 @@ hol/rsst_map.ml (load this for everything): FOUR_COLOR_MAP (|- !M. plane_map M
 ==> map_colorable 4 M, Gonthier's statement) and FOUR_COLOR_PLANAR_GRAPH (a
 finite graph drawn in the plane with arcs), both with only ARM_COMPUTATION.
 The user wants the statements exactly as in the 4CT directory of Candle (a
-formalization after Gonthier, in /usr/local/git/candle/4CT, no hypotheses);
+formalization after Gonthier, in /usr/local/git/candle/4CT, no hypotheses;
+originally from the HOL Light distribution, announced by John Harrison on
+2026-10-20: credit that);
 the definitions are copied literally from there, with credit.
 - hol/plane_graph.ml: the 1300 lines needed of the 95000 of
   Autoformalization/planar_graph.ml (graphs, minors, planar_graph).
