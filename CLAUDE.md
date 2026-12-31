@@ -279,8 +279,10 @@ values (1899 lines), and all four on 12 mutated inputs.
 - 4ct-cake/ is a separate experiment (a benchmark, with its own CLAUDE.md).
   It is in the repo since 2026-12-31, except standalone-sml/ and the zip:
   those are from someone else, without a licence.
-- The repo on GitHub: account cverified.  The sandbox has no access: commit
-  here, the user pushes.
+- The repo is public since 2026-12-31: https://github.com/cverified/4ct-rsst.
+  The user wants every commit to be pushed right away.  From the sandbox this
+  goes with a deploy key for only this repo, in ~/.config/4ct-rsst-deploy/
+  (never commit that).
 
 - Commit before and after each interaction with the user.
 
@@ -1062,7 +1064,7 @@ possible in HOL Light, with the computations run as ARM code by the
 rule, so without meaningful assumptions besides the rule; that the rule
 could be proved conservative (as in Candle) stays an idea for later;
 after that maybe the topological version, as Gonthier did.  The repo is
-to become public.
+public now.
 Decided by the user (2026-12-29, my recommendation): no hypermaps (they
 are Gonthier's; the user wants to follow RSST).  Plane graphs are
 triangulations as finite graphs with the neighbours of each vertex in
