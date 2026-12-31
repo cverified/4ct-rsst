@@ -87,6 +87,9 @@ Experiments, not needed for the proof:
   function.
 - `intro/`: an introduction to the subset of ARM assembly, with a chart.
 - `tame/`: the tame graph enumeration of Flyspeck as a benchmark.
+- `4ct-cake/`: how fast Poly/ML, MLton, CakeML and OCaml run a reducibility
+  check exported from HOL4.  The exported program itself is not included, as
+  it is not ours, so this cannot be built from the repo alone.
 - `compare/`: a comparison with Josef Urban's `hl-native-reflection`.
 
 `CLAUDE.md` has the working notes: decisions, measurements and pitfalls.
@@ -104,3 +107,8 @@ Experiments, not needed for the proof:
   (`hol/LICENSE-HOL-Light`).  The statements of the topological versions are
   from there too, and go back to Georges Gonthier's formalization in Coq.
 - The rest was written by Claude (Anthropic), directed by Freek Wiedijk.
+
+## Licence
+
+Our own work is under the licence in `LICENSE` (BSD, two clauses).  The files
+in `rsst/` and the two files from Candle keep their own terms, see above.

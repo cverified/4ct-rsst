@@ -6,7 +6,9 @@ standalone-sml/ compare in Poly/ML, CakeML and OCaml.
 - standalone-sml/ (and the zip, its contents) is as received: CV equations
   exported from a HOL4 run (Gonthier-style ctree reducibility check), with
   only three configurations (cf001-cf003), plus the CV runtime (`cv` =
-  `Num of IntInf.int | Pair of cv * cv`).  Do not change it.
+  `Num of IntInf.int | Pair of cv * cv`).  Do not change it.  It is not in
+  the repo (it is not ours and has no licence), and without it the benchmark
+  cannot be built.
 - `cake` is the CakeML compiler (aarch64), copied here by the user; it and
   `basis_ffi.c` are not in git.
 

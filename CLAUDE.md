@@ -102,8 +102,9 @@ are left, remove REMARKS.md.
   two variants may diverge.
 - First a straight port, then see whether it can be made
   faster (e.g., by packing `live`).
-- The PDFs and unavoidable.conf are in git (they won't
-  change).
+- unavoidable.conf is in git (it won't change).  The PDFs in
+  rsst/papers/ were, but were taken out of the whole history
+  (2026-12-31) because of copyright; they are only on disk.
 
 # Sources (in rsst/)
 
@@ -275,8 +276,11 @@ values (1899 lines), and all four on 12 mutated inputs.
 
 # Workflow
 
-- Ignore the subdirectory 4ct-cake/ (a different experiment of the
-  user): it is in .gitignore, do not look at it or touch it.
+- 4ct-cake/ is a separate experiment (a benchmark, with its own CLAUDE.md).
+  It is in the repo since 2026-12-31, except standalone-sml/ and the zip:
+  those are from someone else, without a licence.
+- The repo on GitHub: account cverified.  The sandbox has no access: commit
+  here, the user pushes.
 
 - Commit before and after each interaction with the user.
 
@@ -542,7 +546,7 @@ builtin carry(x, y, z), x - y as x + ~y + 1, division by
 k < 2^32 in two 32-bit steps per limb); the user asked for a
 C version with compiler extensions for the carry and the
 upper word of a product, and instructions for them (adc/adcs,
-umulh).  First version (commit adc8b7d) without carry: the
+umulh).  First version (commit 8010927) without carry: the
 branch-free formulas ((x & y) | ((x | y) & ~s)) >> 63.
 mpmul (both programs) negates inline instead of calling
 mpneg: a leaf without frame (most calls are in the scan at
@@ -1058,8 +1062,7 @@ possible in HOL Light, with the computations run as ARM code by the
 rule, so without meaningful assumptions besides the rule; that the rule
 could be proved conservative (as in Candle) stays an idea for later;
 after that maybe the topological version, as Gonthier did.  The repo is
-to become public, but not yet (rsst/papers/ has copyrighted papers, also
-in the git history).
+to become public.
 Decided by the user (2026-12-29, my recommendation): no hypermaps (they
 are Gonthier's; the user wants to follow RSST).  Plane graphs are
 triangulations as finite graphs with the neighbours of each vertex in
