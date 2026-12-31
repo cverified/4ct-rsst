@@ -1,4 +1,4 @@
-static unsigned a[32000000] = {
+static unsigned a[35000000] = {
 6, 21, 2139031816, 2139031302, 2139032582, 2139033101, 2139033355, 2139032330,
 2139032583, 2139033608, 2139033609, 2139034378, 2139034379, 2139062031,
 2139033869, 2139033870, 2139034639, 2139062036, 2139034129, 2139062034,
@@ -7945,92 +7945,139 @@ static unsigned a[32000000] = {
 2139062066, 2139062143, 0
 };
 
-unsigned stillreal(unsigned col, unsigned depth, unsigned on)
+unsigned check(unsigned e)
 {
-  unsigned i, j, mark, twopower, b, c, nt, nu;
-  nt = 0;
-  nu = 0;
-  if (col > 2147483647) {
-    if (a[200000 - col] == 0)
-      return 0;
-    a[102600 + nt] = 0 - col;
-    nt++;
-  } else {
-    if (a[200000 + col] == 0)
-      return 0;
-    a[102700 + nu] = col;
-    nu++;
-  }
-  a[102500] = col;
-  twopower = 1;
-  mark = 1;
+  unsigned i, j, n, b, c, depth;
+  b = a[e + 1];
+  if (a[1048576 + b] == 0)
+    return 0;
+  depth = a[e] & 15;
+  a[102500] = b;
+  n = 1;
   for (i = 2; i <= depth; i++) {
-    c = a[102400 + i];
-    for (j = 0; j < twopower; j++) {
+    c = a[e + i];
+    for (j = 0; j < n; j++) {
       b = a[102500 + j] - c;
-      if (b > 2147483647) {
-        if (a[200000 - b] == 0)
-          return 0;
-        a[102600 + nt] = 0 - b;
-        nt++;
-      } else {
-        if (a[200000 + b] == 0)
-          return 0;
-        a[102700 + nu] = b;
-        nu++;
-      }
-      a[102500 + mark] = b;
-      mark++;
+      if (a[1048576 + b] == 0)
+        return 0;
+      a[102500 + n + j] = b;
     }
-    twopower <<= 1;
-  }
-  if (on != 0) {
-    for (i = 0; i < nt; i++)
-      a[200000 + a[102600 + i]] |= 8;
-    for (i = 0; i < nu; i++)
-      a[200000 + a[102700 + i]] |= 4;
-  } else {
-    for (i = 0; i < nt; i++)
-      a[200000 + a[102600 + i]] |= 2;
-    for (i = 0; i < nu; i++)
-      a[200000 + a[102700 + i]] |= 2;
+    n = 2 * n;
   }
   return 1;
 }
 
-unsigned filter(unsigned n)
+unsigned codes(unsigned e)
 {
-  unsigned i, m, e, d, h, k;
+  unsigned i, j, n, c, depth;
+  depth = a[e] & 15;
+  a[102500] = a[e + 1];
+  n = 1;
+  for (i = 2; i <= depth; i++) {
+    c = a[e + i];
+    for (j = 0; j < n; j++)
+      a[102500 + n + j] = a[102500 + j] - c;
+    n = 2 * n;
+  }
+  return n;
+}
+
+unsigned add(unsigned e)
+{
+  unsigned n, j, b, on;
+  on = a[e] >> 4;
+  n = codes(e);
+  for (j = 0; j < n; j++) {
+    b = a[102500 + j];
+    if (on != 0)
+      a[1048576 + b] = a[1048576 + b] + 1;
+    else {
+      if (b > 2147483647)
+        b = 0 - b;
+      a[1048576 + b] = a[1048576 + b] + 4294967296;
+    }
+  }
+  return 0;
+}
+
+unsigned kill(unsigned e)
+{
+  unsigned n, j, b, w, unit, on;
+  on = a[e] >> 4;
+  n = codes(e);
+  unit = 1;
+  if (on == 0)
+    unit = 4294967296;
+  for (j = 0; j < n; j++) {
+    b = a[102500 + j];
+    if (on == 0)
+      if (b > 2147483647)
+        b = 0 - b;
+    w = a[1048576 + b];
+    if (w != 0) {
+      w = w - unit;
+      if ((w & (unit * 2147483647)) == 0) {
+        a[1048576 - b] = 0;
+        w = 0;
+      }
+      a[1048576 + b] = w;
+    }
+  }
+  return 0;
+}
+
+unsigned count(unsigned cnt, unsigned ncodes)
+{
+  unsigned i;
+  for (i = 0; i < ncodes; i++) {
+    a[1048576 + i] = 9223372036854775808;
+    a[1048576 - i] = 9223372036854775808;
+  }
+  a[1048576] = 9223372041149743104;
+  for (i = 0; i < cnt; i++)
+    add(a[5000000 + i]);
+  for (i = 0; i < ncodes; i++)
+    if ((a[1048576 + i] & 2147483647) == 0 ||
+        (a[1048576 + i] & 9223372032559808512) == 0 ||
+        (a[1048576 - i] & 2147483647) == 0) {
+      a[1048576 + i] = 0;
+      a[1048576 - i] = 0;
+    }
+  return 0;
+}
+
+unsigned sweep(unsigned n)
+{
+  unsigned i, m, e;
   m = 0;
   for (i = 0; i < n; i++) {
-    e = a[4000000 + i];
-    d = a[e];
-    k = d & 15;
-    for (h = 2; h <= k; h++)
-      a[102400 + h] = a[e + h];
-    if (stillreal(a[e + 1], k, d >> 4) != 0) {
-      a[4000000 + m] = e;
+    e = a[5000000 + i];
+    if (check(e) != 0) {
+      a[5000000 + m] = e;
       m++;
-    }
+    } else
+      kill(e);
   }
   return m;
 }
 
-unsigned update(unsigned ncodes)
+unsigned reduce(unsigned n)
 {
-  unsigned i, n;
-  if (a[200000] > 1)
-    a[200000] = 15;
-  n = 0;
-  for (i = 0; i < ncodes; i++) {
-    if (a[200000 + i] != 15)
-      a[200000 + i] = 0;
-    else {
-      n++;
-      a[200000 + i] = 1;
-    }
+  unsigned m;
+  m = sweep(n);
+  while (m < n) {
+    n = m;
+    m = sweep(n);
   }
   return n;
+}
+
+unsigned copy(unsigned to, unsigned from, unsigned n)
+{
+  unsigned i;
+  for (i = 0; i < n; i++)
+    a[to + i] = a[from + i];
+  return 0;
 }
 
 unsigned emit(unsigned r, unsigned k, unsigned on, unsigned cnt)
@@ -8039,7 +8086,7 @@ unsigned emit(unsigned r, unsigned k, unsigned on, unsigned cnt)
   e = a[100600];
   n = 1 << k;
   for (s = 0; s < n; s++) {
-    if (cnt > 2999998 || e > 31999900)
+    if (cnt > 2999998 || e > 34999900)
       return 2999999;
     col = 0;
     if (on != 0)
@@ -8063,7 +8110,7 @@ unsigned emit(unsigned r, unsigned k, unsigned on, unsigned cnt)
     }
     a[e] = k + 16 * on;
     a[e + 1] = col;
-    a[1000000 + cnt] = e;
+    a[2000000 + cnt] = e;
     cnt++;
     e = e + k + 2;
   }
@@ -8074,7 +8121,7 @@ unsigned emit(unsigned r, unsigned k, unsigned on, unsigned cnt)
 unsigned matchings(unsigned r)
 {
   unsigned w, n, i, x, d, sp, k, cnt;
-  a[100600] = 7000000;
+  a[100600] = 10000000;
   cnt = 0;
   n = a[100500 + r];
   for (w = 1; w < n; w++) {
@@ -8141,13 +8188,13 @@ unsigned colourings(unsigned t, unsigned m, unsigned r, unsigned mode)
         else if (x != top)
           s = s - a[100500 + i];
       }
-      if (s > 2147483647)
-        s = 0 - s;
       if (mode != 0) {
-        if (a[200000 + s] != 0)
+        if (a[1048576 + s] != 0)
           return 1;
-      } else
-        a[200000 + s] = 0;
+      } else {
+        a[1048576 + s] = 0;
+        a[1048576 - s] = 0;
+      }
       a[101500] = 2 * a[101500];
     }
   }
@@ -8156,7 +8203,7 @@ unsigned colourings(unsigned t, unsigned m, unsigned r, unsigned mode)
 
 int main()
 {
-  unsigned i, p, ring, cnt, r, m, n, nlive, ncodes, go;
+  unsigned i, p, ring, cnt, r, m, nlive, ncodes;
   a[100500] = 1;
   for (i = 1; i < 15; i++)
     a[100500 + i] = 3 * a[100499 + i];
@@ -8167,28 +8214,27 @@ int main()
     r = a[p];
     m = a[p + 1];
     p = p + 2;
+    ncodes = (a[100499 + r] + 1) / 2;
     if (r != ring) {
       ring = r;
       cnt = matchings(r);
       if (cnt == 2999999)
         return 3;
+      copy(5000000, 2000000, cnt);
+      count(cnt, ncodes);
+      cnt = reduce(cnt);
+      copy(2000000, 5000000, cnt);
+      copy(8000000, 251415, 1594323);
     }
-    ncodes = (a[100499 + r] + 1) / 2;
-    for (i = 0; i < ncodes; i++)
-      a[200000 + i] = 1;
-    for (i = 0; i < cnt; i++)
-      a[4000000 + i] = a[1000000 + i];
+    copy(251415, 8000000, 1594323);
+    copy(5000000, 2000000, cnt);
     colourings(p, m, r, 0);
     p = p + m;
-    n = cnt;
-    nlive = ncodes;
-    go = 1;
-    while (go != 0) {
-      n = filter(n);
-      i = update(ncodes);
-      go = i < nlive;
-      nlive = i;
-    }
+    reduce(cnt);
+    nlive = 0;
+    for (i = 0; i < ncodes; i++)
+      if (a[1048576 + i] != 0)
+        nlive++;
     m = a[p];
     p = p + 1;
     if (nlive != 0) {

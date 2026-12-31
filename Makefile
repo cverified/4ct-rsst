@@ -63,7 +63,7 @@ port/reducefast.c: tools/mkport.py $(SRC)/live.c $(SRC)/common.c \
 # of the configurations, for hol/tables.ml)
 port/reduceverified.c build/m/verified.edges &: tools/mkverified.py \
   tools/rsstdata.py $(SRC)/verified.c $(CONF) | build/m
-	python3 tools/mkverified.py 32000000 port/reduceverified.c \
+	python3 tools/mkverified.py 35000000 port/reduceverified.c \
 	  $(SRC)/verified.c build/m/verified.edges
 
 # the discharging program, (4.4) of RSST, for hol/ (and the vertices in the
@@ -89,6 +89,14 @@ build/m/wrapper.o: $(WRAP)/wrapper.s | build/m
 build/m/%: port/reduce%.c tools/cc.py build/m/wrapper.o $(WRAP)/link.ld \
   | build/m
 	python3 -I tools/cc.py --hol $@.hol $< $@.s $@.asm
+	as -o $@.o $@.s
+	ld -static -T $(WRAP)/link.ld -o $@ build/m/wrapper.o $@.o
+	rm -f $@.o
+
+# the inner loop of this one is written by hand
+build/m/verified: port/reduceverified.c tools/cc.py build/m/wrapper.o \
+  $(WRAP)/check.s $(WRAP)/link.ld | build/m
+	python3 -I tools/cc.py --asm $(WRAP)/check.s --hol $@.hol $< $@.s $@.asm
 	as -o $@.o $@.s
 	ld -static -T $(WRAP)/link.ld -o $@ build/m/wrapper.o $@.o
 	rm -f $@.o
