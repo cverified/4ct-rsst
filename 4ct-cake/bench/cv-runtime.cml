@@ -1,0 +1,28 @@
+(* CakeML version of ../standalone-sml/cv-runtime.sml.  CakeML's
+   constructors are curried (Pair a b), functions are not defined by
+   clauses, IntInf.int is int and IntInf.max is not available.  cv_lt uses
+   nested cases: a case on a tuple is slower in CakeML. *)
+datatype cv = Num int | Pair cv cv;
+
+val cv_zero = Num 0;
+val cv_one = Num 1;
+fun cv_number x = case x of Num n => n | Pair _ _ => 0;
+fun cv_truth x = case x of Num n => n <> 0 | Pair _ _ => False;
+fun cv_fst x = case x of Pair a _ => a | _ => cv_zero;
+fun cv_snd x = case x of Pair _ b => b | _ => cv_zero;
+fun cv_ispair x = case x of Pair _ _ => cv_one | _ => cv_zero;
+fun cv_add a b = Num (cv_number a + cv_number b);
+fun cv_sub a b =
+  let val d = cv_number a - cv_number b in Num (if d < 0 then 0 else d) end;
+fun cv_mul a b = Num (cv_number a * cv_number b);
+fun cv_div a b =
+  if cv_number b = 0 then cv_zero else Num (cv_number a div cv_number b);
+fun cv_mod a b =
+  if cv_number b = 0 then Num (cv_number a)
+  else Num (cv_number a mod cv_number b);
+fun cv_lt a b =
+  case a of
+    Num a => (case b of Num b => if a < b then cv_one else cv_zero
+                      | _ => cv_zero)
+  | _ => cv_zero;
+fun cv_eq (a:cv) b = if a = b then cv_one else cv_zero;

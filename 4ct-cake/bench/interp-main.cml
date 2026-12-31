@@ -1,0 +1,32 @@
+(* Benchmark driver (CakeML, Candle interpreter): run the three checks n
+   times. *)
+val ck = 1000000000;
+
+fun check e =
+  (case exec funs [] ck e of Num n => n <> 0 | Pair _ _ => False)
+  handle Timeout => False;
+
+fun b x = if x then 1 else 0;
+
+fun loop i acc =
+  if i = 0 then acc
+  else loop (i - 1)
+    (acc + b (check check_cf001_ce) + b (check check_cf002_ce) +
+     b (check check_cf003_ce));
+
+fun digits acc cs =
+  case cs of
+    [] => acc
+  | (c :: cs) => digits (10 * acc + (Char.ord c - 48)) cs;
+
+val n =
+  case CommandLine.arguments () of
+    [s] => digits 0 (String.explode s)
+  | _ => 1;
+
+val c = loop n 0;
+
+val u = print (Int.toString c ^ " of " ^ Int.toString (3 * n) ^
+  " checks true\n");
+
+val u = if c = 3 * n then () else Runtime.exit 1;

@@ -1,0 +1,24 @@
+(* Benchmark driver (CakeML): run the three checks n times. *)
+fun b x = if x then 1 else 0;
+
+fun loop i acc =
+  if i = 0 then acc
+  else loop (i - 1)
+    (acc + b (check_cf001 ()) + b (check_cf002 ()) + b (check_cf003 ()));
+
+fun digits acc cs =
+  case cs of
+    [] => acc
+  | (c :: cs) => digits (10 * acc + (Char.ord c - 48)) cs;
+
+val n =
+  case CommandLine.arguments () of
+    [s] => digits 0 (String.explode s)
+  | _ => 1;
+
+val c = loop n 0;
+
+val u = print (Int.toString c ^ " of " ^ Int.toString (3 * n) ^
+  " checks true\n");
+
+val u = if c = 3 * n then () else Runtime.exit 1;
