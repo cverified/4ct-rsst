@@ -276,6 +276,9 @@ values (1899 lines), and all four on 12 mutated inputs.
 
 # Workflow
 
+- Put nothing of this project in ~/claude itself (the user's request).
+  backup/ (not in git) has the history from before the papers were taken out,
+  the papers, and 4ct-cake with its original .git.
 - 4ct-cake/ is a separate experiment (a benchmark, with its own CLAUDE.md).
   It is in the repo since 2026-12-31, except standalone-sml/ and the zip:
   those are from someone else, without a licence.
