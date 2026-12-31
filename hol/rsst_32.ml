@@ -101,12 +101,12 @@ let CODE_LENGTH =
   TRANS th (WORD_LENGTH_CONV (rand(concl th)));;
 
 let PROGRAM_SIM =
-  let b = MATCH_MP SIM_B (ASSUME `ARM_PLACE code 32065536 c b`) in
-  let b = MATCH_MP (MATCH_MP b (snd vf_prog.(0))) (fst vf_prog.(500)) in
+  let b = MATCH_MP SIM_B (ASSUME `ARM_PLACE code 35065536 c b`) in
+  let b = MATCH_MP (MATCH_MP b (snd vf_prog.(0))) (fst vf_prog.(613)) in
   let b = MATCH_MP b (EQT_ELIM (NUM_REDUCE_CONV
-    `2000 < 18446744073709551616 /\
-     (4 * 0 + 2000 = 4 * 500 \/
-      4 * 0 + 2000 = 4 * 500 + 18446744073709551616)`)) in
+    `2452 < 18446744073709551616 /\
+     (4 * 0 + 2452 = 4 * 613 \/
+      4 * 0 + 2452 = 4 * 613 + 18446744073709551616)`)) in
   MATCH_MP b main_sim;;
 
 let INITIAL_AT = prove
@@ -160,22 +160,22 @@ let INITIAL_AT = prove
 
 let PROGRAM_RUN = prove
  (`!code c b s data Cs.
-     code = verified_code /\ ARM_PLACE code 32065536 c b /\
-     ARM_INITIAL code c [9,b; 10,b + 8 * 32065536; 30,0] data b 32065536 s /\
+     code = verified_code /\ ARM_PLACE code 35065536 c b /\
+     ARM_INITIAL code c [9,b; 10,b + 8 * 35065536; 30,0] data b 35065536 s /\
      LENGTH data <= 100000 /\ ALL (\w. w < 18446744073709551616) data /\
      DATA Cs data
-     ==> ?t. ARM_STEPS code c b 32065536 s t /\ ARM_HALTED code c t /\
+     ==> ?t. ARM_STEPS code c b 35065536 s t /\ ARM_HALTED code c t /\
              (ARM_REG t 0 = 0 ==> ALL REDUCED Cs)`,
   REPEAT GEN_TAC THEN ONCE_REWRITE_TAC[IMP_CONJ] THEN
   DISCH_THEN SUBST1_TAC THEN STRIP_TAC THEN
-  MP_TAC(SPECL [`32065536`; `256524288`; `verified_code`; `c:num`; `b:num`;
+  MP_TAC(SPECL [`35065536`; `280524288`; `verified_code`; `c:num`; `b:num`;
     `s:astate`; `data:num list`; rand(rator(rator(rator(rator(rator
       (concl PROGRAM_SIM))))))] INITIAL_AT) THEN
   ANTS_TAC THENL
    [ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; STRIP_TAC] THEN
   ABBREV_TAC `A = \i. ARM_MEM s (b + 8 * i)` THEN
   SUBGOAL_THEN `(!i. i < LENGTH data ==> A i = EL i (data:num list)) /\
-                (!i. LENGTH data <= i /\ i < 32065536 ==> A i = 0)`
+                (!i. LENGTH data <= i /\ i < 35065536 ==> A i = 0)`
   STRIP_ASSUME_TAC THENL
    [EXPAND_TAC "A" THEN ASM_SIMP_TAC[]; ALL_TAC] THEN
   MP_TAC(SPECL [`Cs:(num#(num#num)list#(num list)list)list`;
@@ -185,8 +185,7 @@ let PROGRAM_RUN = prove
   MP_TAC(SPECL [`A:num->num`; `A:num->num`; `l:num list`; `0`; `b:num`;
                 `c:num`] MAIN) THEN
   ANTS_TAC THENL
-   [ASM_REWRITE_TAC[] THEN REPEAT STRIP_TAC THEN
-    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC; ALL_TAC] THEN
+   [ASM_REWRITE_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN `main A 0 b c = NONE \/ ?B v. main A 0 b c = SOME (B,v)`
     (DISJ_CASES_THEN2 SUBST1_TAC (X_CHOOSE_THEN `B:num->num`
       (X_CHOOSE_THEN `v:num` ASSUME_TAC))) THENL
@@ -230,13 +229,13 @@ let PROGRAM_SAFE = prove
  (`!code data Cs.
      code = verified_code /\ LENGTH data <= 100000 /\
      ALL (\w. w < 18446744073709551616) data /\ DATA Cs data
-     ==> !c b. ARM_PLACE code 32065536 c b
+     ==> !c b. ARM_PLACE code 35065536 c b
                ==> !s s'. ARM_INITIAL code c
-                            [9,b; 10,b + 8 * 32065536; 30,0]
-                            data b 32065536 s /\
-                          ARM_STEPS code c b 32065536 s s'
+                            [9,b; 10,b + 8 * 35065536; 30,0]
+                            data b 35065536 s /\
+                          ARM_STEPS code c b 35065536 s s'
                           ==> ARM_HALTED code c s' \/
-                              ?s''. ARM_STEP code c b 32065536 s' s''`,
+                              ?s''. ARM_STEP code c b 35065536 s' s''`,
   REPEAT STRIP_TAC THEN
   MP_TAC(SPECL [`code:num list`; `c:num`; `b:num`; `s:astate`;
     `data:num list`; `Cs:(num#(num#num)list#(num list)list)list`]
@@ -244,7 +243,7 @@ let PROGRAM_SAFE = prove
   ANTS_TAC THENL
    [REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC; ALL_TAC] THEN
   DISCH_THEN(X_CHOOSE_THEN `t:astate` STRIP_ASSUME_TAC) THEN
-  SUBGOAL_THEN `ARM_STEPS code c b 32065536 s' t` MP_TAC THENL
+  SUBGOAL_THEN `ARM_STEPS code c b 35065536 s' t` MP_TAC THENL
    [ASM_MESON_TAC[RUN_UNIQUE]; ALL_TAC] THEN
   GEN_REWRITE_TAC LAND_CONV [ARM_STEPS_CASES] THEN ASM_MESON_TAC[]);;
 
@@ -252,10 +251,10 @@ let PROGRAM_RESULT = prove
  (`!code data Cs c b lo.
      (code = verified_code /\ LENGTH data <= 100000 /\
       ALL (\w. w < 18446744073709551616) data /\ DATA Cs data) /\
-     ARM_PLACE code 32065536 c b /\
-     (?s s'. ARM_INITIAL code c [9,b; 10,b + 8 * 32065536; 30,0]
-               data b 32065536 s /\
-             ARM_STEPS code c b 32065536 s s' /\
+     ARM_PLACE code 35065536 c b /\
+     (?s s'. ARM_INITIAL code c [9,b; 10,b + 8 * 35065536; 30,0]
+               data b 35065536 s /\
+             ARM_STEPS code c b 35065536 s s' /\
              ARM_HALTED code c s' /\ ARM_REGS s' [0,0] /\
              ARM_MEM s' lo = LENGTH ([]:num list) /\
              ARM_WORDS s' (lo + 8) [])
@@ -267,7 +266,7 @@ let PROGRAM_RESULT = prove
   ANTS_TAC THENL
    [REPEAT CONJ_TAC THEN FIRST_ASSUM ACCEPT_TAC; ALL_TAC] THEN
   DISCH_THEN(X_CHOOSE_THEN `t:astate` STRIP_ASSUME_TAC) THEN
-  SUBGOAL_THEN `ARM_STEPS code c b 32065536 s' t` ASSUME_TAC THENL
+  SUBGOAL_THEN `ARM_STEPS code c b 35065536 s' t` ASSUME_TAC THENL
    [ASM_MESON_TAC[RUN_UNIQUE]; ALL_TAC] THEN
   SUBGOAL_THEN `t:astate = s'` SUBST_ALL_TAC THENL
    [ASM_MESON_TAC[RUN_HALTED]; ASM_MESON_TAC[]]);;
@@ -291,13 +290,13 @@ let RUN_SPEC th =
 
 let RUN_RESULT =
   ARM_COMPUTE (MP (RUN_SPEC PROGRAM_SAFE) RUN_READY)
-    `[0]` `b + 8 * 32000000`;;
+    `[0]` `b + 8 * 35000000`;;
 
 let ALL_REDUCED =
   let ini = lhand(snd(strip_exists(concl RUN_RESULT))) in
   let args = snd(strip_comb ini) in
   let c = el 1 args and b = el 4 args in
-  let lo = vsubst [b,`b:num`] `b + 8 * 32000000` in
+  let lo = vsubst [b,`b:num`] `b + 8 * 35000000` in
   let th = SPECL [c; b; lo] (RUN_SPEC PROGRAM_RESULT) in
   let place = lhand(rand(lhand(concl th))) in
   let ok = prove(subst [`verified_code`,rand(concl verified_code)] place,
@@ -307,7 +306,7 @@ let ALL_REDUCED =
     CONV_TAC NUM_REDUCE_CONV) in
   let app = rator(rator(rator(rator place))) in
   let eq = AP_THM (AP_THM (AP_THM (AP_TERM app verified_code)
-                                  `32065536`) c) b in
+                                  `35065536`) c) b in
   MP th (CONJ RUN_READY (CONJ (EQ_MP eq ok) RUN_RESULT));;
 
 let RSST_3_2 =

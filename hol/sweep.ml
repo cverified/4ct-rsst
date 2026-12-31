@@ -733,12 +733,12 @@ let NZ = new_definition
 let HIGH = new_definition
  `HIGH (E:num->num) L on z n = TOT (\j. MKS T on L z (E j)) n`;;
 
-let LOW = new_definition
- `LOW (E:num->num) L on z n = TOT (\j. MKS F on L z (E j)) n`;;
+let LOWS = new_definition
+ `LOWS (E:num->num) L on z n = TOT (\j. MKS F on L z (E j)) n`;;
 
 let TABS = new_definition
  `TABS (P:int->bool) (T0:num->num) E L on n <=>
-    !z. P z ==> T0 (SLOT z) = W63 (NZ z + HIGH E L on z n) (LOW E L on z n)`;;
+    !z. P z ==> T0 (SLOT z) = W63 (NZ z + HIGH E L on z n) (LOWS E L on z n)`;;
 
 let SUPP = new_definition
  `SUPP (P:int->bool) (E:num->num) L on n <=>
@@ -775,8 +775,8 @@ let MKS_POS = prove
 let SUMS_BOUND = prove
  (`!E L on z n.
      (!j. j < n ==> LENGTH (L ((E:num->num) j)) <= 64) /\ n <= 2999999
-     ==> HIGH E L on z n <= 191999936 /\ LOW E L on z n <= 191999936`,
-  REPEAT STRIP_TAC THEN REWRITE_TAC[HIGH; LOW] THEN
+     ==> HIGH E L on z n <= 191999936 /\ LOWS E L on z n <= 191999936`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[HIGH; LOWS] THEN
   MATCH_MP_TAC(ARITH_RULE
     `x <= 64 * n /\ n <= 2999999 ==> x <= 191999936`) THEN
   ASM_REWRITE_TAC[] THEN MATCH_MP_TAC TOT_BOUND THEN
@@ -793,14 +793,14 @@ let NZ_LE = prove
 let SUPP_POS = prove
  (`!P E L on n z.
      SUPP P E L on n /\ P z
-     ==> 0 < LOW E L on z n /\ (&0 <= z ==> 0 < NZ z + HIGH E L on z n)`,
+     ==> 0 < LOWS E L on z n /\ (&0 <= z ==> 0 < NZ z + HIGH E L on z n)`,
   REPEAT GEN_TAC THEN REWRITE_TAC[SUPP] THEN STRIP_TAC THEN
   FIRST_X_ASSUM(MP_TAC o SPEC `z:int`) THEN ASM_REWRITE_TAC[] THEN
   DISCH_THEN(CONJUNCTS_THEN2 STRIP_ASSUME_TAC ASSUME_TAC) THEN
   CONJ_TAC THENL
    [MP_TAC(SPECL [`\j. MKS F on L z ((E:num->num) j)`; `0`; `j:num`; `n:num`]
       TOT_LATER) THEN
-    ASM_REWRITE_TAC[LE_0; TOT; GSYM LOW] THEN
+    ASM_REWRITE_TAC[LE_0; TOT; GSYM LOWS] THEN
     MP_TAC(CONJUNCT1(SPECL [`on:num->num`; `L:num->int list`; `z:int`;
       `(E:num->num) j`] MKS_POS)) THEN
     ASM_REWRITE_TAC[] THEN ARITH_TAC; ALL_TAC] THEN
@@ -821,8 +821,8 @@ let SUPP_POS = prove
 (* count.                                                                    *)
 (* ------------------------------------------------------------------------- *)
 
-let LISTED = new_definition
- `LISTED (A:num->num) L on n <=>
+let RECS = new_definition
+ `RECS (A:num->num) L on n <=>
     n <= 2999999 /\
     !j. j < n ==> REC A (A (5000000 + j)) (L (A (5000000 + j)))
                                           (on (A (5000000 + j)))`;;
@@ -891,20 +891,20 @@ let ABS_CASES_NUM = prove
 
 let HIGH_STEP = prove
  (`!E L on z j.
-     (HIGH E L on z 0 = 0 /\ LOW E L on z 0 = 0) /\
+     (HIGH E L on z 0 = 0 /\ LOWS E L on z 0 = 0) /\
      HIGH E L on z (j + 1) =
        HIGH E L on z j + MK T (on (E j)) (L (E j)) z (LENGTH (L (E j))) /\
-     LOW E L on z (j + 1) =
-       LOW E L on z j + MK F (on (E j)) (L (E j)) z (LENGTH (L (E j)))`,
-  REWRITE_TAC[HIGH; LOW; GSYM ADD1; TOT; MKS]);;
+     LOWS E L on z (j + 1) =
+       LOWS E L on z j + MK F (on (E j)) (L (E j)) z (LENGTH (L (E j)))`,
+  REWRITE_TAC[HIGH; LOWS; GSYM ADD1; TOT; MKS]);;
 
 let LISTED_AT = prove
  (`!A L on n k B j.
-     LISTED A L on n /\ QUIET 0 k A B /\ k <= 35065536 /\ j < n
+     RECS A L on n /\ QUIET 0 k A B /\ k <= 35065536 /\ j < n
      ==> B (j + 5000000) = WORK A j /\
          REC B (WORK A j) (L (WORK A j)) (on (WORK A j)) /\
          j < 2999999`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[LISTED; WORK] THEN STRIP_TAC THEN
+  REPEAT GEN_TAC THEN REWRITE_TAC[RECS; WORK] THEN STRIP_TAC THEN
   REPEAT CONJ_TAC THENL
    [REWRITE_TAC[ARITH_RULE `j + 5000000 = 5000000 + j`] THEN
     RULE_ASSUM_TAC(REWRITE_RULE[QUIET]) THEN FIRST_X_ASSUM MATCH_MP_TAC THEN
@@ -916,7 +916,7 @@ let LISTED_AT = prove
 
 let COUNT_41 = prove
  (`!A L on n P c.
-     LISTED A L on n /\ KOKP P /\
+     RECS A L on n /\ KOKP P /\
      (!z. P z ==> A (SLOT z) = W63 (NZ z) 0)
      ==> WP (\B. QUIET 0 35065490 A B /\ TABS P B (WORK A) L on n)
             (count_41 c n (A,0))`,
@@ -945,7 +945,7 @@ let COUNT_41 = prove
   ASM_REWRITE_TAC[WP_OBIND] THEN
   MP_TAC(SPECL [`B:num->num`; `e:num`; `(L:num->int list) e`;
     `(on:num->num) e`; `P:int->bool`; `\z. NZ z + HIGH (WORK A) L on z j`;
-    `\z. LOW (WORK A) L on z j`; `c + 1228`] ADD_WP) THEN
+    `\z. LOWS (WORK A) L on z j`; `c + 1228`] ADD_WP) THEN
   ANTS_TAC THENL
    [ASM_REWRITE_TAC[] THEN BETAS_TAC THEN X_GEN_TAC `z:int` THEN
     DISCH_TAC THEN
@@ -956,7 +956,7 @@ let COUNT_41 = prove
      [CONJ_TAC THENL [ALL_TAC; NARITH_TAC] THEN
       X_GEN_TAC `i:num` THEN DISCH_TAC THEN
       SUBGOAL_THEN `i < n:num` ASSUME_TAC THENL [NARITH_TAC; ALL_TAC] THEN
-      RULE_ASSUM_TAC(REWRITE_RULE[LISTED; GSYM WORK]) THEN
+      RULE_ASSUM_TAC(REWRITE_RULE[RECS; GSYM WORK]) THEN
       ASM_MESON_TAC[REC_FACTS]; ALL_TAC] THEN
     MP_TAC(SPEC `z:int` NZ_LE) THEN ARITH_TAC;
     DISCH_THEN WP_USE_TAC] THEN
@@ -980,9 +980,9 @@ let W63_LIVE = prove
   ASM_REWRITE_TAC[] THEN ARITH_TAC);;
 
 let LISTED_LENGTH = prove
- (`!A L on n. LISTED A L on n
+ (`!A L on n. RECS A L on n
      ==> n <= 2999999 /\ !j. j < n ==> LENGTH (L (WORK A j)) <= 64`,
-  REWRITE_TAC[LISTED; GSYM WORK] THEN REPEAT STRIP_TAC THEN
+  REWRITE_TAC[RECS; GSYM WORK] THEN REPEAT STRIP_TAC THEN
   ASM_REWRITE_TAC[] THEN
   FIRST_X_ASSUM(MP_TAC o C MATCH_MP (ASSUME `j < n:num`)) THEN
   DISCH_THEN(MP_TAC o MATCH_MP REC_FACTS) THEN SIMP_TAC[]);;
@@ -1052,10 +1052,10 @@ let COUNT_63 = prove
         `-- &k:int`; `n:num`] SUMS_BOUND) THEN
       MP_TAC(SPEC `&k:int` NZ_LE) THEN MP_TAC(SPEC `-- &k:int` NZ_LE) THEN
       ASM_REWRITE_TAC[] THEN REPEAT DISCH_TAC THEN
-      MP_TAC(SPECL [`NZ (&k) + HIGH E L on (&k) n`; `LOW E L on (&k) n`]
+      MP_TAC(SPECL [`NZ (&k) + HIGH E L on (&k) n`; `LOWS E L on (&k) n`]
         W63_LIVE) THEN
       MP_TAC(SPECL [`NZ (-- &k) + HIGH E L on (-- &k) n`;
-        `LOW E L on (-- &k) n`] W63_LIVE) THEN
+        `LOWS E L on (-- &k) n`] W63_LIVE) THEN
       ASM_REWRITE_TAC[] THEN
       ANTS_TAC THENL [ASM_ARITH_TAC; STRIP_TAC] THEN
       ANTS_TAC THENL [ASM_ARITH_TAC; STRIP_TAC] THEN
@@ -1102,8 +1102,8 @@ let WORK_QUIET = prove
   FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC);;
 
 let LISTED_QUIET = prove
- (`!k A B L on n. LISTED A L on n /\ QUIET 0 k A B ==> LISTED B L on n`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[LISTED; GSYM WORK] THEN STRIP_TAC THEN
+ (`!k A B L on n. RECS A L on n /\ QUIET 0 k A B ==> RECS B L on n`,
+  REPEAT GEN_TAC THEN REWRITE_TAC[RECS; GSYM WORK] THEN STRIP_TAC THEN
   ASM_REWRITE_TAC[] THEN X_GEN_TAC `j:num` THEN DISCH_TAC THEN
   FIRST_ASSUM(MP_TAC o SPEC `j:num` o MATCH_MP WORK_QUIET) THEN
   ANTS_TAC THENL [ASM_ARITH_TAC; DISCH_THEN SUBST1_TAC] THEN
@@ -1114,13 +1114,13 @@ let LISTED_QUIET = prove
 let SUMS_EXT = prove
  (`!E E' L on n. (!j. j < n ==> E j = E' j)
      ==> !z. HIGH E L on z n = HIGH E' L on z n /\
-             LOW E L on z n = LOW E' L on z n`,
-  REWRITE_TAC[HIGH; LOW] THEN REPEAT STRIP_TAC THEN
+             LOWS E L on z n = LOWS E' L on z n`,
+  REWRITE_TAC[HIGH; LOWS] THEN REPEAT STRIP_TAC THEN
   MATCH_MP_TAC TOT_EXT THEN BETA_TAC THEN ASM_SIMP_TAC[]);;
 
 let COUNT = prove
  (`!A L on n nc P x30 c.
-     LISTED A L on n /\ KOKP P /\ nc <= 797162 /\
+     RECS A L on n /\ KOKP P /\ nc <= 797162 /\
      SUPP P (WORK A) L on n /\ (!z. P z ==> num_of_int (abs z) < nc)
      ==> WP (\(B,v). QUIET 0 35065504 A B /\ TABS P B (WORK A) L on n)
             (count A n nc x30 c)`,
@@ -1165,13 +1165,13 @@ let COUNT = prove
     FIRST_X_ASSUM(DISJ_CASES_THEN SUBST1_TAC) THEN
     ASM_SIMP_TAC[INT_OF_NUM_EQ; INT_NEG_EQ_0] THEN
     (COND_CASES_TAC THENL [ASM_ARITH_TAC; ARITH_TAC]); ALL_TAC] THEN
-  SUBGOAL_THEN `LISTED C L on n` ASSUME_TAC THENL
+  SUBGOAL_THEN `RECS C L on n` ASSUME_TAC THENL
    [ASM_MESON_TAC[LISTED_QUIET]; ALL_TAC] THEN
   SUBGOAL_THEN `!j. j < n ==> WORK C j = WORK A j` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN
     MATCH_MP_TAC(REWRITE_RULE[RIGHT_IMP_FORALL_THM; IMP_IMP] WORK_QUIET) THEN
     EXISTS_TAC `35065504` THEN ASM_REWRITE_TAC[] THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[LISTED]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[RECS]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
   MP_TAC(SPECL [`C:num->num`; `L:num->int list`; `on:num->num`; `n:num`;
     `P:int->bool`; `c:num`] COUNT_41) THEN
   ASM_REWRITE_TAC[] THEN DISCH_THEN WP_USE_TAC THEN
@@ -1214,7 +1214,7 @@ let COUNT = prove
 
 let STATE = new_definition
  `STATE (P:int->bool) A L on n <=>
-    LISTED A L on n /\ TABS P A (WORK A) L on n /\ SUPP P (WORK A) L on n`;;
+    RECS A L on n /\ TABS P A (WORK A) L on n /\ SUPP P (WORK A) L on n`;;
 
 let SWEPT = new_definition
  `SWEPT (P:int->bool) A B L on n i m <=>
@@ -1227,13 +1227,13 @@ let SWEPT = new_definition
          ?h l. B (SLOT z) = W63 h l /\
                h + HIGH (WORK A) L on z i =
                  NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n /\
-               l + LOW (WORK A) L on z i =
-                 LOW (WORK B) L on z m + LOW (WORK A) L on z n)`;;
+               l + LOWS (WORK A) L on z i =
+                 LOWS (WORK B) L on z m + LOWS (WORK A) L on z n)`;;
 
 let HIGH_MONO = prove
  (`!E L on z i n. i <= n ==> HIGH E L on z i <= HIGH E L on z n /\
-                             LOW E L on z i <= LOW E L on z n`,
-  SIMP_TAC[HIGH; LOW; TOT_MONO]);;
+                             LOWS E L on z i <= LOWS E L on z n`,
+  SIMP_TAC[HIGH; LOWS; TOT_MONO]);;
 
 (* a killed record had a dead code, so not all its codes are in P; what      *)
 (* supports P is among the other ones                                        *)
@@ -1242,8 +1242,8 @@ let SWEPT_POS = prove
  (`!P A B L on n i m z.
      SWEPT P A B L on n i m /\ SUPP P (WORK A) L on n /\ i < n /\
      ~ALL P (L (WORK A i)) /\ P z
-     ==> LOW (WORK A) L on z (i + 1) <
-           LOW (WORK B) L on z m + LOW (WORK A) L on z n /\
+     ==> LOWS (WORK A) L on z (i + 1) <
+           LOWS (WORK B) L on z m + LOWS (WORK A) L on z n /\
          (&0 <= z ==> HIGH (WORK A) L on z (i + 1) <
            NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n)`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN
@@ -1271,10 +1271,10 @@ let SWEPT_POS = prove
     FIRST_X_ASSUM(MP_TAC o SPEC `j:num`) THEN ASM_REWRITE_TAC[] THEN
     STRIP_TAC THENL
      [MP_TAC(SPECL [`\j. MKS F on L z (WORK A j)`; `i + 1`; `j:num`; `n:num`]
-        TOT_LATER) THEN ASM_REWRITE_TAC[GSYM LOW; ETA_AX] THEN ASM_ARITH_TAC;
+        TOT_LATER) THEN ASM_REWRITE_TAC[GSYM LOWS; ETA_AX] THEN ASM_ARITH_TAC;
       MP_TAC(SPECL [`\j. MKS F on L z (WORK B j)`; `0`; `j':num`; `m:num`]
         TOT_LATER) THEN
-      ASM_REWRITE_TAC[GSYM LOW; ETA_AX; LE_0; TOT] THEN
+      ASM_REWRITE_TAC[GSYM LOWS; ETA_AX; LE_0; TOT] THEN
       ASM_ARITH_TAC]; ALL_TAC] THEN
   DISCH_TAC THEN ASM_CASES_TAC `z:int = &0` THENL
    [REWRITE_TAC[NZ] THEN ASM_REWRITE_TAC[] THEN
@@ -1300,11 +1300,11 @@ let SWEPT_POS = prove
 
 let SWEPT_AT = prove
  (`!P A B L on n i m.
-     SWEPT P A B L on n i m /\ LISTED A L on n /\ i < n
+     SWEPT P A B L on n i m /\ RECS A L on n /\ i < n
      ==> B (i + 5000000) = WORK A i /\ i < 2999999 /\ n <= 2999999 /\
          m < 2999999 /\
          REC B (WORK A i) (L (WORK A i)) (on (WORK A i))`,
-  REWRITE_TAC[SWEPT; LISTED; GSYM WORK] THEN REPEAT GEN_TAC THEN
+  REWRITE_TAC[SWEPT; RECS; GSYM WORK] THEN REPEAT GEN_TAC THEN
   STRIP_TAC THEN REPEAT CONJ_TAC THENL
    [REWRITE_TAC[ARITH_RULE `i + 5000000 = 5000000 + i`; GSYM WORK] THEN
     FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_REWRITE_TAC[LE_REFL];
@@ -1317,8 +1317,8 @@ let SUMS_NEXT = prove
  (`!E E' L on m. (!j. j < m ==> E' j = E j)
      ==> !z. HIGH E' L on z (m + 1) =
                HIGH E L on z m + MKS T on L z (E' m) /\
-             LOW E' L on z (m + 1) =
-               LOW E L on z m + MKS F on L z (E' m)`,
+             LOWS E' L on z (m + 1) =
+               LOWS E L on z m + MKS F on L z (E' m)`,
   REPEAT GEN_TAC THEN DISCH_THEN(MP_TAC o MATCH_MP SUMS_EXT) THEN
   REWRITE_TAC[ETA_AX] THEN DISCH_TAC THEN
   ASM_REWRITE_TAC[HIGH_STEP; MKS]);;
@@ -1392,8 +1392,8 @@ let SWEPT_KILL = prove
      (!z. P z ==> C (SLOT z) =
             W63 ((NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n) -
                  HIGH (WORK A) L on z (i + 1))
-                ((LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-                 LOW (WORK A) L on z (i + 1)))
+                ((LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+                 LOWS (WORK A) L on z (i + 1)))
      ==> SWEPT P A C L on n (i + 1) m`,
   REPEAT GEN_TAC THEN REWRITE_TAC[SWEPT] THEN STRIP_TAC THEN
   FIRST_ASSUM(ASSUME_TAC o MATCH_MP WORK_QUIET) THEN
@@ -1438,8 +1438,8 @@ let SWEPT_KILL = prove
     MAP_EVERY EXISTS_TAC
      [`(NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n) -
        HIGH (WORK A) L on z (i + 1)`;
-      `(LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-       LOW (WORK A) L on z (i + 1)`] THEN
+      `(LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+       LOWS (WORK A) L on z (i + 1)`] THEN
     REWRITE_TAC[] THEN CONJ_TAC THEN MATCH_MP_TAC SUB_ADD THEN
     ASM_ARITH_TAC]);;
 
@@ -1455,7 +1455,7 @@ let NOT_LIVES = prove
   MATCH_MP_TAC MONO_ALL THEN BETA_TAC THEN ASM_REWRITE_TAC[]);;
 
 let SWEPT_LENGTHS = prove
- (`!P A B L on n i m. LISTED A L on n /\ SWEPT P A B L on n i m
+ (`!P A B L on n i m. RECS A L on n /\ SWEPT P A B L on n i m
      ==> (!j. j < m ==> LENGTH (L (WORK B j)) <= 64)`,
   REPEAT GEN_TAC THEN DISCH_THEN(CONJUNCTS_THEN2
     (ASSUME_TAC o CONJUNCT2 o MATCH_MP LISTED_LENGTH) MP_TAC) THEN
@@ -1480,7 +1480,7 @@ let SWEEP_ARITH_4 = ARITH_RULE
 
 let SWEPT_WORDS = prove
  (`!P A B L on n i m.
-     SWEPT P A B L on n i m /\ LISTED A L on n /\ SUPP P (WORK A) L on n /\
+     SWEPT P A B L on n i m /\ RECS A L on n /\ SUPP P (WORK A) L on n /\
      i < n /\ ~ALL P (L (WORK A i))
      ==> !z. P z ==>
          B (SLOT z) =
@@ -1488,19 +1488,19 @@ let SWEPT_WORDS = prove
                  HIGH (WORK A) L on z (i + 1)) +
                 MK T (on (WORK A i)) (L (WORK A i)) z
                    (LENGTH (L (WORK A i))))
-               (((LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-                 LOW (WORK A) L on z (i + 1)) +
+               (((LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+                 LOWS (WORK A) L on z (i + 1)) +
                 MK F (on (WORK A i)) (L (WORK A i)) z
                    (LENGTH (L (WORK A i)))) /\
-         0 < (LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-             LOW (WORK A) L on z (i + 1) /\
+         0 < (LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+             LOWS (WORK A) L on z (i + 1) /\
          (&0 <= z ==>
           0 < (NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n) -
               HIGH (WORK A) L on z (i + 1)) /\
          ((NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n) -
           HIGH (WORK A) L on z (i + 1)) + 64 < 2147483647 /\
-         ((LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-          LOW (WORK A) L on z (i + 1)) + 64 < 2147483647`,
+         ((LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+          LOWS (WORK A) L on z (i + 1)) + 64 < 2147483647`,
   REPEAT GEN_TAC THEN STRIP_TAC THEN X_GEN_TAC `z:int` THEN DISCH_TAC THEN
   MP_TAC(SPECL [`P:int->bool`; `A:num->num`; `B:num->num`;
     `L:num->int list`; `on:num->num`; `n:num`; `i:num`; `m:num`; `z:int`]
@@ -1513,7 +1513,7 @@ let SWEPT_WORDS = prove
     `m:num`] SUMS_BOUND) THEN
   ANTS_TAC THENL
    [CONJ_TAC THENL [ASM_MESON_TAC[SWEPT_LENGTHS]; ALL_TAC] THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[SWEPT; LISTED]) THEN ASM_ARITH_TAC;
+    RULE_ASSUM_TAC(REWRITE_RULE[SWEPT; RECS]) THEN ASM_ARITH_TAC;
     STRIP_TAC] THEN
   MP_TAC(SPEC `z:int` NZ_LE) THEN DISCH_TAC THEN
   MP_TAC(SPECL [`WORK A`; `L:num->int list`; `on:num->num`; `z:int`;
@@ -1609,8 +1609,8 @@ let SWEEP_29 = prove
     `(on:num->num) (WORK A i)`; `P:int->bool`;
     `\z. (NZ z + HIGH (WORK B) L on z m + HIGH (WORK A) L on z n) -
          HIGH (WORK A) L on z (i + 1)`;
-    `\z. (LOW (WORK B) L on z m + LOW (WORK A) L on z n) -
-         LOW (WORK A) L on z (i + 1)`;
+    `\z. (LOWS (WORK B) L on z m + LOWS (WORK A) L on z n) -
+         LOWS (WORK A) L on z (i + 1)`;
     `c + 4 * 466`] KILL_WP) THEN
   BETA_TAC THEN ANTS_TAC THENL
    [ASM_SIMP_TAC[] THEN MATCH_MP_TAC REC_QUIET THEN
@@ -1630,9 +1630,9 @@ let SWEPT_STATE = prove
      STATE P A L on n /\ SWEPT P A B L on n n m ==> STATE P B L on m`,
   REWRITE_TAC[STATE; SWEPT] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
   SUBGOAL_THEN `n <= 2999999` ASSUME_TAC THENL
-   [ASM_MESON_TAC[LISTED]; ALL_TAC] THEN
+   [ASM_MESON_TAC[RECS]; ALL_TAC] THEN
   REPEAT CONJ_TAC THENL
-   [UNDISCH_TAC `LISTED A L on n` THEN REWRITE_TAC[LISTED; GSYM WORK] THEN
+   [UNDISCH_TAC `RECS A L on n` THEN REWRITE_TAC[RECS; GSYM WORK] THEN
     STRIP_TAC THEN CONJ_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
     X_GEN_TAC `j:num` THEN DISCH_TAC THEN
     SUBGOAL_THEN `?j'. j' < n /\ WORK B j = WORK A j'`
@@ -1673,7 +1673,7 @@ let STATE_QUIET = prove
   SUBGOAL_THEN `!j. j < n ==> WORK B j = WORK A j` ASSUME_TAC THENL
    [REPEAT STRIP_TAC THEN
     FIRST_X_ASSUM(MATCH_MP_TAC o MATCH_MP WORK_QUIET) THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[LISTED]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[RECS]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
   REPEAT CONJ_TAC THENL
    [ASM_MESON_TAC[LISTED_QUIET];
     MP_TAC(SPECL [`WORK B`; `WORK A`; `L:num->int list`; `on:num->num`;
@@ -1730,7 +1730,7 @@ let SWEEP = prove
    [MATCH_MP_TAC SWEPT_STATE THEN ASM_MESON_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN `m <= n /\ QUIET n 35065489 A1 B /\ n <= 2999999`
   STRIP_ASSUME_TAC THENL
-   [RULE_ASSUM_TAC(REWRITE_RULE[SWEPT; STATE; LISTED]) THEN
+   [RULE_ASSUM_TAC(REWRITE_RULE[SWEPT; STATE; RECS]) THEN
     ASM_REWRITE_TAC[]; ALL_TAC] THEN
   SUBGOAL_THEN `(B:num->num) 35065489 = x30` SUBST1_TAC THENL
    [MP_TAC(SPECL [`n:num`; `35065489`; `A1:num->num`; `B:num->num`;
@@ -1795,7 +1795,7 @@ let REDUCE = prove
      [REWRITE_TAC[UPD];
       MATCH_MP_TAC QUIET_UPD THEN REWRITE_TAC[QUIET_REFL] THEN ARITH_TAC;
       MATCH_MP_TAC STATE_SAVE THEN ASM_REWRITE_TAC[] THEN ARITH_TAC;
-      ASM_MESON_TAC[STATE; LISTED]];
+      ASM_MESON_TAC[STATE; RECS]];
     ALL_TAC] THEN
   MP_TAC(SPECL [`P:int->bool`; `A1:num->num`; `L:num->int list`;
     `on:num->num`; `n:num`; `c + 4 * 484`; `c:num`] SWEEP) THEN
